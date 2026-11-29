@@ -44,12 +44,12 @@ namespace CesiumLoader.SDK.Mods
         private static int _enabled = 1;
         private static int _enabledResolved;
         private static int _readyAtMs = -1;
-        private static long _firstWaitStartedAtMs = -1;
         private static int _pollIntervalMs = DefaultPollIntervalMs;
         private static int _settleMs = DefaultSettleMs;
         private static int _staggerIntervalMs = DefaultStaggerIntervalMs;
 
         // 探测和错峰状态只由 PlayerLoop 上的续体访问。
+        private static long _firstWaitStartedAtMs = -1;
         private static long _nextProbeAtMs = long.MinValue;
         private static long _readySinceMs = -1;
         private static long _nextInitializationAtMs;
@@ -103,7 +103,11 @@ namespace CesiumLoader.SDK.Mods
         public static bool IsGameReady { get { return ReadyAtMs >= 0; } }
 
         /// <summary>从启动门首次等待到确认就绪的毫秒数。未确认为 -1。</summary>
-        public static int ReadyAtMs { get { return Volatile.Read(ref _readyAtMs); } }
+        public static int ReadyAtMs
+        {
+            // 使用原版启动门已调用的 Int32 CompareExchange。游戏的 AOT 缺少 Volatile.Read。
+            get { return Interlocked.CompareExchange(ref _readyAtMs, -1, -1); }
+        }
 
         /// <summary>根据就绪状态和等待上限决定是否放行。</summary>
         public static StartupOutcome Decide(bool gameReady, int elapsedMs, int capMs)
@@ -140,11 +144,12 @@ namespace CesiumLoader.SDK.Mods
             if (IsGameReady) return 0;
 
             long start = clock();
-            Interlocked.CompareExchange(ref _firstWaitStartedAtMs, start, -1);
             int elapsed = 0;
             while (await delay(Math.Min(PollIntervalMs, capMs - elapsed)))
             {
                 // Delay 的续体回到 Unity 主线程。所有等待者共享一次就绪采样, 各自计时。
+                if (_firstWaitStartedAtMs < 0 || start < _firstWaitStartedAtMs)
+                    _firstWaitStartedAtMs = start;
                 long now = clock();
                 elapsed = ElapsedMs(now, start);
                 bool ready = CheckReadiness(now, readStatus);
@@ -187,7 +192,7 @@ namespace CesiumLoader.SDK.Mods
             if (_readySinceMs < 0) _readySinceMs = now;
             if (now - _readySinceMs < SettleMs) return false;
 
-            int elapsed = ElapsedMs(now, Volatile.Read(ref _firstWaitStartedAtMs));
+            int elapsed = ElapsedMs(now, _firstWaitStartedAtMs);
             MarkReady(elapsed);
             SdkLog.Info("STARTUP", $"游戏已就绪: 启动门等待 {elapsed}ms(真实时间), 各 mod 错峰开始初始化");
             return true;

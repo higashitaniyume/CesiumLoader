@@ -1,6 +1,9 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Reflection;
+using System.Reflection.Metadata;
+using System.Reflection.PortableExecutable;
 using Cysharp.Threading.Tasks;
 using CesiumLoader.SDK.Mods;
 using Xunit;
@@ -119,6 +122,26 @@ namespace CesiumLoader.SDK.Tests
             Assert.DoesNotContain(
                 typeof(StartupGate).GetMethods(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static),
                 method => (method.Attributes & MethodAttributes.PinvokeImpl) != 0);
+        }
+
+        [Fact]
+        public void Sdk_DoesNotReferenceTheStrippedVolatileRead()
+        {
+            // Windows 游戏的 AOT 程序集缺少 Volatile.Read，但桌面 .NET 测试会正常运行。
+            using var assembly = File.OpenRead(typeof(StartupGate).Assembly.Location);
+            using var reader = new PEReader(assembly);
+            var metadata = reader.GetMetadataReader();
+
+            Assert.DoesNotContain(metadata.MemberReferences, handle =>
+            {
+                var member = metadata.GetMemberReference(handle);
+                if (!metadata.StringComparer.Equals(member.Name, "Read") ||
+                    member.Parent.Kind != HandleKind.TypeReference) return false;
+
+                var type = metadata.GetTypeReference((TypeReferenceHandle)member.Parent);
+                return metadata.StringComparer.Equals(type.Namespace, "System.Threading") &&
+                    metadata.StringComparer.Equals(type.Name, "Volatile");
+            });
         }
 
         [Fact]
