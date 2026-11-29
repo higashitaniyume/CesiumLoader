@@ -33,16 +33,15 @@ mod 由加载器在 HybridCLR 热更就绪时调用 `Main()`，此时游戏自�
 
 | 情况 | 行为 |
 |---|---|
-| 判定到游戏就绪 | 立刻初始化（再多等 `SettleMs` 稳定期，默认 1000ms） |
-| 到 `delayMs` 仍未就绪 | 按旧行为在该时刻初始化，并在日志里记一条警告 |
+| 判定到游戏就绪 | 场景和 UI 面板连续就绪达到 `SettleMs`（默认 200ms）后，错峰初始化 |
+| 到 `delayMs` 仍未就绪 | 当前 mod 进入兜底初始化。日志记录真实耗时和最后一次探测结果 |
 | `delayMs <= 0` | 不等待 |
 
-- 就绪 = 已经进入可玩场景（`Home`/`Battle`/`SinglePlayer`/`SelectMusic`/`Music`，不是 `None`/`Login`）**且**已经有一个 UI 面板打开。判定只读 `hasInstance` 与自动属性，**不会**触发单例的懒构造，所以探测本身没有启动早期崩溃风险。
-- 任何 mod 都不会比改动前更晚初始化：就绪只会让初始化提前，不会延后。
-- 就绪结果在进程内锁存，后启动的 mod 直接跳过等待；日志里有一条 `[STARTUP] 游戏已就绪: 启动门等待 Nms` 记录实际等待时长。
-- 关闭方式：环境变量 `CESIUM_MOD_BOOT_GATE=0`（或 `false`/`off`），或运行时 `CesiumLoader.SDK.Mods.StartupGate.Enabled = false`；关闭后恢复"固定等待 `delayMs`"的旧行为。`StartupGate.PollIntervalMs`（默认 100）与 `StartupGate.SettleMs`（默认 1000）也可运行时调整。
-
-> `delayMs` 是**游戏时间**（`UniTask.Delay` 口径，受变速影响），所以基础倍率 2x 时 30 秒上限对应约 15 秒墙钟。
+- 就绪条件是已经进入可玩场景（`Home`/`Battle`/`SinglePlayer`/`SelectMusic`/`Music`），同时有 UI 面板打开。探测只读游戏已有的单例和属性，避免触发懒构造。
+- 共享探测默认每 100ms 检查一次，各 mod 分别计算自己的等待上限。一次超时只放行到达上限的 mod。确认就绪后，后启动的 mod 可直接通过。
+- 已在等待的 mod 默认以 35ms 间隔错峰初始化，以减轻同一帧的负载。错峰时间另计。
+- 启用启动门时，等待上限、探测间隔和稳定期按真实时间计算，Unity 变速不会缩短超时。可在运行时调整 `StartupGate.PollIntervalMs`、`StartupGate.SettleMs` 和 `StartupGate.StaggerIntervalMs`。
+- 设置 `CESIUM_MOD_BOOT_GATE=0`（也接受 `false` 或 `off`），或将 `StartupGate.Enabled` 设为 `false`，会恢复按游戏时间计算的固定 `delayMs` 延迟。
 
 ### 典型用法
 

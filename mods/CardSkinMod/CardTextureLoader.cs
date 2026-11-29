@@ -28,6 +28,7 @@ namespace CardSkinMod
         private static bool _loadImageNonReadable;
         private static bool _requestNonReadable;
         public static bool LoadsNonReadable => _loadImageNonReadable;
+        internal CardSkinStartupImages StartupImages { get; set; }
 
         /// <summary>True when the last GetOrCreateTexture deferred because a UnityWebRequest was still pending (retryable, not a hard failure).</summary>
         public bool LastWasPending { get; private set; }
@@ -106,7 +107,7 @@ namespace CardSkinMod
         {
             try
             {
-                byte[] bytes = File.ReadAllBytes(filePath);
+                byte[] bytes = StartupImages?.Take(filePath) ?? File.ReadAllBytes(filePath);
                 if (bytes == null || bytes.Length == 0) return null;
                 if (expectedWidth > 0 && !CardAnimation.ValidPngHeader(bytes, expectedWidth, expectedHeight)) return null;
 
@@ -237,6 +238,7 @@ namespace CardSkinMod
 
         public void Dispose()
         {
+            StartupImages = null;
             Clear();
         }
     }

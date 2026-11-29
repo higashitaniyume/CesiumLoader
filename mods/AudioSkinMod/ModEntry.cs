@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Threading;
 using CesiumLoader.SDK.Audio;
 using CesiumLoader.SDK.Configuration;
 using CesiumLoader.SDK.Logging;
@@ -20,6 +21,14 @@ namespace AudioSkinMod
         public override string Name => "音效方案替换";
         public override string Version => ModVersion;
 
+        private sealed class PreparedScheme
+        {
+            internal string ManifestPath;
+            internal long WriteTicks;
+            internal AudioSchemeManifest Manifest;
+        }
+
+        private volatile PreparedScheme _preparedScheme;
         private AudioSkinSettings _settings;
         private string _loadedScheme = string.Empty;
         private long _nextCheckTicks;
@@ -28,6 +37,45 @@ namespace AudioSkinMod
         {
             SdkManifest.ExportSidecar();
             Run(new ModEntry(), tag: "AudioSkin");
+        }
+
+        public override void OnLoad()
+        {
+            AudioSkinSettings settings = AudioSkinSettings.Load(Config);
+            if (!settings.Enabled) return;
+
+            try
+            {
+                string directory = ResolveSchemeDirectory(string.IsNullOrEmpty(settings.ActiveScheme)
+                    ? "default" : settings.ActiveScheme);
+                var worker = new Thread(() => PrepareScheme(directory));
+                worker.IsBackground = true;
+                worker.Start();
+            }
+            catch (Exception ex)
+            {
+                SdkLog.Debug("AudioSkin", "无法启动音效方案后台预加载: " + ex.Message);
+            }
+        }
+
+        private void PrepareScheme(string directory)
+        {
+            try
+            {
+                string path = ResolveManifestPath(directory);
+                if (path == null) return;
+
+                long ticks = File.GetLastWriteTimeUtc(path).Ticks;
+                AudioSchemeManifest manifest = ReadManifest(path);
+                if (manifest == null || File.GetLastWriteTimeUtc(path).Ticks != ticks) return;
+
+                _preparedScheme = new PreparedScheme { ManifestPath = path, WriteTicks = ticks, Manifest = manifest };
+                SdkLog.Info("AudioSkin", "后台预解析音效方案完成");
+            }
+            catch (Exception ex)
+            {
+                SdkLog.Debug("AudioSkin", "音效方案后台预解析失败: " + ex.Message);
+            }
         }
 
         public override void OnInitialize()
@@ -130,13 +178,8 @@ namespace AudioSkinMod
                 return;
             }
 
-            string manifestPath = Path.Combine(schemeDir, "audio-scheme.json");
-            if (!File.Exists(manifestPath))
-            {
-                manifestPath = Path.Combine(schemeDir, "scheme.json");
-            }
-
-            if (!File.Exists(manifestPath))
+            string manifestPath = ResolveManifestPath(schemeDir);
+            if (manifestPath == null)
             {
                 SdkLog.Info("AudioSkin", $"No audio-scheme.json found in {schemeDir}. Using default sounds.");
                 _loadedScheme = schemeId;
@@ -145,8 +188,7 @@ namespace AudioSkinMod
 
             try
             {
-                string json = File.ReadAllText(manifestPath);
-                var manifest = CesiumJson.Deserialize<AudioSchemeManifest>(json);
+                AudioSchemeManifest manifest = TakePreparedScheme(manifestPath) ?? ReadManifest(manifestPath);
                 if (manifest?.Rules != null)
                 {
                     int replacedCount = 0;
@@ -233,6 +275,35 @@ namespace AudioSkinMod
             }
 
             AudioService.RegisterReplacement(rule);
+        }
+
+        private static string ResolveManifestPath(string directory)
+        {
+            string current = Path.Combine(directory, "audio-scheme.json");
+            if (File.Exists(current)) return current;
+
+            string legacy = Path.Combine(directory, "scheme.json");
+            return File.Exists(legacy) ? legacy : null;
+        }
+
+        private static AudioSchemeManifest ReadManifest(string path)
+        {
+            return CesiumJson.Deserialize<AudioSchemeManifest>(File.ReadAllText(path));
+        }
+
+        private AudioSchemeManifest TakePreparedScheme(string path)
+        {
+            PreparedScheme prepared = _preparedScheme;
+            _preparedScheme = null;
+            if (prepared == null || !string.Equals(prepared.ManifestPath, path, StringComparison.Ordinal)) return null;
+
+            try
+            {
+                if (File.GetLastWriteTimeUtc(path).Ticks != prepared.WriteTicks) return null;
+                SdkLog.Info("AudioSkin", "复用后台解析的音效方案");
+                return prepared.Manifest;
+            }
+            catch { return null; }
         }
 
         /// <summary>判断一条方案规则是否作用于背景音乐。</summary>

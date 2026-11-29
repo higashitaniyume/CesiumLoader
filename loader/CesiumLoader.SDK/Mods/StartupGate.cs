@@ -1,8 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.Threading;
-using CesiumLoader.SDK.Engine;
 using CesiumLoader.SDK.Logging;
-using CesiumLoader.SDK.Runtime;
 using Cysharp.Threading.Tasks;
 
 namespace CesiumLoader.SDK.Mods
@@ -16,7 +15,7 @@ namespace CesiumLoader.SDK.Mods
         /// <summary>游戏已就绪: 可以立即初始化, 不必等满上限。</summary>
         GameReady = 1,
 
-        /// <summary>等到上限仍未就绪: 按旧行为(固定延迟)初始化。</summary>
+        /// <summary>等到上限仍未就绪: 按固定延迟兜底初始化。</summary>
         Timeout = 2,
 
         /// <summary>不需要等待: 上限 &lt;= 0(调用方显式要求不等待)。</summary>
@@ -24,31 +23,19 @@ namespace CesiumLoader.SDK.Mods
     }
 
     /// <summary>
-    /// 启动门: 把 <see cref="ModBase.Run(Action, Action, int, string)"/> 的 <c>delayMs</c>
-    /// 从"固定等待"改成"<b>等待上限</b>"。
-    ///
-    /// 行为:
-    ///  - 游戏一旦就绪(<see cref="GameBootProbe"/> 判定), 立刻结束等待并初始化;
-    ///  - 最坏情况仍只等到 <c>delayMs</c>(游戏时间, 与旧实现相同的 UniTask.Delay 口径),
-    ///    所以任何 mod 都不会比改动前更晚初始化;
-    ///  - 就绪结果会被锁存, 之后启动的 mod 直接跳过等待。
-    ///
-    /// 为什么可以提前: 旧实现固定等 30 秒是为了避开"游戏启动早期访问 NetManager/UIManager
-    /// 等单例"的崩溃窗口。现在已经能非破坏性地判断"游戏已经进入可玩场景且有面板打开",
-    /// 那一时刻再碰单例与 30 秒后碰单例没有区别, 而它通常远早于 30 秒。
-    ///
-    /// 关闭方式: 环境变量 <c>CESIUM_MOD_BOOT_GATE=0</c>(或 <c>false</c>/<c>off</c>),
-    /// 或运行时把 <see cref="Enabled"/> 置 false; 关闭后恢复"固定等待 delayMs"的旧行为。
+    /// 在主线程探测可玩场景和 UI 面板。连续就绪后放行, 超时则按各 mod 的上限兜底。
+    /// 启用时按真实时间计时。只有确认就绪才锁存, 后启动的 mod 可直接通过。
+    /// <c>CESIUM_MOD_BOOT_GATE=0</c> 或 <see cref="Enabled"/> 为 false 时使用固定游戏时间延迟。
     /// </summary>
     public static class StartupGate
     {
-        /// <summary>轮询间隔(毫秒, 游戏时间)。</summary>
+        /// <summary>轮询间隔(毫秒, 不受 Unity 变速影响)。</summary>
         public const int DefaultPollIntervalMs = 100;
 
-        /// <summary>默认就绪后稳定期(毫秒, 游戏时间): 让场景/面板切换先落定再初始化。</summary>
-        public const int DefaultSettleMs = 1000;
+        /// <summary>场景和面板连续就绪所需的时间(毫秒)。</summary>
+        public const int DefaultSettleMs = 200;
 
-        /// <summary>错峰初始化间隔(毫秒): 各 mod 错开执行 OnInitialize，避免同一帧尖峰。</summary>
+        /// <summary>初始化间隔(毫秒): 错开 OnInitialize, 避免同帧尖峰。</summary>
         public const int DefaultStaggerIntervalMs = 35;
 
         /// <summary>启动门开关对应的环境变量名。</summary>
@@ -56,20 +43,21 @@ namespace CesiumLoader.SDK.Mods
 
         private static int _enabled = 1;
         private static int _enabledResolved;
-        private static int _ready;
         private static int _readyAtMs = -1;
         private static int _pollIntervalMs = DefaultPollIntervalMs;
         private static int _settleMs = DefaultSettleMs;
         private static int _staggerIntervalMs = DefaultStaggerIntervalMs;
-        private static int _staggerSlot;
-        private static int _timeoutLogged;
-        private static int _noPumpLogged;
-        private static int _probeStarted;
-        private static int _sharedDone;
-        private static int _sharedElapsedMs;
+
+        // 探测和错峰状态只由 PlayerLoop 上的续体访问。
+        private static long _firstWaitStartedAtMs = -1;
+        private static long _nextProbeAtMs = long.MinValue;
+        private static long _readySinceMs = -1;
+        private static long _nextInitializationAtMs;
+        private static readonly HashSet<int> _loggedTimeouts = new HashSet<int>();
+        private static GameBootStatus _lastProbe;
 
         /// <summary>
-        /// 启动门是否启用(默认启用)。设为 false 恢复"固定等待 delayMs"的旧行为。
+        /// 启动门是否启用(默认启用)。设为 false 恢复固定游戏时间延迟。
         /// 首次读取时会按环境变量 <c>CESIUM_MOD_BOOT_GATE</c> 解析一次。
         /// </summary>
         public static bool Enabled
@@ -90,48 +78,38 @@ namespace CesiumLoader.SDK.Mods
             }
         }
 
-        /// <summary>轮询间隔(毫秒, 游戏时间)。过小会增加每帧取单例的次数, 不需要改。</summary>
+        /// <summary>轮询间隔(毫秒)。过小会增加读取游戏单例的次数。</summary>
         public static int PollIntervalMs
         {
             get { int v = _pollIntervalMs; return v > 0 ? v : DefaultPollIntervalMs; }
             set { _pollIntervalMs = value; }
         }
 
-        /// <summary>
-        /// 就绪后额外等待的稳定期(毫秒, 游戏时间), 默认 <see cref="DefaultSettleMs"/>。
-        /// 就绪 + 稳定期超过上限时只等到上限。0 = 就绪即初始化。
-        /// </summary>
+        /// <summary>需要连续探测为就绪的时长(毫秒)。0 = 首次就绪即放行。</summary>
         public static int SettleMs
         {
             get { int v = _settleMs; return v >= 0 ? v : 0; }
             set { _settleMs = value; }
         }
 
-        /// <summary>
-        /// 错峰初始化间隔(毫秒), 默认 <see cref="DefaultStaggerIntervalMs"/>。
-        /// 0 = 不错峰。
-        /// </summary>
+        /// <summary>错峰初始化间隔(毫秒)。0 = 不错峰。</summary>
         public static int StaggerIntervalMs
         {
             get { int v = _staggerIntervalMs; return v >= 0 ? v : 0; }
             set { _staggerIntervalMs = value; }
         }
 
-        /// <summary>本次进程内是否已确认"游戏就绪"(一旦确认即锁存)。</summary>
-        public static bool IsGameReady { get { return _ready != 0; } }
+        /// <summary>本次进程内是否已确认游戏就绪。</summary>
+        public static bool IsGameReady { get { return ReadyAtMs >= 0; } }
 
-        /// <summary>确认就绪时已经等了多少毫秒; 未确认为 -1。</summary>
-        public static int ReadyAtMs { get { return _readyAtMs; } }
+        /// <summary>从启动门首次等待到确认就绪的毫秒数。未确认为 -1。</summary>
+        public static int ReadyAtMs
+        {
+            // 使用原版启动门已调用的 Int32 CompareExchange。游戏的 AOT 缺少 Volatile.Read。
+            get { return Interlocked.CompareExchange(ref _readyAtMs, -1, -1); }
+        }
 
-        // ---------- 判定 ----------
-
-        /// <summary>
-        /// 纯判定: 给定"游戏是否就绪 / 已等毫秒 / 上限毫秒", 返回启动门该做什么。
-        /// 不读 Unity、不读时间, 可离线单测。
-        /// </summary>
-        /// <param name="gameReady">游戏是否已就绪。</param>
-        /// <param name="elapsedMs">已等待毫秒(调用方计时)。</param>
-        /// <param name="capMs">等待上限毫秒(&lt;= 0 表示不等待)。</param>
+        /// <summary>根据就绪状态和等待上限决定是否放行。</summary>
         public static StartupOutcome Decide(bool gameReady, int elapsedMs, int capMs)
         {
             if (capMs <= 0) return StartupOutcome.Disabled;
@@ -140,13 +118,11 @@ namespace CesiumLoader.SDK.Mods
             return StartupOutcome.Pending;
         }
 
-        // ---------- 等待 ----------
-
         /// <summary>
-        /// 等到"游戏就绪"或到达上限(取先到者), 并返回实际等待的毫秒数。
-        /// 由 <see cref="ModHost"/> 在 OnLoad 之后调用; 也可由 mod 自行调用。
+        /// 等待游戏就绪或达到本 mod 的等待上限, 再按需错峰初始化。
+        /// 返回达到就绪或上限时已等待的毫秒数。
         /// </summary>
-        /// <param name="capMs">等待上限(毫秒, 游戏时间)。&lt;= 0 表示不等待。</param>
+        /// <param name="capMs">启用时为真实时间上限(毫秒)。&lt;= 0 表示不等待。</param>
         /// <param name="label">日志标签。</param>
         public static async UniTask<int> WaitAndSettleAsync(int capMs, string label)
         {
@@ -154,136 +130,92 @@ namespace CesiumLoader.SDK.Mods
 
             if (!Enabled)
             {
-                // 启动门被关掉: 完全退回旧行为(固定等待上限)。
-                await DelaySafe(capMs);
+                await DelaySafe(capMs, false);
                 SdkLog.Debug(label, "启动门已关闭, 固定等待 " + capMs + "ms");
                 return capMs;
             }
 
+            return await WaitForReadinessAsync(capMs, ReadRealtimeMs, GameBootProbe.ReadStatus, DelayRealtime);
+        }
+
+        internal static async UniTask<int> WaitForReadinessAsync(
+            int capMs, Func<long> clock, Func<GameBootStatus> readStatus, Func<int, UniTask<bool>> delay)
+        {
             if (IsGameReady) return 0;
 
-            // 起点必须在主线程取: Unity 时间只能在主线程读。
-            // 主线程泵还没起来时(极少见)退回旧行为, 保证 mod 不会卡住不初始化。
-            float start = MainThread.Run(() => Clock(), 0f);
-            if (start <= 0f)
+            long start = clock();
+            int elapsed = 0;
+            while (await delay(Math.Min(PollIntervalMs, capMs - elapsed)))
             {
-                await DelaySafe(capMs);
-                LogNoPumpOnce(label, capMs);
-                return capMs;
-            }
+                // Delay 的续体回到 Unity 主线程。所有等待者共享一次就绪采样, 各自计时。
+                if (_firstWaitStartedAtMs < 0 || start < _firstWaitStartedAtMs)
+                    _firstWaitStartedAtMs = start;
+                long now = clock();
+                elapsed = ElapsedMs(now, start);
+                bool ready = CheckReadiness(now, readStatus);
+                StartupOutcome outcome = Decide(ready, elapsed, capMs);
+                if (outcome == StartupOutcome.Pending) continue;
 
-            // 单例探测轮询：所有 mod 共享同一个探测任务，避免 N 个 mod 产生 N*10 次/秒轮询回调
-            if (Interlocked.CompareExchange(ref _probeStarted, 1, 0) == 0)
-            {
-                RunSharedGateProbeAsync(start, capMs, label).Forget();
-            }
+                if (outcome == StartupOutcome.Timeout && _loggedTimeouts.Add(capMs))
+                {
+                    string status = _lastProbe == GameBootStatus.Ready ? "Ready（稳定期未满）" : _lastProbe.ToString();
+                    SdkLog.Warn("STARTUP", $"就绪探测超时: 已等 {elapsed}ms(真实时间, 上限 {capMs}ms), "
+                        + $"最后一次探测={status}, 当前 mod 按超时兜底初始化");
+                }
 
-            // 等共享探测结束，但**绝不越过本 mod 自己的上限**：
-            //  - 旧实现每个 mod 各自有界(固定等待 delayMs)，这里保持同样的保证，
-            //    避免"首个 mod 的上限较大, 后来上限较小的 mod 被拖长";
-            //  - 共享探测协程若异常退出(Forget 吞掉异常)也不会让 mod 永久停在启动门。
-            int waited = 0;
-            while (_sharedDone == 0 && waited < capMs)
-            {
-                if (!await DelaySafe(PollIntervalMs)) break;
-                waited += PollIntervalMs;
-            }
-
-            int elapsed = _sharedElapsedMs;
-            if (elapsed < 0) elapsed = 0;
-
-            // 错峰初始化：各 mod 间隔 30-50ms，避免全部 mod 在同一帧集中调用 OnInitialize 造成主界面卡顿
-            int slot = Interlocked.Increment(ref _staggerSlot) - 1;
-            int staggerMs = StaggerIntervalMs;
-            if (slot > 0 && staggerMs > 0)
-            {
-                await DelaySafe(slot * staggerMs);
+                int staggerMs = ReserveInitializationSlot(now);
+                if (staggerMs > 0) await delay(staggerMs);
+                return elapsed;
             }
 
             return elapsed;
         }
 
-        private static async UniTaskVoid RunSharedGateProbeAsync(float start, int capMs, string label)
+        private static bool CheckReadiness(long now, Func<GameBootStatus> readStatus)
         {
-            int elapsed = 0;
-            while (true)
+            if (IsGameReady) return true;
+            if (now < _nextProbeAtMs) return false;
+
+            int pollInterval = PollIntervalMs;
+            // 漏过整个采样间隔时, 重新确认连续就绪时间。
+            if (now >= _nextProbeAtMs + pollInterval) _readySinceMs = -1;
+            _nextProbeAtMs = now + pollInterval;
+            try { _lastProbe = readStatus(); }
+            catch { _lastProbe = GameBootStatus.ProbeError; }
+
+            if (_lastProbe != GameBootStatus.Ready)
             {
-                // 先等一轮再判定: 让续体回到主线程, 之后才可以读 Unity / 游戏单例。
-                if (!await DelaySafe(PollIntervalMs))
-                {
-                    CompleteProbe(elapsed);
-                    return;
-                }
-
-                bool ready;
-                try { ready = GameBootProbe.IsBooted(); }
-                catch (Exception e)
-                {
-                    SdkLog.Debug(label, "就绪探测异常(继续等待): " + e.Message);
-                    ready = false;
-                }
-
-                elapsed = (int)((Clock() - start) * 1000f);
-                if (elapsed < 0) elapsed = 0;
-
-                StartupOutcome outcome = Decide(ready, elapsed, capMs);
-
-                if (outcome == StartupOutcome.GameReady)
-                {
-                    int settle = SettleMs;
-                    if (settle > 0 && elapsed + settle <= capMs)
-                    {
-                        if (!await DelaySafe(settle))
-                        {
-                            CompleteProbe(elapsed);
-                            return;
-                        }
-                        elapsed += settle;
-                    }
-
-                    MarkReady(elapsed);
-                    SdkLog.Info("STARTUP",
-                        "游戏已就绪: 启动门等待 " + elapsed + "ms(上限 " + capMs + "ms), 各 mod 错峰开始初始化");
-                    CompleteProbe(elapsed);
-                    return;
-                }
-
-                if (outcome == StartupOutcome.Timeout)
-                {
-                    if (Interlocked.Exchange(ref _timeoutLogged, 1) == 0)
-                    {
-                        SdkLog.Warn("STARTUP",
-                            "就绪探测超时: 已等 " + elapsed + "ms(上限 " + capMs +
-                            "ms), 按固定延迟初始化。若每次都超时, 说明游戏启动流程与本版本 SDK 的判定条件不一致");
-                    }
-                    else
-                    {
-                        SdkLog.Debug(label, "就绪探测超时, 已等 " + elapsed + "ms");
-                    }
-                    MarkReady(elapsed);
-                    CompleteProbe(elapsed);
-                    return;
-                }
+                _readySinceMs = -1;
+                return false;
             }
+
+            if (_readySinceMs < 0) _readySinceMs = now;
+            if (now - _readySinceMs < SettleMs) return false;
+
+            int elapsed = ElapsedMs(now, _firstWaitStartedAtMs);
+            MarkReady(elapsed);
+            SdkLog.Info("STARTUP", $"游戏已就绪: 启动门等待 {elapsed}ms(真实时间), 各 mod 错峰开始初始化");
+            return true;
         }
 
-        /// <summary>标记共享探测结束(幂等): 等待中的 mod 轮询到该标记后立即初始化。</summary>
-        private static void CompleteProbe(int elapsedMs)
+        private static int ElapsedMs(long now, long start)
+            => (int)Math.Min(int.MaxValue, Math.Max(0, now - start));
+
+        private static int ReserveInitializationSlot(long now)
         {
-            if (elapsedMs < 0) elapsedMs = 0;
-            _sharedElapsedMs = elapsedMs;
-            _sharedDone = 1;
+            int interval = StaggerIntervalMs;
+            if (interval <= 0) return 0;
+
+            long slot = Math.Max(now, _nextInitializationAtMs);
+            _nextInitializationAtMs = slot + interval;
+            return (int)Math.Min(int.MaxValue, slot - now);
         }
 
-        private static void LogNoPumpOnce(string label, int capMs)
-        {
-            if (Interlocked.Exchange(ref _noPumpLogged, 1) == 0)
-                SdkLog.Warn(label, "主线程不可用, 退回固定启动延迟 " + capMs + "ms");
-        }
+        private static UniTask<bool> DelayRealtime(int ms) => DelaySafe(ms, true);
 
-        private static async UniTask<bool> DelaySafe(int ms)
+        private static async UniTask<bool> DelaySafe(int ms, bool ignoreTimeScale)
         {
-            try { await UniTask.Delay(ms); return true; }
+            try { await UniTask.Delay(ms, ignoreTimeScale: ignoreTimeScale); return true; }
             catch (Exception e)
             {
                 SdkLog.Warn("STARTUP", "等待异常(提前结束): " + e.Message);
@@ -291,31 +223,26 @@ namespace CesiumLoader.SDK.Mods
             }
         }
 
-        // ---------- 内部状态 ----------
-
         internal static void MarkReady(int waitedMs)
         {
-            if (Interlocked.Exchange(ref _ready, 1) == 0)
-                _readyAtMs = waitedMs;
+            Interlocked.CompareExchange(ref _readyAtMs, waitedMs, -1);
         }
 
-        /// <summary>仅供离线测试: 清空锁存与开关缓存。</summary>
+        /// <summary>仅供离线测试: 清空锁存、采样状态与开关缓存。</summary>
         internal static void ResetForTesting()
         {
-            _ready = 0;
             _readyAtMs = -1;
+            _firstWaitStartedAtMs = -1;
             _enabledResolved = 0;
             _enabled = 1;
             _pollIntervalMs = DefaultPollIntervalMs;
             _settleMs = DefaultSettleMs;
             _staggerIntervalMs = DefaultStaggerIntervalMs;
-            _staggerSlot = 0;
-            _timeoutLogged = 0;
-            _noPumpLogged = 0;
-            _probeStarted = 0;
-            _sharedDone = 0;
-            _sharedElapsedMs = 0;
-            Clock = DefaultClock;
+            _nextProbeAtMs = long.MinValue;
+            _readySinceMs = -1;
+            _nextInitializationAtMs = 0;
+            _loggedTimeouts.Clear();
+            _lastProbe = GameBootStatus.NotProbed;
         }
 
         private static bool ResolveEnabledFromEnv()
@@ -340,23 +267,7 @@ namespace CesiumLoader.SDK.Mods
             catch { return true; }
         }
 
-        /// <summary>
-        /// 计时源: 默认用游戏时间(受变速影响, 与 UniTask.Delay 口径一致);
-        /// Unity 时间不可用时退回进程运行秒数(仍然单调递增)。测试可替换。
-        /// </summary>
-        internal static Func<float> Clock = DefaultClock;
-
-        private static readonly DateTime ProcessStartUtc = DateTime.UtcNow;
-
-        private static float DefaultClock()
-        {
-            float game;
-            try { game = UnityTime.TimeSinceLevelLoad; }
-            catch { game = 0f; }
-            if (game > 0f) return game;
-
-            try { return (float)(DateTime.UtcNow - ProcessStartUtc).TotalSeconds; }
-            catch { return 0f; }
-        }
+        // 沿用 ModHost 的真实时间来源。HybridCLR 无法调用 SDK 新声明的 Win32 P/Invoke。
+        private static long ReadRealtimeMs() => DateTime.UtcNow.Ticks / TimeSpan.TicksPerMillisecond;
     }
 }

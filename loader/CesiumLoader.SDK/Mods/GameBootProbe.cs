@@ -1,10 +1,22 @@
-using System;
 using Core.Scene;
 using Tools;
 using UI;
 
 namespace CesiumLoader.SDK.Mods
 {
+    internal enum GameBootStatus
+    {
+        NotProbed,
+        SceneManagerMissing,
+        NoScene,
+        Login,
+        NonPlayableScene,
+        UiManagerMissing,
+        NoPanel,
+        ProbeError,
+        Ready
+    }
+
     /// <summary>
     /// "游戏是否已经启动完成"的只读探测。
     ///
@@ -20,23 +32,21 @@ namespace CesiumLoader.SDK.Mods
     /// </summary>
     internal static class GameBootProbe
     {
-        /// <summary>游戏是否已经启动到可玩状态。任何异常都按"未就绪"处理。</summary>
-        public static bool IsBooted()
+        /// <summary>读取游戏是否已就绪以及尚未满足的条件。</summary>
+        internal static GameBootStatus ReadStatus()
         {
-            try
-            {
-                if (!SimpleSingletonProvider<SceneManager>.hasInstance) return false;
+            if (!SimpleSingletonProvider<SceneManager>.hasInstance) return GameBootStatus.SceneManagerMissing;
 
-                SceneManager scenes = SimpleSingletonProvider<SceneManager>.inst;
-                if (scenes == null || scenes.currentType == null) return false;
-                if (!IsPlayableScene(scenes.currentType.Value)) return false;
+            SceneManager scenes = SimpleSingletonProvider<SceneManager>.inst;
+            SceneType? scene = scenes?.currentType?.Value;
+            if (!scene.HasValue || scene.Value == SceneType.None) return GameBootStatus.NoScene;
+            if (scene.Value == SceneType.Login) return GameBootStatus.Login;
+            if (!IsPlayableScene(scene.Value)) return GameBootStatus.NonPlayableScene;
 
-                if (!SimpleSingletonProvider<UIManager>.hasInstance) return false;
-
-                UIManager ui = SimpleSingletonProvider<UIManager>.inst;
-                return ui != null && ui.currentPanel != null;
-            }
-            catch { return false; }
+            if (!SimpleSingletonProvider<UIManager>.hasInstance) return GameBootStatus.UiManagerMissing;
+            UIManager ui = SimpleSingletonProvider<UIManager>.inst;
+            if (ui == null) return GameBootStatus.UiManagerMissing;
+            return ui.currentPanel == null ? GameBootStatus.NoPanel : GameBootStatus.Ready;
         }
 
         /// <summary>当前场景类型是否已经过了启动阶段(登录/无场景都算没就绪)。</summary>

@@ -1,5 +1,8 @@
 using System;
+using System.Buffers.Binary;
 using System.IO;
+using System.Text;
+using System.Threading.Tasks;
 using CesiumLoader.SDK.Configuration;
 using FontMod;
 using Xunit;
@@ -46,6 +49,110 @@ namespace FontMod.Tests
                 if (Directory.Exists(tempDir)) Directory.Delete(tempDir, true);
             }
         }
+
+        [Fact]
+        public async Task FontFileCache_ReusesBackgroundParsedFaces()
+        {
+            string path = Path.Combine(Path.GetTempPath(), "FontMod_" + Guid.NewGuid().ToString("N") + ".ttf");
+            try
+            {
+                File.WriteAllBytes(path, MinimalFont("Preloaded"));
+                var cache = new FontFileResolver.FontFileCache();
+
+                var preloaded = await Task.Run(() => cache.Read(path, out _));
+                Assert.Equal("preloaded", Assert.Single(Assert.Single(preloaded).Names));
+
+                var reused = cache.Read(path, out bool cacheHit);
+                Assert.True(cacheHit);
+                Assert.Same(preloaded, reused);
+            }
+            finally
+            {
+                File.Delete(path);
+            }
+        }
+
+        [Fact]
+        public void FontFileCache_ReparsesWhenTheFileChanges()
+        {
+            string path = Path.Combine(Path.GetTempPath(), "FontMod_" + Guid.NewGuid().ToString("N") + ".ttf");
+            try
+            {
+                File.WriteAllBytes(path, MinimalFont("Before"));
+                var before = DateTime.UtcNow.AddMinutes(-2);
+                File.SetLastWriteTimeUtc(path, before);
+                var cache = new FontFileResolver.FontFileCache();
+                Assert.Equal("before", Assert.Single(Assert.Single(cache.Read(path, out _)).Names));
+
+                File.WriteAllBytes(path, MinimalFont("After"));
+                File.SetLastWriteTimeUtc(path, before.AddMinutes(1));
+                var updated = cache.Read(path, out bool cacheHit);
+
+                Assert.False(cacheHit);
+                Assert.Equal("after", Assert.Single(Assert.Single(updated).Names));
+            }
+            finally
+            {
+                File.Delete(path);
+            }
+        }
+
+        [Fact]
+        public void FontFileCache_RestoresAnIndexAcrossInstancesAndInvalidatesChangedFiles()
+        {
+            string font = Path.Combine(Path.GetTempPath(), "FontMod_" + Guid.NewGuid().ToString("N") + ".ttf");
+            string snapshot = Path.ChangeExtension(font, ".json");
+            try
+            {
+                File.WriteAllBytes(font, MinimalFont("Original"));
+                var stamp = new DateTime(2026, 1, 2, 3, 4, 5, DateTimeKind.Utc).AddTicks(1234);
+                File.SetLastWriteTimeUtc(font, stamp);
+
+                var original = new FontFileResolver.FontFileCache();
+                original.Read(font, out _);
+                original.Save(snapshot, new[] { font });
+
+                var restarted = new FontFileResolver.FontFileCache();
+                Assert.Equal(1, restarted.Restore(snapshot));
+                Assert.Equal("original", Assert.Single(Assert.Single(restarted.Read(font, out bool reused)).Names));
+                Assert.True(reused);
+
+                File.WriteAllBytes(font, MinimalFont("Changed"));
+                File.SetLastWriteTimeUtc(font, stamp.AddMinutes(1));
+                Assert.Equal("changed", Assert.Single(Assert.Single(restarted.Read(font, out reused)).Names));
+                Assert.False(reused);
+            }
+            finally
+            {
+                File.Delete(font);
+                File.Delete(snapshot);
+            }
+        }
+
+        private static byte[] MinimalFont(string family)
+        {
+            const int tableStart = 28;
+            const int stringsStart = 18;
+            byte[] name = Encoding.BigEndianUnicode.GetBytes(family);
+            byte[] font = new byte[tableStart + stringsStart + name.Length];
+
+            BinaryPrimitives.WriteUInt32BigEndian(font.AsSpan(0), 0x00010000);
+            BinaryPrimitives.WriteUInt16BigEndian(font.AsSpan(4), 1);
+            BinaryPrimitives.WriteUInt32BigEndian(font.AsSpan(12), 0x6E616D65);
+            BinaryPrimitives.WriteUInt32BigEndian(font.AsSpan(20), tableStart);
+            BinaryPrimitives.WriteUInt32BigEndian(font.AsSpan(24), (uint)(stringsStart + name.Length));
+
+            BinaryPrimitives.WriteUInt16BigEndian(font.AsSpan(tableStart + 2), 1);
+            BinaryPrimitives.WriteUInt16BigEndian(font.AsSpan(tableStart + 4), stringsStart);
+            BinaryPrimitives.WriteUInt16BigEndian(font.AsSpan(tableStart + 6), 3);
+            BinaryPrimitives.WriteUInt16BigEndian(font.AsSpan(tableStart + 8), 1);
+            BinaryPrimitives.WriteUInt16BigEndian(font.AsSpan(tableStart + 10), 0x0409);
+            BinaryPrimitives.WriteUInt16BigEndian(font.AsSpan(tableStart + 12), 1);
+            BinaryPrimitives.WriteUInt16BigEndian(font.AsSpan(tableStart + 14), (ushort)name.Length);
+            Array.Copy(name, 0, font, tableStart + stringsStart, name.Length);
+            return font;
+        }
+
 
         [Fact]
         public void FontSettings_ReadNull_ReturnsExpectedV11Defaults()

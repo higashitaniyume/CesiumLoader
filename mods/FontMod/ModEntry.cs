@@ -20,6 +20,8 @@ namespace FontMod
     public sealed class FontController : ModBase
     {
         private const double CheckIntervalSeconds = 0.5;
+        // 每帧用于增量字形预热的毫秒预算（保守值，避免明显掉帧）
+        private const int DeferredWarmupBudgetMs = 6;
 
         private readonly FontReplacement _replacement = new FontReplacement();
         private FontSettings _settings = new FontSettings();
@@ -34,6 +36,17 @@ namespace FontMod
             {
                 return "全面替换游戏界面字体（含全部 _TMP SDF 字体与旧版动态字体）；支持系统/用户目录字体及本地字体文件直读，游戏中即时生效，可随时换回默认。";
             }
+        }
+
+        public override void OnLoad()
+        {
+            FontSettings settings = FontSettings.Read(Config);
+            bool needsSdf = settings.HasTarget &&
+                (settings.ReplaceTmpFonts || settings.BridgeDynamicToSdf || settings.ReplaceSceneTmpText);
+            string root = SafeLoaderRoot();
+            string cacheFile = string.IsNullOrEmpty(root) ? null :
+                System.IO.Path.Combine(root, "data", "FontMod-font-index-v1.json");
+            FontFileResolver.StartLocalFontPreload(needsSdf, cacheFile, Log);
         }
 
         public override void OnInitialize()
@@ -60,6 +73,8 @@ namespace FontMod
         {
             // 每帧轻量刷新 TMP 动态图集 GPU 上传队列
             _replacement.FlushDynamicAtlases();
+            // 主字体剩余字形按每帧预算增量预热（首屏之外的 ~1900 字不再阻塞 OnInitialize）
+            _replacement.PumpDeferredWarmup(Log, DeferredWarmupBudgetMs);
 
             double now = NowSeconds();
             if (now < _nextCheck) return;
