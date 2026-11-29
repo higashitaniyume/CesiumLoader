@@ -1,7 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
-using System.Runtime.InteropServices;
 using System.Threading;
 using CesiumLoader.SDK.Logging;
 using Cysharp.Threading.Tasks;
@@ -264,19 +262,7 @@ namespace CesiumLoader.SDK.Mods
             catch { return true; }
         }
 
-        private static readonly bool IsWindows = Environment.OSVersion.Platform == PlatformID.Win32NT;
-
-        [DllImport("kernel32.dll")]
-        [return: MarshalAs(UnmanagedType.Bool)]
-        private static extern bool QueryUnbiasedInterruptTime(out ulong ticks);
-
-        private static long ReadRealtimeMs()
-        {
-            // Windows 原生变速会拦截 QPC 和 GetTickCount。这个时钟不受那些 hook 或 Unity timeScale 影响。
-            if (IsWindows && QueryUnbiasedInterruptTime(out ulong ticks))
-                return (long)(ticks / TimeSpan.TicksPerMillisecond);
-
-            return (long)(Stopwatch.GetTimestamp() * (1000.0 / Stopwatch.Frequency));
-        }
+        // 沿用 ModHost 的真实时间来源。HybridCLR 无法调用 SDK 新声明的 Win32 P/Invoke。
+        private static long ReadRealtimeMs() => DateTime.UtcNow.Ticks / TimeSpan.TicksPerMillisecond;
     }
 }

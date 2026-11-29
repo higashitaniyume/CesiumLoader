@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Reflection;
 using Cysharp.Threading.Tasks;
 using CesiumLoader.SDK.Mods;
 using Xunit;
@@ -109,6 +110,15 @@ namespace CesiumLoader.SDK.Tests
             Assert.False(StartupGate.IsGameReady);
             Assert.Equal(-1, StartupGate.ReadyAtMs);
             Assert.True(StartupGate.Enabled);
+        }
+
+        [Fact]
+        public void StartupGate_UsesNoDirectNativeImports()
+        {
+            // HybridCLR 在热更 SDK 执行直接 P/Invoke 时会抛 NotSupportManaged2NativeFunctionMethod。
+            Assert.DoesNotContain(
+                typeof(StartupGate).GetMethods(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static),
+                method => (method.Attributes & MethodAttributes.PinvokeImpl) != 0);
         }
 
         [Fact]
