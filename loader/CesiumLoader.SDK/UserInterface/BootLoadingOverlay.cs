@@ -1,7 +1,11 @@
 using System;
+using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 using System.Threading;
 using CesiumLoader.SDK.Engine;
+using CesiumLoader.SDK.Inputs;
 using CesiumLoader.SDK.Logging;
+using CesiumLoader.SDK.Manifests;
 using CesiumLoader.SDK.Mods;
 using CesiumLoader.SDK.Runtime;
 using CesiumLoader.SDK.Scheduling;
@@ -10,21 +14,59 @@ using UnityEngine;
 namespace CesiumLoader.SDK.UserInterface
 {
     /// <summary>
-    /// 方案 A 全屏加载遮罩(基于 <see cref="WidgetService"/> uGUI 独立 Canvas):
+    /// 方案 A 全屏加载界面(100% 不透明纯粉色主题 + 歌词滚动时间轴 + 完载手动/自动放行):
     ///  - 仅在游戏从登录页切入可玩场景之后显示, 绝不遮挡登录页交互;
-    ///  - 实时展示 <see cref="BootCoordinator"/> 汇总的模组初始化与异步资源预热进度;
-    ///  - 开启全屏射线拦截与输入屏蔽, 防止加载未完成时误触大厅按钮;
-    ///  - 全部就绪后短暂停留并平滑淡出销毁(不支持 CanvasGroup 时自动退化为直接收起)。
+    ///  - 左侧纵向时间轴以"歌词淡入淡出滚动"展示每个阶段与每一个模组的加载耗时;
+    ///  - 底部纯粉底栏展示进度条, 全部就绪后切出 [退出] / [进入游戏] 按钮(可配置跳过点击自动进入)。
     /// </summary>
     public static class BootLoadingOverlay
     {
         private const int OverlaySortingOrder = 30000;
-        private const float CardWidth = 680f;
-        private const float CardHeight = 236f;
-        private const float BarWidth = 600f;
-        private const float BarHeight = 14f;
-        private const float CompleteHoldSeconds = 0.16f;
-        private const float FadeOutSeconds = 0.24f;
+        private const int MaxVisibleRows = 9;
+        private const float RowSpacing = 78f;
+        private const float FocusRowY = 86f;
+        private const float BannerBottom = 78f;
+        private const float BannerHeight = 96f;
+        private const float ButtonWidth = 172f;
+        private const float EnterButtonWidth = 192f;
+        private const float ButtonHeight = 46f;
+        private const float ButtonHalfGap = 104f;
+        private const float MascotMinAnchorX = 0.045f;
+        private const float MascotMaxAnchorX = 0.915f;
+        private const float AutoHoldSeconds = 0.24f;
+        private const float ExitFadeSeconds = 0.32f;
+
+        // 75% 不透明度 (25% 透明) 纯粉色背景(无黑色蒙版)
+        private static readonly Color BgPink = new Color(0.985f, 0.72f, 0.85f, 0.75f);
+        private static readonly Color BannerPink = new Color(0.96f, 0.66f, 0.81f, 0.78f);
+        private static readonly Color ProgressFillPink = new Color(0.95f, 0.34f, 0.62f, 0.92f);
+        private static readonly Color LineRose = new Color(0.94f, 0.28f, 0.56f, 1f);
+        private static readonly Color InkDark = new Color(1f, 0.96f, 0.98f, 1f);
+        private static readonly Color InkMuted = new Color(0.99f, 0.88f, 0.94f, 0.95f);
+        private static readonly Color RowMutedTitle = new Color(0.32f, 0.30f, 0.35f, 1f);
+        private static readonly Color RowMutedDot = new Color(0.62f, 0.57f, 0.62f, 0.85f);
+        private static readonly Color TextShadowColor = new Color(0.28f, 0.05f, 0.16f, 0.78f);
+
+        private sealed class RowVisual
+        {
+            public string Id;
+            public RectTransform Root;
+            public object Group;
+            public WidgetHandle Dot;
+            public WidgetHandle Title;
+            public WidgetHandle Sub;
+            public object TitleShadow;
+            public object SubShadow;
+            public float CurrentY;
+            public float TargetY;
+            public float CurrentAlpha;
+            public float TargetAlpha;
+            public int LastOffset = -1;
+            public string LastTitleText;
+            public string LastSubText;
+            public BootTimelineStatus LastStatus;
+            public bool IsHighlight;
+        }
 
         private static readonly object _stateLock = new object();
         private static int _installed;
@@ -32,37 +74,54 @@ namespace CesiumLoader.SDK.UserInterface
         private static bool _finished;
         private static bool _warnedUnavailable;
         private static bool _notifiedIssues;
+        private static bool _nickCaptured;
 
         private static UpdateSubscription _subscription;
+        private static BootOverlayVisuals _visuals;
         private static WidgetScope _scope;
+
         private static WidgetHandle _canvas;
-        private static WidgetHandle _backdrop;
-        private static WidgetHandle _card;
-        private static WidgetHandle _titleText;
-        private static WidgetHandle _percentText;
-        private static WidgetHandle _statusText;
+        private static RectTransform _rootRect;
+        private static object _rootGroup;
+        private static WidgetHandle _solidBase;
+
+        private static RectTransform _timelineViewport;
+        private static WidgetHandle _spineBase;
+        private static WidgetHandle _spineActive;
+        private static RectTransform _pulseRingRect;
+        private static object _pulseRingRaw;
+        private static readonly List<RowVisual> _rows = new List<RowVisual>();
+        private static readonly Dictionary<string, RowVisual> _rowMap =
+            new Dictionary<string, RowVisual>(StringComparer.OrdinalIgnoreCase);
+
+        private static WidgetHandle _banner;
+        private static object _progressGroup;
+        private static WidgetHandle _progressLabel;
         private static WidgetHandle _barTrack;
         private static WidgetHandle _barFill;
-        private static WidgetHandle _detailText;
-        private static WidgetHandle _elapsedText;
-        private static object _canvasGroup;
 
-        private static Type _canvasGroupType;
-        private static bool _canvasGroupResolved;
+        private static object _buttonGroup;
+        private static RectTransform _buttonRoot;
+        private static WidgetHandle _quitButton;
+        private static WidgetHandle _enterButton;
+        private static WidgetHandle _footerText;
+        private static RectTransform _mascotStage;
+        private static BootMascotPlayer _mascot;
 
         private static bool _built;
         private static bool _visible;
-        private static bool _fadingOut;
+        private static bool _waitingUserClick;
+        private static bool _exiting;
+        private static float _animTime;
         private static float _displayProgress;
-        private static float _completeHoldElapsed;
-        private static float _fadeElapsed;
-        private static float _pulseElapsed;
-        private static string _lastTitle;
-        private static string _lastPercent;
-        private static string _lastStatus;
-        private static string _lastDetail;
-        private static string _lastElapsed;
-        private static float _lastBarFillRatio = -1f;
+        private static float _buttonRevealElapsed;
+        private static float _autoHoldElapsed;
+        private static float _exitElapsed;
+        private static float _quitScale = 1f;
+        private static float _enterScale = 1f;
+        private static string _lastProgressLabel;
+        private static string _lastFooter;
+        private static float _lastBarRatio = -1f;
 
         /// <summary>加载遮罩当前是否可见。</summary>
         public static bool IsVisible
@@ -76,9 +135,13 @@ namespace CesiumLoader.SDK.UserInterface
             get { lock (_stateLock) { return _blockingInput; } }
         }
 
-        /// <summary>
-        /// 挂载每帧更新驱动(线程安全、幂等、不阻塞调用线程)。
-        /// </summary>
+        /// <summary>是否正停留在加载完成界面等待用户点击「进入游戏」。</summary>
+        public static bool IsWaitingForUserClick
+        {
+            get { lock (_stateLock) { return _waitingUserClick; } }
+        }
+
+        /// <summary>挂载每帧更新驱动(线程安全、幂等、不阻塞调用线程)。</summary>
         public static void EnsureInstalled()
         {
             if (Interlocked.CompareExchange(ref _installed, 1, 0) != 0) return;
@@ -92,15 +155,45 @@ namespace CesiumLoader.SDK.UserInterface
             EnsureMainThreadPumpSafely();
         }
 
+        /// <summary>手动确认进入游戏(可由按钮点击、快捷键或外部调用触发)。</summary>
+        public static void ConfirmEnterGame()
+        {
+            lock (_stateLock)
+            {
+                if (!_built || !_visible || _exiting) return;
+                _waitingUserClick = false;
+                _exiting = true;
+                _exitElapsed = 0f;
+            }
+        }
+
         internal static void Tick()
         {
+            if (!_nickCaptured)
+            {
+                string nick = TryReadPlayerNickSafely();
+                if (!string.IsNullOrEmpty(nick))
+                {
+                    _nickCaptured = true;
+                    BootCoordinator.UpdatePlayerNick(nick);
+                }
+            }
+
+            if (TryCheckGameTransitionSafely())
+            {
+                BootCoordinator.NotifyGameTransitioning();
+            }
+
             BootProgressSnapshot snap = BootCoordinator.TickAndGetSnapshot();
             float dt = ReadUnscaledDeltaTimeSafely();
 
             UpdateSubscription subToDispose = null;
             WidgetScope scopeToDispose = null;
+            BootOverlayVisuals visualsToDispose = null;
+            BootMascotPlayer mascotToDispose = null;
             bool shouldNotify = false;
             int notifyIssues = 0;
+            bool checkShortcuts = false;
 
             lock (_stateLock)
             {
@@ -108,7 +201,19 @@ namespace CesiumLoader.SDK.UserInterface
 
                 if (snap.Phase == BootPhase.Completed)
                 {
-                    HandleCompletedLocked(snap, dt, out subToDispose, out scopeToDispose, out shouldNotify, out notifyIssues);
+                    if (!_built || !_visible)
+                    {
+                        CleanupAndFinishLocked(snap, out subToDispose, out scopeToDispose, out visualsToDispose,
+                            out mascotToDispose, out shouldNotify, out notifyIssues);
+                    }
+                    else
+                    {
+                        EnsureCanvasAliveLocked();
+                        UpdateVisualsAndTimelineLocked(snap, dt);
+                        HandleCompletedStateLocked(snap, dt, out subToDispose, out scopeToDispose, out visualsToDispose,
+                            out mascotToDispose, out shouldNotify, out notifyIssues);
+                        checkShortcuts = _waitingUserClick && !_exiting;
+                    }
                 }
                 else if (!snap.ShouldShowOverlay)
                 {
@@ -118,102 +223,188 @@ namespace CesiumLoader.SDK.UserInterface
                 {
                     SetVisibleLocked(true);
                     SetBlockingLocked(true);
-                    UpdateContentLocked(snap, dt);
+                    UpdateVisualsAndTimelineLocked(snap, dt);
                 }
             }
 
-            FinishExternalCleanup(subToDispose, scopeToDispose, shouldNotify, notifyIssues);
+            if (checkShortcuts && IsEnterShortcutPressedSafely())
+            {
+                ConfirmEnterGame();
+            }
+
+            FinishExternalCleanup(subToDispose, scopeToDispose, visualsToDispose, mascotToDispose, shouldNotify, notifyIssues);
         }
 
         internal static void ResetForTesting()
         {
             UpdateSubscription sub;
             WidgetScope scope;
+            BootOverlayVisuals visuals;
+            BootMascotPlayer mascot;
             lock (_stateLock)
             {
                 sub = _subscription;
                 scope = _scope;
+                visuals = _visuals;
+                mascot = _mascot;
                 _subscription = null;
                 _scope = null;
+                _visuals = null;
+                _mascot = null;
                 ResetHandlesLocked();
                 _installed = 0;
                 _blockingInput = false;
                 _finished = false;
                 _warnedUnavailable = false;
                 _notifiedIssues = false;
+                _nickCaptured = false;
                 _visible = false;
-                _fadingOut = false;
+                _waitingUserClick = false;
+                _exiting = false;
+                _animTime = 0f;
                 _displayProgress = 0f;
-                _completeHoldElapsed = 0f;
-                _fadeElapsed = 0f;
-                _pulseElapsed = 0f;
+                _buttonRevealElapsed = 0f;
+                _autoHoldElapsed = 0f;
+                _exitElapsed = 0f;
+                _quitScale = 1f;
+                _enterScale = 1f;
             }
 
             try { if (sub != null) sub.Dispose(); } catch { }
+            try { if (mascot != null) mascot.Dispose(); } catch { }
             try { if (scope != null) scope.Dispose(); } catch { }
+            try { if (visuals != null) visuals.Dispose(); } catch { }
         }
 
-        private static void HandleCompletedLocked(BootProgressSnapshot snap, float dt,
-            out UpdateSubscription subToDispose, out WidgetScope scopeToDispose,
-            out bool shouldNotify, out int notifyIssues)
+        // =====================================================================
+        // 完成与退场流转
+        // =====================================================================
+
+        private static void HandleCompletedStateLocked(BootProgressSnapshot snap, float dt,
+            out UpdateSubscription subToDispose, out WidgetScope scopeToDispose, out BootOverlayVisuals visualsToDispose,
+            out BootMascotPlayer mascotToDispose, out bool shouldNotify, out int notifyIssues)
         {
             subToDispose = null;
             scopeToDispose = null;
+            visualsToDispose = null;
+            mascotToDispose = null;
             shouldNotify = false;
             notifyIssues = 0;
 
-            if (!_built || !_visible)
+            if (_exiting)
             {
-                CleanupAndFinishLocked(snap, out subToDispose, out scopeToDispose, out shouldNotify, out notifyIssues);
+                SetBlockingLocked(false);
+                _exitElapsed += dt;
+                float t = BootOverlayVisuals.Clamp01(_exitElapsed / ExitFadeSeconds);
+                float eased = BootOverlayVisuals.EaseOutCubic(t);
+
+                if (_rootGroup != null)
+                {
+                    BootOverlayVisuals.SetCanvasGroupAlpha(_rootGroup, 1f - eased);
+                    BootOverlayVisuals.SetCanvasGroupInteractable(_rootGroup, false, false);
+                }
+
+                if (t >= 1f || _rootGroup == null)
+                {
+                    CleanupAndFinishLocked(snap, out subToDispose, out scopeToDispose, out visualsToDispose,
+                        out mascotToDispose, out shouldNotify, out notifyIssues);
+                }
                 return;
             }
 
-            if (!_fadingOut)
+            if (snap.WaitForClick)
             {
-                _fadingOut = true;
-                _completeHoldElapsed = 0f;
-                _fadeElapsed = 0f;
-            }
-
-            _displayProgress = MoveTowards(_displayProgress, 1f, Math.Max(0.03f, dt * 4f));
-            UpdateProgressVisualsLocked(snap, _displayProgress);
-
-            if (_completeHoldElapsed < CompleteHoldSeconds)
-            {
-                _completeHoldElapsed += dt;
+                _waitingUserClick = true;
+                RevealButtonsLocked(dt);
+                UpdateButtonHoverLocked(dt);
                 return;
             }
 
-            // 淡出阶段放开输入屏蔽, 避免最后 0.2s 感觉像卡顿
-            SetBlockingLocked(false);
-
-            if (_canvasGroup == null)
+            _autoHoldElapsed += dt;
+            if (_autoHoldElapsed >= AutoHoldSeconds)
             {
-                CleanupAndFinishLocked(snap, out subToDispose, out scopeToDispose, out shouldNotify, out notifyIssues);
-                return;
+                _exiting = true;
+                _exitElapsed = 0f;
+            }
+        }
+
+        private static void RevealButtonsLocked(float dt)
+        {
+            _buttonRevealElapsed += dt;
+            float t = BootOverlayVisuals.Clamp01(_buttonRevealElapsed / 0.26f);
+            float easedAlpha = BootOverlayVisuals.EaseOutCubic(t);
+            float easedScale = 0.94f + 0.06f * BootOverlayVisuals.EaseOutBack(t);
+
+            if (_progressGroup != null)
+            {
+                BootOverlayVisuals.SetCanvasGroupAlpha(_progressGroup, 1f - easedAlpha);
+                BootOverlayVisuals.SetCanvasGroupInteractable(_progressGroup, false, false);
+            }
+            if (_buttonGroup != null)
+            {
+                BootOverlayVisuals.SetCanvasGroupAlpha(_buttonGroup, easedAlpha);
+                BootOverlayVisuals.SetCanvasGroupInteractable(_buttonGroup, t > 0.2f, t > 0.2f);
+            }
+            if (!ReferenceEquals(_buttonRoot, null))
+            {
+                try { _buttonRoot.localScale = new Vector3(easedScale, easedScale, 1f); } catch { }
+            }
+        }
+
+        private static void UpdateButtonHoverLocked(float dt)
+        {
+            bool hoverQuit = false;
+            bool hoverEnter = false;
+
+            Vector2 mousePx;
+            float sw, sh;
+            if (TryReadPointerCanvasPos(out mousePx, out sw, out sh))
+            {
+                float scale = (float)Math.Sqrt((sw / 1920f) * (sh / 1080f));
+                if (scale > 0.01f)
+                {
+                    float canvasH = sh / scale;
+                    float cx = (mousePx.x - sw * 0.5f) / scale;
+                    float cy = (mousePx.y - sh * 0.5f) / scale;
+                    float bannerY = -canvasH * 0.5f + BannerBottom + BannerHeight * 0.5f;
+
+                    hoverQuit = Math.Abs(cx + ButtonHalfGap) <= ButtonWidth * 0.5f
+                        && Math.Abs(cy - bannerY) <= ButtonHeight * 0.5f;
+                    hoverEnter = Math.Abs(cx - ButtonHalfGap) <= EnterButtonWidth * 0.5f
+                        && Math.Abs(cy - bannerY) <= ButtonHeight * 0.5f;
+                }
             }
 
-            _fadeElapsed += dt;
-            float alpha = 1f - Clamp01(_fadeElapsed / FadeOutSeconds);
-            WidgetService.SetMember(_canvasGroup, "alpha", alpha);
+            float k = BootOverlayVisuals.DampFactor(14f, dt);
+            _quitScale += ((hoverQuit ? 1.04f : 1f) - _quitScale) * k;
+            _enterScale += ((hoverEnter ? 1.04f : 1f) - _enterScale) * k;
 
-            if (alpha <= 0.001f)
+            if (_quitButton != null && !ReferenceEquals(_quitButton.Rect, null))
             {
-                CleanupAndFinishLocked(snap, out subToDispose, out scopeToDispose, out shouldNotify, out notifyIssues);
+                try { _quitButton.Rect.localScale = new Vector3(_quitScale, _quitScale, 1f); } catch { }
+            }
+            if (_enterButton != null && !ReferenceEquals(_enterButton.Rect, null))
+            {
+                try { _enterButton.Rect.localScale = new Vector3(_enterScale, _enterScale, 1f); } catch { }
             }
         }
 
         private static void CleanupAndFinishLocked(BootProgressSnapshot snap,
-            out UpdateSubscription subToDispose, out WidgetScope scopeToDispose,
-            out bool shouldNotify, out int notifyIssues)
+            out UpdateSubscription subToDispose, out WidgetScope scopeToDispose, out BootOverlayVisuals visualsToDispose,
+            out BootMascotPlayer mascotToDispose, out bool shouldNotify, out int notifyIssues)
         {
             subToDispose = _subscription;
             scopeToDispose = _scope;
+            visualsToDispose = _visuals;
+            mascotToDispose = _mascot;
             _subscription = null;
             _scope = null;
+            _visuals = null;
+            _mascot = null;
             ResetHandlesLocked();
             _visible = false;
-            _fadingOut = false;
+            _waitingUserClick = false;
+            _exiting = false;
             _blockingInput = false;
             _finished = true;
 
@@ -222,10 +413,13 @@ namespace CesiumLoader.SDK.UserInterface
             notifyIssues = snap != null ? snap.TimedOutCount + snap.FailedMods : 0;
         }
 
-        private static void FinishExternalCleanup(UpdateSubscription sub, WidgetScope scope, bool shouldNotify, int issues)
+        private static void FinishExternalCleanup(UpdateSubscription sub, WidgetScope scope, BootOverlayVisuals visuals,
+            BootMascotPlayer mascot, bool shouldNotify, int issues)
         {
             try { if (sub != null) sub.Dispose(); } catch { }
+            try { if (mascot != null) mascot.Dispose(); } catch { }
             try { if (scope != null) scope.Dispose(); } catch { }
+            try { if (visuals != null) visuals.Dispose(); } catch { }
 
             if (shouldNotify && issues > 0)
             {
@@ -240,12 +434,26 @@ namespace CesiumLoader.SDK.UserInterface
             }
         }
 
+        // =====================================================================
+        // 构建全屏纯粉 UI
+        // =====================================================================
+
+        private static void EnsureCanvasAliveLocked()
+        {
+            if (_built && (_canvas == null || !_canvas.IsAlive))
+            {
+                DisposeScopeOnlyLocked();
+                ResetHandlesLocked();
+                EnsureBuiltLocked();
+                SetVisibleLocked(true);
+            }
+        }
+
         private static bool EnsureBuiltLocked()
         {
             if (_built)
             {
                 if (_canvas != null && _canvas.IsAlive) return true;
-                // 切场景导致画布被销毁时重建, 防止进度展示中途消失
                 DisposeScopeOnlyLocked();
                 ResetHandlesLocked();
             }
@@ -260,187 +468,545 @@ namespace CesiumLoader.SDK.UserInterface
                 return false;
             }
 
+            return BuildUiCoreLocked();
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static bool BuildUiCoreLocked()
+        {
+            var visuals = new BootOverlayVisuals();
+            visuals.BuildTextures();
+
             var scope = WidgetService.CreateScope("cesium-boot-overlay");
             var canvas = scope.Track(WidgetService.Canvas("CesiumBootLoadingCanvas", OverlaySortingOrder, persist: true));
             if (canvas == null)
             {
                 scope.Dispose();
+                visuals.Dispose();
                 return false;
             }
             WidgetService.EnsureEventSystem();
 
-            // 1. 全屏拦截背景
-            var backdrop = WidgetService.Panel(canvas.Rect, new Color(0.035f, 0.045f, 0.075f, 0.92f), rounded: false);
-            if (backdrop == null)
+            var rootRect = BootOverlayVisuals.CreateRect("BootOverlayRoot", canvas.Rect);
+            if (ReferenceEquals(rootRect, null))
             {
                 scope.Dispose();
+                visuals.Dispose();
                 return false;
             }
-            WidgetService.Stretch(backdrop.Rect);
-            backdrop.SetRaycastTarget(true);
-            scope.Track(backdrop);
+            var rootGroup = BootOverlayVisuals.AttachCanvasGroup(rootRect.gameObject, 1f);
 
-            // 2. 居中主卡片
-            var card = WidgetService.Panel(backdrop.Rect, new Color(0.075f, 0.095f, 0.145f, 0.98f), rounded: true);
-            if (card == null)
+            // 1. 75% 不透明度 (25% 透明) 纯粉色背景 + 射线拦截(无黑底/无暗色蒙版)
+            var solidBase = WidgetService.Panel(rootRect, BgPink, rounded: false);
+            if (solidBase == null)
             {
                 scope.Dispose();
+                visuals.Dispose();
                 return false;
             }
-            WidgetService.Place(card.Rect, WidgetAnchor.Center, new Vector2(0f, 12f), new Vector2(CardWidth, CardHeight));
-            card.SetRaycastTarget(true);
-            scope.Track(card);
+            WidgetService.Stretch(solidBase.Rect);
+            solidBase.SetRaycastTarget(true);
 
-            // 顶部强调条
-            var accent = WidgetService.Panel(card.Rect, new Color(0.36f, 0.65f, 0.98f, 0.95f), rounded: true);
-            if (accent != null)
+            // 2. 左侧歌词滚动时间轴区域(仅用 RectMask2D 裁切, 不盖任何黑色遮罩)
+            var viewport = BootOverlayVisuals.CreateRect("TimelineViewport", rootRect);
+            if (!ReferenceEquals(viewport, null))
             {
-                WidgetService.Place(accent.Rect, WidgetAnchor.Top, new Vector2(0f, -10f), new Vector2(CardWidth - 48f, 4f));
-                scope.Track(accent);
-            }
+                WidgetService.Anchor(viewport, Vector2.zero, Vector2.one,
+                    new Vector2(120f, BannerBottom + BannerHeight + 22f), new Vector2(-780f, -40f));
+                BootOverlayVisuals.TryAttachRectMask2D(viewport.gameObject);
 
-            // 标题 + 百分比
-            var title = WidgetService.Text(card.Rect, "CesiumLoader · 正在准备模组", 24, Color.white, WidgetAnchor.TopLeft);
-            if (title != null)
-            {
-                WidgetService.Place(title.Rect, WidgetAnchor.TopLeft, new Vector2(40f, -28f), new Vector2(460f, 34f));
-                scope.Track(title);
-            }
-
-            var percent = WidgetService.Text(card.Rect, "0%", 24, new Color(0.58f, 0.80f, 1f, 1f), WidgetAnchor.TopRight);
-            if (percent != null)
-            {
-                WidgetService.Place(percent.Rect, WidgetAnchor.TopRight, new Vector2(-40f, -28f), new Vector2(120f, 34f));
-                scope.Track(percent);
-            }
-
-            // 当前模组/阶段说明
-            var status = WidgetService.Text(card.Rect, "正在初始化运行环境...", 18, new Color(0.89f, 0.92f, 0.97f, 1f), WidgetAnchor.MiddleLeft);
-            if (status != null)
-            {
-                WidgetService.Place(status.Rect, WidgetAnchor.TopLeft, new Vector2(40f, -76f), new Vector2(BarWidth, 30f));
-                scope.Track(status);
-            }
-
-            // 进度条轨道 + 填充
-            var track = WidgetService.Panel(card.Rect, new Color(0.14f, 0.17f, 0.25f, 1f), rounded: true);
-            WidgetHandle fill = null;
-            if (track != null)
-            {
-                WidgetService.Place(track.Rect, WidgetAnchor.Top, new Vector2(0f, -124f), new Vector2(BarWidth, BarHeight));
-                scope.Track(track);
-
-                fill = WidgetService.Panel(track.Rect, new Color(0.35f, 0.68f, 1f, 1f), rounded: true);
-                if (fill != null)
+                var spineBase = WidgetService.Panel(viewport, new Color(LineRose.r, LineRose.g, LineRose.b, 0.22f), rounded: false);
+                if (spineBase != null)
                 {
-                    WidgetService.Anchor(fill.Rect, Vector2.zero, new Vector2(0.02f, 1f),
-                        new Vector2(2f, 2f), new Vector2(-2f, -2f));
-                    scope.Track(fill);
+                    WidgetService.Anchor(spineBase.Rect, new Vector2(0f, 0f), new Vector2(0f, 1f),
+                        new Vector2(22f, 20f), new Vector2(24f, -12f));
+                }
+
+                var spineActive = WidgetService.Panel(viewport, new Color(LineRose.r, LineRose.g, LineRose.b, 0.78f), rounded: false);
+                if (spineActive != null)
+                {
+                    WidgetService.Anchor(spineActive.Rect, new Vector2(0f, 0f), new Vector2(0f, 1f),
+                        new Vector2(22f, FocusRowY), new Vector2(24f, -12f));
+                }
+
+                object pulseRaw;
+                var pulseRect = BootOverlayVisuals.CreateRawImage(
+                    viewport, "FocusPulseRing", visuals.RingTexture,
+                    new Color(LineRose.r, LineRose.g, LineRose.b, 0.65f), false, out pulseRaw);
+                if (!ReferenceEquals(pulseRect, null))
+                {
+                    WidgetService.Anchor(pulseRect, new Vector2(0f, 0f), new Vector2(0f, 0f),
+                        new Vector2(23f - 16f, FocusRowY - 16f), new Vector2(23f + 16f, FocusRowY + 16f));
+                }
+
+                _timelineViewport = viewport;
+                _spineBase = spineBase;
+                _spineActive = spineActive;
+                _pulseRingRect = pulseRect;
+                _pulseRingRaw = pulseRaw;
+            }
+
+            // 3. 底部全宽矩形进度条与完成控制栏(整个矩形本身即为进度条)
+            var banner = WidgetService.Panel(rootRect, BannerPink, rounded: false);
+            if (banner != null)
+            {
+                WidgetService.Anchor(banner.Rect, new Vector2(0f, 0f), new Vector2(1f, 0f),
+                    new Vector2(0f, BannerBottom), new Vector2(0f, BannerBottom + BannerHeight));
+                banner.SetRaycastTarget(true);
+
+                // 3a. 进度条组: 填充条铺满整个矩形高度, 进度文字直接居中写在进度条里
+                var progRoot = BootOverlayVisuals.CreateRect("ProgressGroup", banner.Rect);
+                if (!ReferenceEquals(progRoot, null))
+                {
+                    WidgetService.Stretch(progRoot);
+                    _progressGroup = BootOverlayVisuals.AttachCanvasGroup(progRoot.gameObject, 1f);
+
+                    _barTrack = banner;
+                    _barFill = WidgetService.Panel(progRoot, ProgressFillPink, rounded: false);
+                    if (_barFill != null)
+                    {
+                        WidgetService.Anchor(_barFill.Rect, Vector2.zero, new Vector2(0f, 1f),
+                            Vector2.zero, Vector2.zero);
+                        _barFill.SetRaycastTarget(false);
+                    }
+
+                    _progressLabel = WidgetService.Text(progRoot, "<b>正在准备模组</b>  ·  0%", 20, Color.white, WidgetAnchor.Center);
+                    if (_progressLabel != null)
+                    {
+                        WidgetService.Place(_progressLabel.Rect, WidgetAnchor.Center, Vector2.zero, new Vector2(900f, 44f));
+                        BootOverlayVisuals.TryAttachSoftShadow(_progressLabel.GameObject, TextShadowColor, new Vector2(1.2f, -1.2f));
+                    }
+                }
+
+                // 3b. 完成后按钮组
+                var btnRoot = BootOverlayVisuals.CreateRect("ButtonGroup", banner.Rect);
+                if (!ReferenceEquals(btnRoot, null))
+                {
+                    WidgetService.Stretch(btnRoot);
+                    _buttonRoot = btnRoot;
+                    _buttonGroup = BootOverlayVisuals.AttachCanvasGroup(btnRoot.gameObject, 0f);
+                    BootOverlayVisuals.SetCanvasGroupInteractable(_buttonGroup, false, false);
+
+                    if (WidgetService.IsButtonAvailable)
+                    {
+                        _quitButton = WidgetService.Button(btnRoot, new Color(0.84f, 0.29f, 0.45f, 1f), rounded: true);
+                        if (_quitButton != null)
+                        {
+                            WidgetService.Place(_quitButton.Rect, WidgetAnchor.Center,
+                                new Vector2(-ButtonHalfGap, 0f), new Vector2(ButtonWidth, ButtonHeight));
+                            BootOverlayVisuals.TryAttachSoftShadow(_quitButton.GameObject, new Color(0.45f, 0.10f, 0.25f, 0.20f), new Vector2(0f, -2f));
+                            var quitText = WidgetService.Text(_quitButton.Rect, "退出", 17, Color.white, WidgetAnchor.Center);
+                            if (quitText != null) WidgetService.Stretch(quitText.Rect);
+                            WidgetService.SetOnClick(_quitButton.Rect, QuitGameSafely);
+                        }
+
+                        _enterButton = WidgetService.Button(btnRoot, new Color(0.86f, 0.16f, 0.47f, 1f), rounded: true);
+                        if (_enterButton != null)
+                        {
+                            WidgetService.Place(_enterButton.Rect, WidgetAnchor.Center,
+                                new Vector2(ButtonHalfGap, 0f), new Vector2(EnterButtonWidth, ButtonHeight));
+                            BootOverlayVisuals.TryAttachSoftShadow(_enterButton.GameObject, new Color(0.45f, 0.10f, 0.25f, 0.25f), new Vector2(0f, -2f));
+                            var enterText = WidgetService.Text(_enterButton.Rect, "进入游戏", 17, Color.white, WidgetAnchor.Center);
+                            if (enterText != null) WidgetService.Stretch(enterText.Rect);
+                            WidgetService.SetOnClick(_enterButton.Rect, ConfirmEnterGame);
+                        }
+                    }
+                    else
+                    {
+                        var fallbackText = WidgetService.Text(btnRoot, "加载完成 · 按 Enter 或 Space 进入游戏", 16,
+                            InkDark, WidgetAnchor.Center);
+                        if (fallbackText != null)
+                            WidgetService.Place(fallbackText.Rect, WidgetAnchor.Center, Vector2.zero, new Vector2(560f, 34f));
+                    }
+                }
+
+                var topLine = WidgetService.Panel(banner.Rect, new Color(LineRose.r, LineRose.g, LineRose.b, 0.30f), rounded: false);
+                if (topLine != null)
+                {
+                    WidgetService.Anchor(topLine.Rect, new Vector2(0f, 1f), new Vector2(1f, 1f),
+                        new Vector2(0f, -1f), Vector2.zero);
+                    topLine.SetRaycastTarget(false);
+                }
+
+                var botLine = WidgetService.Panel(banner.Rect, new Color(LineRose.r, LineRose.g, LineRose.b, 0.24f), rounded: false);
+                if (botLine != null)
+                {
+                    WidgetService.Anchor(botLine.Rect, Vector2.zero, new Vector2(1f, 0f),
+                        Vector2.zero, new Vector2(0f, 1f));
+                    botLine.SetRaycastTarget(false);
+                }
+
+                _banner = banner;
+            }
+
+            // 4. 进度条上方: 雪地精灵·恋 移动动画(面向右侧随进度条进度一起移动)
+            BootMascotPlayer mascot = null;
+            var mascotStage = BootOverlayVisuals.CreateRect("BootMascotStage", rootRect);
+            if (!ReferenceEquals(mascotStage, null))
+            {
+                mascotStage.anchorMin = new Vector2(MascotMinAnchorX, 0f);
+                mascotStage.anchorMax = new Vector2(MascotMinAnchorX, 0f);
+                mascotStage.pivot = new Vector2(0.5f, 0f);
+                mascotStage.sizeDelta = new Vector2(240f, 200f);
+                mascotStage.anchoredPosition = new Vector2(0f, BannerBottom + BannerHeight + 2f);
+
+                var mascotGroup = BootOverlayVisuals.AttachCanvasGroup(mascotStage.gameObject, 0f);
+                var mascotImg = WidgetService.Panel(mascotStage, Color.clear, rounded: false);
+                if (mascotImg != null)
+                {
+                    mascotImg.SetRaycastTarget(false);
+                    mascot = new BootMascotPlayer(mascotGroup, mascotImg);
+                    mascot.StartLoad();
                 }
             }
 
-            // 底部详情与耗时
-            var detail = WidgetService.Text(card.Rect, "", 14, new Color(0.62f, 0.69f, 0.80f, 1f), WidgetAnchor.BottomLeft);
-            if (detail != null)
+            // 5. 页脚
+            _footerText = WidgetService.Text(rootRect, "", 13, InkMuted, WidgetAnchor.Center);
+            if (_footerText != null)
             {
-                WidgetService.Place(detail.Rect, WidgetAnchor.BottomLeft, new Vector2(40f, 24f), new Vector2(480f, 24f));
-                scope.Track(detail);
+                WidgetService.Place(_footerText.Rect, WidgetAnchor.Bottom, new Vector2(0f, 32f), new Vector2(960f, 24f));
+                BootOverlayVisuals.TryAttachSoftShadow(_footerText.GameObject, TextShadowColor, new Vector2(1f, -1f));
             }
 
-            var elapsed = WidgetService.Text(card.Rect, "0.0s", 14, new Color(0.62f, 0.69f, 0.80f, 1f), WidgetAnchor.BottomRight);
-            if (elapsed != null)
-            {
-                WidgetService.Place(elapsed.Rect, WidgetAnchor.BottomRight, new Vector2(-40f, 24f), new Vector2(100f, 24f));
-                scope.Track(elapsed);
-            }
-
-            // 卡片下方极简提示
-            var tip = WidgetService.Text(backdrop.Rect, "全部模组与资源就绪后将自动进入游戏", 13,
-                new Color(0.48f, 0.54f, 0.65f, 0.9f), WidgetAnchor.Center);
-            if (tip != null)
-            {
-                WidgetService.Place(tip.Rect, WidgetAnchor.Center, new Vector2(0f, -132f), new Vector2(560f, 24f));
-                scope.Track(tip);
-            }
-
+            _mascotStage = mascotStage;
+            _mascot = mascot;
+            _visuals = visuals;
             _scope = scope;
             _canvas = canvas;
-            _backdrop = backdrop;
-            _card = card;
-            _titleText = title;
-            _percentText = percent;
-            _statusText = status;
-            _barTrack = track;
-            _barFill = fill;
-            _detailText = detail;
-            _elapsedText = elapsed;
-            _canvasGroup = TryAttachCanvasGroup(canvas.GameObject);
+            _rootRect = rootRect;
+            _rootGroup = rootGroup;
+            _solidBase = solidBase;
             _built = true;
             return true;
         }
 
-        private static void UpdateContentLocked(BootProgressSnapshot snap, float dt)
+        // =====================================================================
+        // 每帧动画与歌词滚动更新
+        // =====================================================================
+
+        private static void UpdateVisualsAndTimelineLocked(BootProgressSnapshot snap, float dt)
         {
-            _pulseElapsed += dt;
-            float speed = snap.Progress > _displayProgress ? Math.Max(0.02f, dt * 3.2f) : 0f;
+            _animTime += dt;
+            if (_mascot != null) _mascot.Tick(dt);
+
+            if (!ReferenceEquals(_pulseRingRect, null))
+            {
+                float cycle = (_animTime * 0.85f) % 1f;
+                float ringScale = 0.65f + 0.95f * BootOverlayVisuals.EaseOutCubic(cycle);
+                float ringAlpha = (1f - cycle) * 0.72f;
+                try { _pulseRingRect.localScale = new Vector3(ringScale, ringScale, 1f); } catch { }
+                BootOverlayVisuals.SetRawColor(_pulseRingRaw, new Color(LineRose.r, LineRose.g, LineRose.b, ringAlpha));
+            }
+
+            float speed = snap.Progress > _displayProgress ? Math.Max(0.015f, dt * 2.5f) : 0f;
             _displayProgress = speed > 0f ? MoveTowards(_displayProgress, snap.Progress, speed) : _displayProgress;
-            if (_displayProgress < snap.Progress && snap.Progress - _displayProgress < 0.005f)
+            if (_displayProgress < snap.Progress && snap.Progress - _displayProgress < 0.004f)
                 _displayProgress = snap.Progress;
 
-            UpdateProgressVisualsLocked(snap, _displayProgress);
+            UpdateTimelineRowsLocked(snap, dt);
+            UpdateBannerProgressLocked(snap, _displayProgress);
+            UpdateFooterLocked(snap);
         }
 
-        private static void UpdateProgressVisualsLocked(BootProgressSnapshot snap, float shownProgress)
+        private static void UpdateTimelineRowsLocked(BootProgressSnapshot snap, float dt)
         {
-            float p = Clamp01(shownProgress);
-            int dots = ((int)(_pulseElapsed * 2.5f)) % 4;
-            string suffix = snap.Phase == BootPhase.Completed ? "" : new string('.', dots);
-            string title = snap.Phase == BootPhase.Completed
-                ? "CesiumLoader · 模组准备就绪"
-                : "CesiumLoader · 正在准备模组" + suffix;
+            if (ReferenceEquals(_timelineViewport, null) || snap.Timeline == null || snap.Timeline.Count == 0)
+                return;
 
-            if (!string.Equals(title, _lastTitle, StringComparison.Ordinal))
+            var entries = snap.Timeline;
+            int focusIndex = entries.Count - 1;
+            for (int i = entries.Count - 1; i >= 0; i--)
             {
-                _lastTitle = title;
-                if (_titleText != null) _titleText.SetText(title);
+                var s = entries[i].Status;
+                if (s == BootTimelineStatus.Active || s == BootTimelineStatus.Highlight)
+                {
+                    focusIndex = i;
+                    break;
+                }
+            }
+            if (focusIndex == entries.Count - 1 && entries[focusIndex].Status == BootTimelineStatus.Pending)
+            {
+                for (int i = focusIndex - 1; i >= 0; i--)
+                {
+                    if (entries[i].Status != BootTimelineStatus.Pending)
+                    {
+                        focusIndex = i;
+                        break;
+                    }
+                }
             }
 
-            string pct = Math.Min(100, Math.Max(0, (int)Math.Round(p * 100f))) + "%";
-            if (!string.Equals(pct, _lastPercent, StringComparison.Ordinal))
+            int startIndex = Math.Max(0, focusIndex - (MaxVisibleRows - 1));
+
+            var activeIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            for (int i = startIndex; i <= focusIndex; i++) activeIds.Add(entries[i].Id);
+
+            for (int i = _rows.Count - 1; i >= 0; i--)
             {
-                _lastPercent = pct;
-                if (_percentText != null) _percentText.SetText(pct);
+                if (!activeIds.Contains(_rows[i].Id))
+                {
+                    var old = _rows[i];
+                    _rows.RemoveAt(i);
+                    _rowMap.Remove(old.Id);
+                    if (!ReferenceEquals(old.Root, null)) WidgetService.Destroy(old.Root);
+                }
             }
 
-            string status = snap.CurrentLabel ?? "";
-            if (!string.Equals(status, _lastStatus, StringComparison.Ordinal))
-            {
-                _lastStatus = status;
-                if (_statusText != null) _statusText.SetText(status);
-            }
+            float dampPos = BootOverlayVisuals.DampFactor(11f, dt);
+            float dampAlpha = BootOverlayVisuals.DampFactor(9f, dt);
 
-            string detail = snap.DetailText ?? "";
-            if (!string.Equals(detail, _lastDetail, StringComparison.Ordinal))
+            for (int i = startIndex; i <= focusIndex; i++)
             {
-                _lastDetail = detail;
-                if (_detailText != null) _detailText.SetText(detail);
-            }
+                var entry = entries[i];
+                int offset = focusIndex - i;
 
-            string elapsed = (snap.ElapsedMs / 1000.0).ToString("0.0") + "s";
-            if (!string.Equals(elapsed, _lastElapsed, StringComparison.Ordinal))
-            {
-                _lastElapsed = elapsed;
-                if (_elapsedText != null) _elapsedText.SetText(elapsed);
-            }
+                RowVisual row;
+                bool isNew = !_rowMap.TryGetValue(entry.Id, out row);
+                if (isNew)
+                {
+                    row = CreateRowVisualLocked(entry);
+                    if (row == null) continue;
+                    _rows.Add(row);
+                    _rowMap[entry.Id] = row;
+                    row.TargetY = FocusRowY + offset * RowSpacing;
+                    row.CurrentY = row.TargetY - 24f;
+                    row.CurrentAlpha = 0f;
+                }
 
-            float barRatio = Math.Max(0.02f, p);
-            if (_barFill != null && Math.Abs(barRatio - _lastBarFillRatio) >= 0.002f)
-            {
-                _lastBarFillRatio = barRatio;
-                WidgetService.Anchor(_barFill.Rect, Vector2.zero, new Vector2(barRatio, 1f),
-                    new Vector2(2f, 2f), new Vector2(-2f, -2f));
+                bool extraGapForHighlight = offset > 0 && entries[focusIndex].Status == BootTimelineStatus.Highlight;
+                row.TargetY = FocusRowY + offset * RowSpacing + (extraGapForHighlight ? 14f : 0f);
+                row.TargetAlpha = TargetAlphaForOffset(offset);
+
+                row.CurrentY += (row.TargetY - row.CurrentY) * dampPos;
+                row.CurrentAlpha += (row.TargetAlpha - row.CurrentAlpha) * dampAlpha;
+
+                try { row.Root.anchoredPosition = new Vector2(0f, row.CurrentY); } catch { }
+
+                if (row.Group != null)
+                    BootOverlayVisuals.SetCanvasGroupAlpha(row.Group, row.CurrentAlpha);
+
+                UpdateRowStylingLocked(row, entry, offset);
             }
         }
+
+        private static RowVisual CreateRowVisualLocked(BootTimelineEntry entry)
+        {
+            var root = BootOverlayVisuals.CreateRect("Row_" + entry.Id, _timelineViewport);
+            if (ReferenceEquals(root, null)) return null;
+
+            WidgetService.Anchor(root, new Vector2(0f, 0f), new Vector2(1f, 0f),
+                new Vector2(0f, 0f), new Vector2(0f, 70f));
+            root.pivot = new Vector2(0.5f, 0.5f);
+
+            var group = BootOverlayVisuals.AttachCanvasGroup(root.gameObject, 0f);
+
+            var dot = WidgetService.Panel(root, LineRose, rounded: true);
+            if (dot != null)
+            {
+                WidgetService.Anchor(dot.Rect, new Vector2(0f, 0.5f), new Vector2(0f, 0.5f),
+                    new Vector2(18f, -5f), new Vector2(28f, 5f));
+            }
+
+            object titleShadow = null;
+            var title = WidgetService.Text(root, "", 28, Color.white, WidgetAnchor.MiddleLeft);
+            if (title != null)
+            {
+                WidgetService.Anchor(title.Rect, new Vector2(0f, 0.42f), new Vector2(1f, 1f),
+                    new Vector2(46f, 0f), new Vector2(-12f, 2f));
+                titleShadow = BootOverlayVisuals.TryAttachSoftShadow(title.GameObject, TextShadowColor, new Vector2(1.4f, -1.4f));
+            }
+
+            object subShadow = null;
+            var sub = WidgetService.Text(root, "", 15, Color.white, WidgetAnchor.MiddleLeft);
+            if (sub != null)
+            {
+                WidgetService.Anchor(sub.Rect, new Vector2(0f, 0f), new Vector2(1f, 0.42f),
+                    new Vector2(46f, 0f), new Vector2(-12f, 0f));
+                subShadow = BootOverlayVisuals.TryAttachSoftShadow(sub.GameObject, TextShadowColor, new Vector2(1f, -1f));
+            }
+
+            return new RowVisual
+            {
+                Id = entry.Id,
+                Root = root,
+                Group = group,
+                Dot = dot,
+                Title = title,
+                Sub = sub,
+                TitleShadow = titleShadow,
+                SubShadow = subShadow
+            };
+        }
+
+        private static void UpdateRowStylingLocked(RowVisual row, BootTimelineEntry entry, int offset)
+        {
+            bool isFocus = offset == 0;
+            bool isHighlight = entry.Status == BootTimelineStatus.Highlight;
+            string durTag = entry.DurationMs > 0
+                ? (isFocus
+                    ? "  <size=15><color=#FFFFFF>" + FormatDuration(entry.DurationMs) + "</color></size>"
+                    : "  <size=12><color=#6E6975>" + FormatDuration(entry.DurationMs) + "</color></size>")
+                : string.Empty;
+            string rawTitle = entry.Title ?? "";
+            string titleRich = (isFocus ? "<b>" + rawTitle + "</b>" : rawTitle) + durTag;
+
+            if (!string.Equals(titleRich, row.LastTitleText, StringComparison.Ordinal))
+            {
+                row.LastTitleText = titleRich;
+                if (row.Title != null) row.Title.SetText(titleRich);
+            }
+
+            string subRich = FormatSubText(entry.Status, entry.SubText, isFocus);
+            if (!string.Equals(subRich, row.LastSubText, StringComparison.Ordinal))
+            {
+                row.LastSubText = subRich;
+                if (row.Sub != null) row.Sub.SetText(subRich);
+            }
+
+            if (row.LastOffset != offset || row.LastStatus != entry.Status || row.IsHighlight != isHighlight)
+            {
+                row.LastOffset = offset;
+                row.LastStatus = entry.Status;
+                row.IsHighlight = isHighlight;
+
+                if (row.Title != null && row.Title.Component != null)
+                {
+                    int fontSize = isFocus ? (isHighlight ? 34 : 28) : (offset == 1 ? 15 : 14);
+                    Color titleColor = isFocus ? Color.white : RowMutedTitle;
+                    WidgetService.SetMember(row.Title.Component, "fontSize", fontSize);
+                    WidgetService.SetMember(row.Title.Component, "color", titleColor);
+                }
+                BootOverlayVisuals.SetShadowColor(row.TitleShadow, isFocus ? TextShadowColor : Color.clear);
+
+                if (row.Sub != null && row.Sub.Component != null)
+                {
+                    int subSize = isFocus ? (isHighlight ? 17 : 15) : (offset == 1 ? 13 : 12);
+                    WidgetService.SetMember(row.Sub.Component, "fontSize", subSize);
+                }
+                BootOverlayVisuals.SetShadowColor(row.SubShadow, isFocus ? TextShadowColor : Color.clear);
+
+                if (row.Dot != null)
+                {
+                    Color dotColor;
+                    if (!isFocus)
+                        dotColor = RowMutedDot;
+                    else if (isHighlight || entry.Status == BootTimelineStatus.Active)
+                        dotColor = new Color(1f, 0.38f, 0.68f, 1f);
+                    else if (entry.Status == BootTimelineStatus.Warning)
+                        dotColor = new Color(0.99f, 0.80f, 0.25f, 1f);
+                    else if (entry.Status == BootTimelineStatus.Succeeded)
+                        dotColor = new Color(0.45f, 0.94f, 0.68f, 1f);
+                    else
+                        dotColor = Color.white;
+
+                    row.Dot.SetColor(dotColor);
+
+                    float dotHalf = isFocus ? 6f : 3.2f;
+                    WidgetService.Anchor(row.Dot.Rect, new Vector2(0f, 0.5f), new Vector2(0f, 0.5f),
+                        new Vector2(23f - dotHalf, -dotHalf), new Vector2(23f + dotHalf, dotHalf));
+                }
+            }
+        }
+
+        private static float TargetAlphaForOffset(int offset)
+        {
+            if (offset <= 0) return 1f;
+            if (offset == 1) return 0.85f;
+            if (offset == 2) return 0.62f;
+            if (offset == 3) return 0.40f;
+            if (offset == 4) return 0.22f;
+            if (offset == 5) return 0.08f;
+            return 0f;
+        }
+
+        private static void UpdateBannerProgressLocked(BootProgressSnapshot snap, float progress)
+        {
+            float p = BootOverlayVisuals.Clamp01(progress);
+            int pct = Math.Min(100, Math.Max(0, (int)Math.Round(p * 100f)));
+            string label = "<b>" + (snap.CurrentLabel ?? "正在准备模组") + "</b>  ·  " + pct + "%";
+
+            if (!string.Equals(label, _lastProgressLabel, StringComparison.Ordinal))
+            {
+                _lastProgressLabel = label;
+                if (_progressLabel != null) _progressLabel.SetText(label);
+            }
+
+            if (_barFill != null && Math.Abs(p - _lastBarRatio) >= 0.002f)
+            {
+                _lastBarRatio = p;
+                WidgetService.Anchor(_barFill.Rect, Vector2.zero, new Vector2(p, 1f),
+                    Vector2.zero, Vector2.zero);
+            }
+
+            if (!ReferenceEquals(_mascotStage, null))
+            {
+                float anchorX = MascotMinAnchorX + (MascotMaxAnchorX - MascotMinAnchorX) * p;
+                try
+                {
+                    if (Math.Abs(_mascotStage.anchorMin.x - anchorX) >= 0.0005f)
+                    {
+                        _mascotStage.anchorMin = new Vector2(anchorX, 0f);
+                        _mascotStage.anchorMax = new Vector2(anchorX, 0f);
+                    }
+                }
+                catch { }
+            }
+        }
+
+        private static void UpdateFooterLocked(BootProgressSnapshot snap)
+        {
+            string elapsed = (snap.ElapsedMs / 1000.0).ToString("0.1") + "s";
+            string tip = _waitingUserClick ? "  ·  按 Enter 或点击进入游戏" : "";
+            string footer = "<color=#FFFFFF><b>v" + SdkVersion.Current + "</b></color>  ·  CesiumLoader  ·  "
+                + snap.TotalMods + " 个模组 · " + elapsed + tip;
+
+            if (!string.Equals(footer, _lastFooter, StringComparison.Ordinal))
+            {
+                _lastFooter = footer;
+                if (_footerText != null) _footerText.SetText(footer);
+            }
+        }
+
+        private static string FormatDuration(long ms)
+        {
+            if (ms < 100) return ms + " ms";
+            return (ms / 1000.0).ToString("0.1") + " 秒";
+        }
+
+        private static string FormatSubText(BootTimelineStatus status, string text, bool isFocus)
+        {
+            string safe = text ?? "";
+            if (!isFocus)
+            {
+                switch (status)
+                {
+                    case BootTimelineStatus.Succeeded:
+                    case BootTimelineStatus.Highlight:
+                        return "<color=#706B77>✓  " + safe + "</color>";
+                    case BootTimelineStatus.Warning:
+                        return "<color=#9A7B3E>!  " + safe + "</color>";
+                    default:
+                        return "<color=#706B77>·  " + safe + "</color>";
+                }
+            }
+
+            switch (status)
+            {
+                case BootTimelineStatus.Succeeded:
+                case BootTimelineStatus.Highlight:
+                    return "<color=#6EE7B7>✓</color>  <color=#FFFFFF>" + safe + "</color>";
+                case BootTimelineStatus.Warning:
+                    return "<color=#FCD34D>!</color>  <color=#FFFFFF>" + safe + "</color>";
+                case BootTimelineStatus.Active:
+                    return "<color=#FF8CC3>●</color>  <color=#FFFFFF>" + safe + "</color>";
+                default:
+                    return "<color=#FFFFFF>·  " + safe + "</color>";
+            }
+        }
+
+        // =====================================================================
+        // 工具与销毁
+        // =====================================================================
 
         private static void SetVisibleLocked(bool visible)
         {
@@ -453,60 +1019,99 @@ namespace CesiumLoader.SDK.UserInterface
         {
             if (_blockingInput == blocking) return;
             _blockingInput = blocking;
-            if (_backdrop != null) _backdrop.SetRaycastTarget(blocking);
-            if (_card != null) _card.SetRaycastTarget(blocking);
+            if (_solidBase != null) _solidBase.SetRaycastTarget(blocking);
+            if (_banner != null) _banner.SetRaycastTarget(blocking);
         }
 
         private static void DisposeScopeOnlyLocked()
         {
+            var mascot = _mascot;
             var scope = _scope;
+            var visuals = _visuals;
+            _mascot = null;
             _scope = null;
+            _visuals = null;
+            try { if (mascot != null) mascot.Dispose(); } catch { }
             try { if (scope != null) scope.Dispose(); } catch { }
+            try { if (visuals != null) visuals.Dispose(); } catch { }
         }
 
         private static void ResetHandlesLocked()
         {
             _built = false;
             _canvas = null;
-            _backdrop = null;
-            _card = null;
-            _titleText = null;
-            _percentText = null;
-            _statusText = null;
+            _rootRect = null;
+            _rootGroup = null;
+            _solidBase = null;
+            _timelineViewport = null;
+            _spineBase = null;
+            _spineActive = null;
+            _pulseRingRect = null;
+            _pulseRingRaw = null;
+            _rows.Clear();
+            _rowMap.Clear();
+            _banner = null;
+            _progressGroup = null;
+            _progressLabel = null;
             _barTrack = null;
             _barFill = null;
-            _detailText = null;
-            _elapsedText = null;
-            _canvasGroup = null;
-            _lastTitle = null;
-            _lastPercent = null;
-            _lastStatus = null;
-            _lastDetail = null;
-            _lastElapsed = null;
-            _lastBarFillRatio = -1f;
-        }
-
-        private static object TryAttachCanvasGroup(GameObject go)
-        {
-            if (go == null) return null;
-            try
-            {
-                if (!_canvasGroupResolved)
-                {
-                    _canvasGroupResolved = true;
-                    _canvasGroupType = RuntimeAssemblyService.FindType("UnityEngine.CanvasGroup");
-                }
-                if (_canvasGroupType == null) return null;
-                var group = GameObjectUtil.AddComponent(go, _canvasGroupType);
-                if (group != null) WidgetService.SetMember(group, "alpha", 1f);
-                return group;
-            }
-            catch { return null; }
+            _buttonGroup = null;
+            _buttonRoot = null;
+            _quitButton = null;
+            _enterButton = null;
+            _footerText = null;
+            _mascotStage = null;
+            _lastProgressLabel = null;
+            _lastFooter = null;
+            _lastBarRatio = -1f;
         }
 
         private static void EnsureMainThreadPumpSafely()
         {
             try { MainThread.Initialize(); } catch { }
+        }
+
+        private static string TryReadPlayerNickSafely()
+        {
+            try { return GameBootProbe.TryReadPlayerNick(); }
+            catch { return null; }
+        }
+
+        private static bool TryCheckGameTransitionSafely()
+        {
+            try { return GameBootProbe.IsTransitioningToPlayableScene(); }
+            catch { return false; }
+        }
+
+        private static void QuitGameSafely()
+        {
+            try { Application.Quit(); } catch { }
+        }
+
+        private static bool IsEnterShortcutPressedSafely()
+        {
+            try
+            {
+                return InputService.IsKeyPressed(KeyCode.Return)
+                    || InputService.IsKeyPressed(KeyCode.KeypadEnter)
+                    || InputService.IsKeyPressed(KeyCode.Space);
+            }
+            catch { return false; }
+        }
+
+        private static bool TryReadPointerCanvasPos(out Vector2 pos, out float sw, out float sh)
+        {
+            pos = Vector2.zero;
+            sw = 0f;
+            sh = 0f;
+            try
+            {
+                if (!InputService.TryGetMousePosition(out pos)) return false;
+                sw = Screen.width;
+                sh = Screen.height;
+                return sw > 0f && sh > 0f;
+            }
+            catch { return false; }
         }
 
         private static float ReadUnscaledDeltaTimeSafely()
@@ -526,13 +1131,6 @@ namespace CesiumLoader.SDK.UserInterface
         {
             if (Math.Abs(target - current) <= maxDelta) return target;
             return current + Math.Sign(target - current) * maxDelta;
-        }
-
-        private static float Clamp01(float value)
-        {
-            if (value < 0f) return 0f;
-            if (value > 1f) return 1f;
-            return value;
         }
     }
 }

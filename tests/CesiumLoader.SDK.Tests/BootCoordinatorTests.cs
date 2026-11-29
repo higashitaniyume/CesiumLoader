@@ -208,5 +208,117 @@ namespace CesiumLoader.SDK.Tests
             Assert.Equal(BootPhase.Completed, BootCoordinator.Phase);
             Assert.False(BootLoadingOverlay.IsVisible);
         }
+
+        [Fact]
+        public void Timeline_IncludesEveryModAndFinalWelcomeHighlight()
+        {
+            BootCoordinator.OverlayEnabled = true;
+            BootCoordinator.RegisterMod("AlphaMod", "测试模组甲");
+            BootCoordinator.RegisterMod("BetaMod", "测试模组乙");
+            BootCoordinator.NotifyGameTransitioning();
+            BootCoordinator.NotifySettling();
+            BootCoordinator.NotifyModsInitializing();
+
+            BootCoordinator.MarkModInitializing("AlphaMod");
+            _clockMs += 120;
+            BootCoordinator.MarkModInitialized("AlphaMod");
+
+            BootCoordinator.MarkModInitializing("BetaMod");
+            _clockMs += 80;
+            BootCoordinator.MarkModInitialized("BetaMod", new InvalidOperationException("boom"));
+
+            BootCoordinator.UpdatePlayerNick("TenkinMori");
+            var snap = BootCoordinator.GetSnapshot();
+
+            Assert.Equal(BootPhase.Completed, snap.Phase);
+            Assert.NotNull(snap.Timeline);
+            Assert.Contains(snap.Timeline, e => e.Id == "mod:AlphaMod" && e.Status == BootTimelineStatus.Succeeded && e.DurationMs == 120);
+            Assert.Contains(snap.Timeline, e => e.Id == "mod:BetaMod" && e.Status == BootTimelineStatus.Warning && e.DurationMs == 80);
+            Assert.Contains(snap.Timeline, e => e.Id == "__welcome__" && e.Status == BootTimelineStatus.Highlight && e.Title.Contains("TenkinMori"));
+        }
+
+        [Fact]
+        public void ModTask_UpdatesOwnedModTimelineRowWithoutDuplicating()
+        {
+            var ctx = ModRegistry.Register("SkinModTest", "1.0.0");
+            try
+            {
+                BootCoordinator.RegisterMod(ctx.ModId, "皮肤测试");
+                BootCoordinator.NotifyModsInitializing();
+                BootCoordinator.MarkModInitializing(ctx.ModId);
+
+                var task = ctx.BeginBootTask("预热卡图");
+                _clockMs += 50;
+                BootCoordinator.MarkModInitialized(ctx.ModId);
+
+                task.ReportProgress(0.5f, "50/100");
+                var midSnap = BootCoordinator.GetSnapshot();
+                Assert.Single(midSnap.Timeline, e => e.Id == "mod:" + ctx.ModId);
+                var rowMid = System.Linq.Enumerable.First(midSnap.Timeline, e => e.Id == "mod:" + ctx.ModId);
+                Assert.Equal(BootTimelineStatus.Active, rowMid.Status);
+                Assert.Equal("50/100", rowMid.SubText);
+
+                _clockMs += 150;
+                task.Complete();
+                var endSnap = BootCoordinator.GetSnapshot();
+                var rowEnd = System.Linq.Enumerable.First(endSnap.Timeline, e => e.Id == "mod:" + ctx.ModId);
+                Assert.Equal(BootTimelineStatus.Succeeded, rowEnd.Status);
+                Assert.Equal(200, rowEnd.DurationMs);
+            }
+            finally
+            {
+                ModRegistry.Unregister("SkinModTest");
+            }
+        }
+
+        [Fact]
+        public void WaitForClickEnabled_CanBeToggledViaPropertyAndSnapshot()
+        {
+            Assert.True(BootCoordinator.WaitForClickEnabled);
+            BootCoordinator.WaitForClickEnabled = false;
+            Assert.False(BootCoordinator.WaitForClickEnabled);
+
+            BootCoordinator.RegisterMod("ModA", "模组A");
+            var snap = BootCoordinator.GetSnapshot();
+            Assert.False(snap.WaitForClick);
+        }
+
+        [Fact]
+        public void LoginTimeout_WithoutTransition_NeverShowsOverlayAndCompletesCleanly()
+        {
+            BootCoordinator.OverlayEnabled = true;
+            BootCoordinator.RegisterMod("ModA", "模组A");
+            BootCoordinator.RegisterMod("ModB", "模组B");
+
+            // 停留在登录页超过 30 秒: 启动门超时触发各模组初始化, 但并未切入可玩场景
+            BootCoordinator.MarkModInitializing("ModA");
+            var midSnap = BootCoordinator.GetSnapshot();
+            Assert.Equal(BootPhase.InitializingMods, midSnap.Phase);
+            Assert.False(midSnap.ShouldShowOverlay);
+
+            BootCoordinator.MarkModInitialized("ModA");
+            BootCoordinator.MarkModInitializing("ModB");
+            BootCoordinator.MarkModInitialized("ModB");
+
+            // 即使启动门未放行(_gateReleased == false), 所有模组完成时也应干净结束, 不卡在 95%
+            var doneSnap = BootCoordinator.GetSnapshot();
+            Assert.Equal(BootPhase.Completed, doneSnap.Phase);
+            Assert.False(doneSnap.ShouldShowOverlay);
+            Assert.Equal(1f, doneSnap.Progress);
+        }
+
+        [Fact]
+        public void BootMascotPlayer_OfflineEnvironment_DegradesSafelyAndUsesOfficialKeys()
+        {
+            Assert.Equal("Hero107_04_Walk_PC", BootMascotPlayer.PrimaryAnimationKey);
+            Assert.Equal("Hero107_04_PC", BootMascotPlayer.FallbackCharacterKey);
+
+            using (var player = new BootMascotPlayer(null, null))
+            {
+                player.StartLoad();
+                player.Tick(0.016f);
+                player.Tick(0.5f);
+            }
+        }
     }
 }

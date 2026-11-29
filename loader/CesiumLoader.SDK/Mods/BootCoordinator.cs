@@ -1,7 +1,12 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
+using System.Text;
 using System.Threading;
+using CesiumLoader.SDK.Configuration;
 using CesiumLoader.SDK.Logging;
+using CesiumLoader.SDK.Manifests;
+using CesiumLoader.SDK.Updates;
 using CesiumLoader.SDK.UserInterface;
 using Cysharp.Threading.Tasks;
 
@@ -37,6 +42,27 @@ namespace CesiumLoader.SDK.Mods
         Completed = 2,
         Failed = 3,
         TimedOut = 4
+    }
+
+    /// <summary>启动时间轴条目状态。</summary>
+    public enum BootTimelineStatus
+    {
+        Pending = 0,
+        Active = 1,
+        Succeeded = 2,
+        Warning = 3,
+        Highlight = 4
+    }
+
+    /// <summary>加载画面左侧歌词滚动时间轴中的单条里程碑快照。</summary>
+    public sealed class BootTimelineEntry
+    {
+        public string Id { get; internal set; }
+        public string Title { get; internal set; }
+        public string SubText { get; internal set; }
+        public BootTimelineStatus Status { get; internal set; }
+        public long DurationMs { get; internal set; }
+        public int Sequence { get; internal set; }
     }
 
     /// <summary>
@@ -115,6 +141,7 @@ namespace CesiumLoader.SDK.Mods
         public BootPhase Phase { get; internal set; }
         public bool IsActive { get; internal set; }
         public bool ShouldShowOverlay { get; internal set; }
+        public bool WaitForClick { get; internal set; }
         public bool GameTransitionStarted { get; internal set; }
         public float Progress { get; internal set; }
         public string CurrentLabel { get; internal set; }
@@ -126,7 +153,9 @@ namespace CesiumLoader.SDK.Mods
         public int CompletedTasks { get; internal set; }
         public int TimedOutCount { get; internal set; }
         public long ElapsedMs { get; internal set; }
+        public string PlayerNick { get; internal set; }
         public IReadOnlyList<string> Warnings { get; internal set; }
+        public IReadOnlyList<BootTimelineEntry> Timeline { get; internal set; }
     }
 
     /// <summary>
@@ -134,20 +163,24 @@ namespace CesiumLoader.SDK.Mods
     ///
     /// 职责:
     ///   1. 聚合所有模组(新式 <see cref="ModHost"/> 与旧式 <see cref="ModBase.Run(Action, Action, int, string)"/>)
-    ///      的初始化状态, 而不再各自孤立推进;
+    ///      的初始化状态, 并将每一个模组自动录入启动时间轴;
     ///   2. 允许重型资源模组(如卡面/角色皮肤/字体/音频)在启动阶段登记异步或分帧预热任务
-    ///      (<see cref="RegisterTask"/> / <see cref="ModContext.BeginBootTask"/>), 向用户展示连续进度;
-    ///   3. 为全屏加载界面(<see cref="BootLoadingOverlay"/>)提供统一、线程安全的进度快照,
+    ///      (<see cref="RegisterTask"/> / <see cref="ModContext.BeginBootTask"/>), 将明细合入对应模组条目;
+    ///   3. 为全屏加载界面(<see cref="BootLoadingOverlay"/>)提供线程安全的歌词滚动时间轴与进度快照,
     ///      仅在切入可玩场景之后覆盖画面(绝不遮挡登录页交互);
     ///   4. 对单任务与总屏障提供超时兜底, 确保任何模组异常/挂起都不会把玩家永久锁在加载画面。
     ///
-    /// 开关: 环境变量 <c>CESIUM_BOOT_OVERLAY=0</c>(或 <c>false</c>/<c>off</c>)可关闭全屏加载界面,
-    /// 不影响协调器本身的状态追踪与生命周期。
+    /// 开关(环境变量优先, 次选 <c>doorstop_config.json</c>):
+    ///   - <c>CESIUM_BOOT_OVERLAY=0</c> / <c>bootOverlayEnabled: false</c> → 关闭加载界面;
+    ///   - <c>CESIUM_BOOT_OVERLAY_WAIT_CLICK=0</c> / <c>bootOverlayWaitForClick: false</c> → 完载后自动进入游戏(默认 true 等待点击)。
     /// </summary>
     public static class BootCoordinator
     {
         /// <summary>关闭全屏加载界面的环境变量名。</summary>
         public const string OverlayEnabledEnvName = "CESIUM_BOOT_OVERLAY";
+
+        /// <summary>控制加载完成后是否等待点击「进入游戏」按钮的环境变量名。</summary>
+        public const string WaitForClickEnvName = "CESIUM_BOOT_OVERLAY_WAIT_CLICK";
 
         /// <summary>单个异步预热任务的默认超时上限(毫秒)。</summary>
         public const int DefaultTaskTimeoutMs = 15000;
@@ -155,13 +188,20 @@ namespace CesiumLoader.SDK.Mods
         /// <summary>启动门放行后等待所有模组与资源任务的总超时上限(毫秒)。</summary>
         public const int DefaultBarrierTimeoutMs = 25000;
 
+        private const string UpdateTimelineId = "__update__";
+        private const string GameTimelineId = "__game__";
+        private const string WelcomeTimelineId = "__welcome__";
+
         private sealed class ModEntryState
         {
             public string ModId;
             public string DisplayName;
             public bool Initializing;
-            public bool Done;
+            public bool InitDone;
             public bool Failed;
+            public string FailureReason;
+            public long StartedAtMs;
+            public long FinishedAtMs;
         }
 
         private sealed class TaskEntryState
@@ -173,7 +213,19 @@ namespace CesiumLoader.SDK.Mods
             public float Progress;
             public BootTaskState State;
             public long CreatedAtMs;
+            public long FinishedAtMs;
             public int TimeoutMs;
+        }
+
+        private sealed class TimelineNode
+        {
+            public string Id;
+            public string Title;
+            public string SubText;
+            public BootTimelineStatus Status;
+            public long StartedAtMs;
+            public long DurationMs;
+            public int Sequence;
         }
 
         private static readonly object _lock = new object();
@@ -183,25 +235,33 @@ namespace CesiumLoader.SDK.Mods
         private static readonly Dictionary<string, TaskEntryState> _tasks =
             new Dictionary<string, TaskEntryState>(StringComparer.Ordinal);
         private static readonly List<TaskEntryState> _taskList = new List<TaskEntryState>();
+        private static readonly Dictionary<string, TimelineNode> _timelineMap =
+            new Dictionary<string, TimelineNode>(StringComparer.OrdinalIgnoreCase);
+        private static readonly List<TimelineNode> _timelineList = new List<TimelineNode>();
         private static readonly List<string> _warnings = new List<string>();
 
         private static BootPhase _phase = BootPhase.None;
         private static bool _gateReleased;
         private static bool _gameTransitionStarted;
+        private static bool _baseTimelineSeeded;
         private static long _startedAtMs;
         private static long _gateReleasedAtMs;
         private static long _completedAtMs;
         private static string _activeModName;
         private static string _activeTaskTitle;
         private static string _activeTaskDetail;
+        private static string _playerNick;
         private static int _barrierTimeoutMs = DefaultBarrierTimeoutMs;
 
         private static int _enabled = 1;
         private static int _overlayEnabled = 1;
-        private static int _overlayEnvResolved;
+        private static int _waitForClickEnabled = 1;
+        private static int _configResolved;
         private static int _overlayHookRequested;
         private static int _taskSeq;
+        private static int _timelineSeq;
         private static Func<long> _clockMs = DefaultClockMs;
+        private static bool _disableExternalProbeForTesting;
 
         /// <summary>协调器总开关(默认 true)。</summary>
         public static bool Enabled
@@ -210,22 +270,33 @@ namespace CesiumLoader.SDK.Mods
             set { _enabled = value ? 1 : 0; }
         }
 
-        /// <summary>是否允许显示全屏加载界面(默认 true, 可被 CESIUM_BOOT_OVERLAY=0 关闭)。</summary>
+        /// <summary>是否允许显示全屏加载界面(默认 true)。</summary>
         public static bool OverlayEnabled
         {
             get
             {
-                if (_overlayEnvResolved == 0)
-                {
-                    _overlayEnabled = ResolveOverlayEnabledFromEnv() ? 1 : 0;
-                    _overlayEnvResolved = 1;
-                }
+                EnsureConfigResolved();
                 return _overlayEnabled != 0;
             }
             set
             {
                 _overlayEnabled = value ? 1 : 0;
-                _overlayEnvResolved = 1;
+                _configResolved = 1;
+            }
+        }
+
+        /// <summary>加载完成后是否停留并等待用户点击「进入游戏」按钮(默认 true)。</summary>
+        public static bool WaitForClickEnabled
+        {
+            get
+            {
+                EnsureConfigResolved();
+                return _waitForClickEnabled != 0;
+            }
+            set
+            {
+                _waitForClickEnabled = value ? 1 : 0;
+                _configResolved = 1;
             }
         }
 
@@ -259,11 +330,7 @@ namespace CesiumLoader.SDK.Mods
             lock (_lock)
             {
                 long now = NowMs();
-                if (_phase == BootPhase.None)
-                {
-                    _phase = BootPhase.WaitingForGame;
-                    _startedAtMs = now;
-                }
+                EnsureStartedLocked(now);
 
                 ModEntryState item;
                 if (!_mods.TryGetValue(modId, out item))
@@ -288,14 +355,15 @@ namespace CesiumLoader.SDK.Mods
             if (needHookOverlay) TryInstallOverlaySafely();
         }
 
-        /// <summary>标记某模组开始执行初始化。</summary>
+        /// <summary>标记某模组开始执行初始化, 并将其加入歌词时间轴。</summary>
         public static void MarkModInitializing(string modId)
         {
             if (!Enabled || string.IsNullOrEmpty(modId)) return;
 
             lock (_lock)
             {
-                EnsureStartedLocked(NowMs());
+                long now = NowMs();
+                EnsureStartedLocked(now);
                 if (_phase == BootPhase.Completed) return;
 
                 if (_phase < BootPhase.InitializingMods)
@@ -309,7 +377,10 @@ namespace CesiumLoader.SDK.Mods
                     _modList.Add(item);
                 }
                 item.Initializing = true;
+                if (item.StartedAtMs == 0) item.StartedAtMs = now;
                 _activeModName = item.DisplayName;
+
+                UpsertModTimelineLocked(item, now);
             }
         }
 
@@ -334,16 +405,20 @@ namespace CesiumLoader.SDK.Mods
                 }
 
                 item.Initializing = false;
-                if (!item.Done)
+                if (!item.InitDone)
                 {
-                    item.Done = true;
+                    item.InitDone = true;
+                    if (item.StartedAtMs == 0) item.StartedAtMs = now;
+                    item.FinishedAtMs = now;
                     if (error != null)
                     {
                         item.Failed = true;
+                        item.FailureReason = error.Message;
                         AddWarningLocked(item.DisplayName + " 初始化异常: " + error.Message);
                     }
                 }
 
+                UpsertModTimelineLocked(item, now);
                 EvaluatePhaseLocked(now, ref logWarnings);
             }
 
@@ -360,9 +435,18 @@ namespace CesiumLoader.SDK.Mods
             bool needHookOverlay = false;
             lock (_lock)
             {
-                EnsureStartedLocked(NowMs());
+                long now = NowMs();
+                EnsureStartedLocked(now);
                 if (_phase == BootPhase.Completed) return;
                 _gameTransitionStarted = true;
+
+                TimelineNode gameNode;
+                if (_timelineMap.TryGetValue(GameTimelineId, out gameNode) && gameNode.Status == BootTimelineStatus.Pending)
+                {
+                    gameNode.Status = BootTimelineStatus.Active;
+                    gameNode.SubText = "正在载入游戏大厅...";
+                }
+
                 needHookOverlay = OverlayEnabled && _overlayHookRequested == 0;
                 if (needHookOverlay) _overlayHookRequested = 1;
             }
@@ -377,10 +461,18 @@ namespace CesiumLoader.SDK.Mods
 
             lock (_lock)
             {
-                EnsureStartedLocked(NowMs());
+                long now = NowMs();
+                EnsureStartedLocked(now);
                 if (_phase == BootPhase.Completed) return;
                 _gameTransitionStarted = true;
                 if (_phase < BootPhase.Settling) _phase = BootPhase.Settling;
+
+                TimelineNode gameNode;
+                if (_timelineMap.TryGetValue(GameTimelineId, out gameNode) && gameNode.Status != BootTimelineStatus.Succeeded)
+                {
+                    gameNode.Status = BootTimelineStatus.Active;
+                    gameNode.SubText = "场景已切换，正在稳定面板...";
+                }
             }
         }
 
@@ -405,10 +497,33 @@ namespace CesiumLoader.SDK.Mods
                 if (_phase < BootPhase.InitializingMods)
                     _phase = BootPhase.InitializingMods;
 
+                TimelineNode gameNode;
+                if (_timelineMap.TryGetValue(GameTimelineId, out gameNode) && gameNode.Status != BootTimelineStatus.Succeeded)
+                {
+                    gameNode.Status = BootTimelineStatus.Succeeded;
+                    gameNode.DurationMs = Math.Max(0L, now - gameNode.StartedAtMs);
+                    gameNode.SubText = "游戏主界面已就绪";
+                }
+
                 EvaluatePhaseLocked(now, ref logWarnings);
             }
 
             FlushLogWarnings(logWarnings);
+        }
+
+        /// <summary>更新玩家昵称(由主线程安全探测后写入, 用于展示欢迎语)。</summary>
+        internal static void UpdatePlayerNick(string nick)
+        {
+            if (string.IsNullOrWhiteSpace(nick)) return;
+            lock (_lock)
+            {
+                _playerNick = nick.Trim();
+                TimelineNode welcome;
+                if (_timelineMap.TryGetValue(WelcomeTimelineId, out welcome))
+                {
+                    welcome.Title = "欢迎回来，" + _playerNick;
+                }
+            }
         }
 
         // ---------- 异步 / 分帧预热任务 ----------
@@ -461,6 +576,8 @@ namespace CesiumLoader.SDK.Mods
                         existing.Title = title;
                     }
                     tracked = true;
+
+                    SyncTaskToTimelineLocked(existing, now);
                 }
             }
 
@@ -487,6 +604,8 @@ namespace CesiumLoader.SDK.Mods
                 if (detail != null) task.Detail = detail;
                 _activeTaskTitle = task.Title;
                 _activeTaskDetail = task.Detail;
+
+                SyncTaskToTimelineLocked(task, NowMs());
             }
         }
 
@@ -501,9 +620,12 @@ namespace CesiumLoader.SDK.Mods
                 if (!_tasks.TryGetValue(taskId, out task)) return;
                 if (task.State != BootTaskState.Pending && task.State != BootTaskState.Running) return;
 
+                long now = NowMs();
                 task.State = BootTaskState.Completed;
                 task.Progress = 1f;
-                EvaluatePhaseLocked(NowMs(), ref logWarnings);
+                task.FinishedAtMs = now;
+                SyncTaskToTimelineLocked(task, now);
+                EvaluatePhaseLocked(now, ref logWarnings);
             }
 
             FlushLogWarnings(logWarnings);
@@ -520,15 +642,18 @@ namespace CesiumLoader.SDK.Mods
                 if (!_tasks.TryGetValue(taskId, out task)) return;
                 if (task.State != BootTaskState.Pending && task.State != BootTaskState.Running) return;
 
+                long now = NowMs();
                 task.State = BootTaskState.Failed;
                 task.Progress = 1f;
+                task.FinishedAtMs = now;
                 string msg = string.IsNullOrEmpty(reason)
                     ? task.Title + " 预热失败"
                     : task.Title + " 预热失败: " + reason;
                 AddWarningLocked(msg);
                 if (logWarnings == null) logWarnings = new List<string>();
                 logWarnings.Add(msg);
-                EvaluatePhaseLocked(NowMs(), ref logWarnings);
+                SyncTaskToTimelineLocked(task, now);
+                EvaluatePhaseLocked(now, ref logWarnings);
             }
 
             FlushLogWarnings(logWarnings);
@@ -605,23 +730,30 @@ namespace CesiumLoader.SDK.Mods
                 _modList.Clear();
                 _tasks.Clear();
                 _taskList.Clear();
+                _timelineMap.Clear();
+                _timelineList.Clear();
                 _warnings.Clear();
                 _phase = BootPhase.None;
                 _gateReleased = false;
                 _gameTransitionStarted = false;
+                _baseTimelineSeeded = false;
                 _startedAtMs = 0;
                 _gateReleasedAtMs = 0;
                 _completedAtMs = 0;
                 _activeModName = null;
                 _activeTaskTitle = null;
                 _activeTaskDetail = null;
+                _playerNick = null;
                 _barrierTimeoutMs = DefaultBarrierTimeoutMs;
                 _enabled = 1;
-                _overlayEnabled = ResolveOverlayEnabledFromEnv() ? 1 : 0;
-                _overlayEnvResolved = 0;
+                _overlayEnabled = 1;
+                _waitForClickEnabled = 1;
+                _configResolved = 1;
                 _overlayHookRequested = 0;
                 _taskSeq = 0;
+                _timelineSeq = 0;
                 _clockMs = customClockMs ?? DefaultClockMs;
+                _disableExternalProbeForTesting = customClockMs != null;
             }
         }
 
@@ -633,6 +765,198 @@ namespace CesiumLoader.SDK.Mods
             {
                 _phase = BootPhase.WaitingForGame;
                 _startedAtMs = nowMs;
+            }
+
+            if (!_baseTimelineSeeded)
+            {
+                _baseTimelineSeeded = true;
+                SeedUpdateTimelineLocked(nowMs);
+                UpsertTimelineLocked(
+                    GameTimelineId,
+                    "准备游戏运行环境",
+                    "等待游戏进入可玩场景...",
+                    BootTimelineStatus.Pending,
+                    nowMs,
+                    0);
+            }
+        }
+
+        private static void SeedUpdateTimelineLocked(long nowMs)
+        {
+            if (_disableExternalProbeForTesting)
+            {
+                UpsertTimelineLocked(
+                    UpdateTimelineId,
+                    "检查加载器更新",
+                    "已是最新版本 v" + SdkVersion.Current,
+                    BootTimelineStatus.Succeeded,
+                    nowMs,
+                    0);
+                return;
+            }
+
+            try
+            {
+                UpdateCheckState state;
+                if (UpdateCheck.TryGetState(out state) && state != null && !state.IsError)
+                {
+                    if (state.HasUpdate)
+                    {
+                        string cur = string.IsNullOrEmpty(state.CurrentVersion) ? SdkVersion.Current : state.CurrentVersion;
+                        UpsertTimelineLocked(
+                            UpdateTimelineId,
+                            "发现加载器新版本 v" + state.LatestVersion,
+                            "当前 v" + cur + "（稍后可在大厅按 F8 查看）",
+                            BootTimelineStatus.Warning,
+                            nowMs,
+                            0);
+                    }
+                    else
+                    {
+                        string cur = string.IsNullOrEmpty(state.CurrentVersion) ? SdkVersion.Current : state.CurrentVersion;
+                        UpsertTimelineLocked(
+                            UpdateTimelineId,
+                            "检查加载器更新",
+                            "已是最新版本 v" + cur,
+                            BootTimelineStatus.Succeeded,
+                            nowMs,
+                            0);
+                    }
+                    return;
+                }
+            }
+            catch { }
+
+            UpsertTimelineLocked(
+                UpdateTimelineId,
+                "检查加载器环境",
+                "CesiumLoader v" + SdkVersion.Current,
+                BootTimelineStatus.Succeeded,
+                nowMs,
+                0);
+        }
+
+        private static void UpsertModTimelineLocked(ModEntryState mod, long nowMs)
+        {
+            string id = "mod:" + mod.ModId;
+            bool hasPendingTask = false;
+            bool hasWarningTask = false;
+            string taskDetail = null;
+            long latestTaskEnd = mod.FinishedAtMs;
+
+            for (int i = 0; i < _taskList.Count; i++)
+            {
+                var t = _taskList[i];
+                if (!string.Equals(t.ModId, mod.ModId, StringComparison.OrdinalIgnoreCase)) continue;
+
+                if (t.State == BootTaskState.Pending || t.State == BootTaskState.Running)
+                {
+                    hasPendingTask = true;
+                    taskDetail = !string.IsNullOrEmpty(t.Detail) ? t.Detail : (t.Title + "...");
+                }
+                else
+                {
+                    if (t.State == BootTaskState.Failed || t.State == BootTaskState.TimedOut)
+                        hasWarningTask = true;
+                    if (t.FinishedAtMs > latestTaskEnd) latestTaskEnd = t.FinishedAtMs;
+                }
+            }
+
+            BootTimelineStatus status;
+            string subText;
+            long durationMs = 0;
+
+            if (!mod.InitDone || hasPendingTask)
+            {
+                status = BootTimelineStatus.Active;
+                subText = !string.IsNullOrEmpty(taskDetail)
+                    ? taskDetail
+                    : (mod.InitDone ? "正在预热资源..." : "正在初始化...");
+            }
+            else if (mod.Failed || hasWarningTask)
+            {
+                status = BootTimelineStatus.Warning;
+                long end = latestTaskEnd > 0 ? latestTaskEnd : nowMs;
+                durationMs = mod.StartedAtMs > 0 ? Math.Max(0L, end - mod.StartedAtMs) : 0L;
+                subText = !string.IsNullOrEmpty(mod.FailureReason) ? mod.FailureReason : "初始化异常，已跳过";
+            }
+            else
+            {
+                status = BootTimelineStatus.Succeeded;
+                long end = latestTaskEnd > 0 ? latestTaskEnd : nowMs;
+                durationMs = mod.StartedAtMs > 0 ? Math.Max(0L, end - mod.StartedAtMs) : 0L;
+                subText = "模组已就绪";
+            }
+
+            UpsertTimelineLocked(id, mod.DisplayName, subText, status, mod.StartedAtMs > 0 ? mod.StartedAtMs : nowMs, durationMs);
+        }
+
+        private static void SyncTaskToTimelineLocked(TaskEntryState task, long nowMs)
+        {
+            if (!string.IsNullOrEmpty(task.ModId))
+            {
+                ModEntryState mod;
+                if (_mods.TryGetValue(task.ModId, out mod))
+                {
+                    UpsertModTimelineLocked(mod, nowMs);
+                    return;
+                }
+            }
+
+            string id = "task:" + task.TaskId;
+            BootTimelineStatus status;
+            string subText;
+            long durationMs = 0;
+
+            if (task.State == BootTaskState.Pending || task.State == BootTaskState.Running)
+            {
+                status = BootTimelineStatus.Active;
+                int pct = (int)Math.Round(Clamp01(task.Progress) * 100f);
+                subText = !string.IsNullOrEmpty(task.Detail) ? task.Detail : ("预热中 " + pct + "%");
+            }
+            else if (task.State == BootTaskState.Failed || task.State == BootTaskState.TimedOut)
+            {
+                status = BootTimelineStatus.Warning;
+                durationMs = Math.Max(0L, nowMs - task.CreatedAtMs);
+                subText = task.State == BootTaskState.TimedOut ? "等待超时，已放行" : "预热异常，已跳过";
+            }
+            else
+            {
+                status = BootTimelineStatus.Succeeded;
+                long end = task.FinishedAtMs > 0 ? task.FinishedAtMs : nowMs;
+                durationMs = Math.Max(0L, end - task.CreatedAtMs);
+                subText = !string.IsNullOrEmpty(task.Detail) ? task.Detail : "资源已备好";
+            }
+
+            UpsertTimelineLocked(id, task.Title, subText, status, task.CreatedAtMs, durationMs);
+        }
+
+        private static void UpsertTimelineLocked(string id, string title, string subText,
+            BootTimelineStatus status, long startedAtMs, long durationMs)
+        {
+            TimelineNode node;
+            if (!_timelineMap.TryGetValue(id, out node))
+            {
+                node = new TimelineNode
+                {
+                    Id = id,
+                    Title = title ?? id,
+                    SubText = subText ?? string.Empty,
+                    Status = status,
+                    StartedAtMs = startedAtMs,
+                    DurationMs = durationMs,
+                    Sequence = ++_timelineSeq
+                };
+                _timelineMap[id] = node;
+                _timelineList.Add(node);
+            }
+            else
+            {
+                if (!string.IsNullOrEmpty(title)) node.Title = title;
+                if (subText != null) node.SubText = subText;
+                node.Status = status;
+                if (durationMs > 0 || status == BootTimelineStatus.Succeeded || status == BootTimelineStatus.Warning)
+                    node.DurationMs = durationMs;
             }
         }
 
@@ -649,10 +973,12 @@ namespace CesiumLoader.SDK.Mods
                 {
                     t.State = BootTaskState.TimedOut;
                     t.Progress = 1f;
+                    t.FinishedAtMs = nowMs;
                     string msg = t.Title + " 等待超时(" + t.TimeoutMs + "ms), 已跳过";
                     AddWarningLocked(msg);
                     if (logWarnings == null) logWarnings = new List<string>();
                     logWarnings.Add(msg);
+                    SyncTaskToTimelineLocked(t, nowMs);
                 }
             }
 
@@ -662,14 +988,18 @@ namespace CesiumLoader.SDK.Mods
                 for (int i = 0; i < _modList.Count; i++)
                 {
                     var m = _modList[i];
-                    if (!m.Done)
+                    if (!m.InitDone)
                     {
-                        m.Done = true;
+                        m.InitDone = true;
+                        m.Initializing = false;
                         m.Failed = true;
+                        m.FinishedAtMs = nowMs;
+                        m.FailureReason = "初始化超时，已放行";
                         string msg = m.DisplayName + " 初始化超时, 已放行进入游戏";
                         AddWarningLocked(msg);
                         if (logWarnings == null) logWarnings = new List<string>();
                         logWarnings.Add(msg);
+                        UpsertModTimelineLocked(m, nowMs);
                     }
                 }
                 for (int i = 0; i < _taskList.Count; i++)
@@ -679,26 +1009,28 @@ namespace CesiumLoader.SDK.Mods
                     {
                         t.State = BootTaskState.TimedOut;
                         t.Progress = 1f;
+                        t.FinishedAtMs = nowMs;
                         string msg = t.Title + " 总超时放行";
                         AddWarningLocked(msg);
                         if (logWarnings == null) logWarnings = new List<string>();
                         logWarnings.Add(msg);
+                        SyncTaskToTimelineLocked(t, nowMs);
                     }
                 }
 
-                _phase = BootPhase.Completed;
-                _completedAtMs = nowMs;
+                MarkCompletedLocked(nowMs);
                 return;
             }
 
-            if (!_gateReleased) return;
-
             // 3. 统计模组初始化是否全员结束
-            bool allModsDone = true;
+            bool allModsDone = _modList.Count > 0;
             for (int i = 0; i < _modList.Count; i++)
             {
-                if (!_modList[i].Done) { allModsDone = false; break; }
+                if (!_modList[i].InitDone) { allModsDone = false; break; }
             }
+
+            // 若启动门尚未放行且仍有模组在等启动门, 继续保持当前阶段
+            if (!_gateReleased && !allModsDone) return;
 
             if (!allModsDone)
             {
@@ -724,8 +1056,30 @@ namespace CesiumLoader.SDK.Mods
                 return;
             }
 
+            MarkCompletedLocked(nowMs);
+        }
+
+        private static void MarkCompletedLocked(long nowMs)
+        {
             _phase = BootPhase.Completed;
             _completedAtMs = nowMs;
+
+            string who = string.IsNullOrEmpty(_playerNick) ? "玩家" : _playerNick;
+            int total = _modList.Count;
+            int failed = 0;
+            for (int i = 0; i < total; i++) if (_modList[i].Failed) failed++;
+
+            string sub = failed > 0
+                ? total + " 个模组已载入（" + failed + " 项异常，详见日志）"
+                : total + " 个模组已准备就绪";
+
+            UpsertTimelineLocked(
+                WelcomeTimelineId,
+                "欢迎回来，" + who,
+                sub,
+                BootTimelineStatus.Highlight,
+                nowMs,
+                0);
         }
 
         private static BootProgressSnapshot BuildSnapshotLocked(long nowMs)
@@ -735,7 +1089,7 @@ namespace CesiumLoader.SDK.Mods
             int failedMods = 0;
             for (int i = 0; i < totalMods; i++)
             {
-                if (_modList[i].Done) doneMods++;
+                if (_modList[i].InitDone) doneMods++;
                 if (_modList[i].Failed) failedMods++;
             }
 
@@ -774,14 +1128,30 @@ namespace CesiumLoader.SDK.Mods
             long elapsed = _startedAtMs > 0 && endMs >= _startedAtMs ? endMs - _startedAtMs : 0L;
 
             bool isActive = _phase != BootPhase.None && _phase != BootPhase.Completed;
-            // 关键体验约定: 只在切入可玩场景之后显示遮罩, 绝不挡住登录页面
-            bool showOverlay = OverlayEnabled && isActive && (_gameTransitionStarted || _phase >= BootPhase.Settling);
+            // 仅在游戏已切入/准备切入可玩场景时才允许覆盖画面, 绝不因登录页超时而挡住登录界面
+            bool showOverlay = OverlayEnabled && isActive && _gameTransitionStarted;
+
+            var timeline = new BootTimelineEntry[_timelineList.Count];
+            for (int i = 0; i < _timelineList.Count; i++)
+            {
+                var src = _timelineList[i];
+                timeline[i] = new BootTimelineEntry
+                {
+                    Id = src.Id,
+                    Title = src.Title,
+                    SubText = src.SubText,
+                    Status = src.Status,
+                    DurationMs = src.DurationMs,
+                    Sequence = src.Sequence
+                };
+            }
 
             return new BootProgressSnapshot
             {
                 Phase = _phase,
                 IsActive = isActive,
                 ShouldShowOverlay = showOverlay,
+                WaitForClick = WaitForClickEnabled,
                 GameTransitionStarted = _gameTransitionStarted,
                 Progress = progress,
                 CurrentLabel = label,
@@ -793,7 +1163,9 @@ namespace CesiumLoader.SDK.Mods
                 CompletedTasks = doneTasks,
                 TimedOutCount = timedOut,
                 ElapsedMs = elapsed,
-                Warnings = _warnings.ToArray()
+                PlayerNick = _playerNick,
+                Warnings = _warnings.ToArray(),
+                Timeline = timeline
             };
         }
 
@@ -846,7 +1218,7 @@ namespace CesiumLoader.SDK.Mods
                         return "正在预热资源：" + _activeTaskTitle;
                     return "正在预热模组资源 (" + doneTasks + "/" + totalTasks + ")";
                 case BootPhase.Completed:
-                    return "模组加载完成，即将进入游戏";
+                    return "全部模组已就绪";
                 default:
                     return "";
             }
@@ -909,21 +1281,121 @@ namespace CesiumLoader.SDK.Mods
             return value;
         }
 
-        private static bool ResolveOverlayEnabledFromEnv()
+        private static void EnsureConfigResolved()
+        {
+            if (_configResolved != 0) return;
+
+            bool overlay = true;
+            bool waitClick = true;
+
+            try
+            {
+                string doorstopPath = CesiumLoader.SDK.IO.Path.GetLoaderPath("doorstop_config.json");
+                if (!string.IsNullOrEmpty(doorstopPath) && File.Exists(doorstopPath))
+                {
+                    string stripped = StripLineComments(File.ReadAllText(doorstopPath));
+                    var dict = CesiumJson.Deserialize<Dictionary<string, object>>(stripped);
+                    if (dict != null)
+                    {
+                        overlay = ReadBoolFromDict(dict, "bootOverlayEnabled", overlay);
+                        waitClick = ReadBoolFromDict(dict, "bootOverlayWaitForClick", waitClick);
+                    }
+                }
+            }
+            catch { }
+
+            overlay = ResolveEnvBool(OverlayEnabledEnvName, overlay);
+            waitClick = ResolveEnvBool(WaitForClickEnvName, waitClick);
+
+            _overlayEnabled = overlay ? 1 : 0;
+            _waitForClickEnabled = waitClick ? 1 : 0;
+            _configResolved = 1;
+        }
+
+        private static bool ReadBoolFromDict(Dictionary<string, object> dict, string key, bool fallback)
+        {
+            object raw;
+            if (!dict.TryGetValue(key, out raw) || raw == null) return fallback;
+            if (raw is bool b) return b;
+            string s = raw as string;
+            if (!string.IsNullOrEmpty(s))
+            {
+                bool parsed;
+                if (TryParseBoolText(s, out parsed)) return parsed;
+            }
+            return fallback;
+        }
+
+        private static bool ResolveEnvBool(string envName, bool fallback)
         {
             try
             {
-                string raw = Environment.GetEnvironmentVariable(OverlayEnabledEnvName);
-                if (string.IsNullOrEmpty(raw)) return true;
-                raw = raw.Trim();
-                if (raw == "0" ||
-                    string.Equals(raw, "false", StringComparison.OrdinalIgnoreCase) ||
-                    string.Equals(raw, "off", StringComparison.OrdinalIgnoreCase) ||
-                    string.Equals(raw, "no", StringComparison.OrdinalIgnoreCase))
-                    return false;
-                return true;
+                string raw = Environment.GetEnvironmentVariable(envName);
+                bool parsed;
+                return TryParseBoolText(raw, out parsed) ? parsed : fallback;
             }
-            catch { return true; }
+            catch { return fallback; }
+        }
+
+        private static bool TryParseBoolText(string raw, out bool value)
+        {
+            value = false;
+            if (string.IsNullOrEmpty(raw)) return false;
+            switch (raw.Trim().ToLowerInvariant())
+            {
+                case "0":
+                case "false":
+                case "off":
+                case "no":
+                case "disable":
+                case "disabled":
+                    value = false;
+                    return true;
+                case "1":
+                case "true":
+                case "on":
+                case "yes":
+                case "enable":
+                case "enabled":
+                    value = true;
+                    return true;
+                default:
+                    return false;
+            }
+        }
+
+        private static string StripLineComments(string text)
+        {
+            if (string.IsNullOrEmpty(text)) return text;
+            var sb = new StringBuilder(text.Length);
+            bool inString = false;
+            bool escaped = false;
+            for (int i = 0; i < text.Length; i++)
+            {
+                char c = text[i];
+                if (inString)
+                {
+                    sb.Append(c);
+                    if (escaped) escaped = false;
+                    else if (c == '\\') escaped = true;
+                    else if (c == '"') inString = false;
+                    continue;
+                }
+                if (c == '"')
+                {
+                    inString = true;
+                    sb.Append(c);
+                    continue;
+                }
+                if (c == '/' && i + 1 < text.Length && text[i + 1] == '/')
+                {
+                    while (i < text.Length && text[i] != '\n' && text[i] != '\r') i++;
+                    if (i < text.Length) sb.Append(text[i]);
+                    continue;
+                }
+                sb.Append(c);
+            }
+            return sb.ToString();
         }
     }
 }

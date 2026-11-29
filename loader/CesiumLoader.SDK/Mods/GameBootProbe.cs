@@ -1,4 +1,6 @@
+using System.Runtime.CompilerServices;
 using Core.Scene;
+using GameLogic;
 using Tools;
 using UI;
 
@@ -51,26 +53,61 @@ namespace CesiumLoader.SDK.Mods
 
         /// <summary>
         /// 游戏是否已开始从登录页切入可玩场景(如 Home / Battle)。
-        /// 只读探测, 不触发单例懒构造; 用于在切入大厅过场时提前展示加载遮罩, 不遮挡登录页交互。
+        /// 在登录回包 InitAccount、播放过场 SceneCutIn(loading.isShowing) 或切场景 Begin 时即返回 true,
+        /// 从而在游戏自带 LoadingWindow 画出前抢先覆盖; 停留在登录页未点进入时始终为 false。
         /// </summary>
         internal static bool IsTransitioningToPlayableScene()
         {
-            try
-            {
-                if (!SimpleSingletonProvider<SceneManager>.hasInstance) return false;
-
-                SceneManager scenes = SimpleSingletonProvider<SceneManager>.inst;
-                if (scenes == null) return false;
-
-                if (scenes.currentType != null && IsPlayableScene(scenes.currentType.Value))
-                    return true;
-
-                Scene loading = scenes.loadingScene != null ? scenes.loadingScene.Value : null;
-                return loading != null
-                    && loading.stateType == SceneStateType.Begin
-                    && IsPlayableScene(loading.sceneType);
-            }
+            try { return IsTransitioningCore(); }
             catch { return false; }
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static bool IsTransitioningCore()
+        {
+            if (SimpleSingletonProvider<GameLogicManager>.hasInstance)
+            {
+                var glm = SimpleSingletonProvider<GameLogicManager>.inst;
+                if (glm != null && glm.initialize) return true;
+            }
+
+            if (SimpleSingletonProvider<UIManager>.hasInstance)
+            {
+                var ui = SimpleSingletonProvider<UIManager>.inst;
+                if (ui != null && ui.loading != null && ui.loading.isShowing)
+                    return true;
+            }
+
+            if (!SimpleSingletonProvider<SceneManager>.hasInstance) return false;
+
+            SceneManager scenes = SimpleSingletonProvider<SceneManager>.inst;
+            if (scenes == null) return false;
+
+            if (scenes.currentType != null && IsPlayableScene(scenes.currentType.Value))
+                return true;
+
+            Scene loading = scenes.loadingScene != null ? scenes.loadingScene.Value : null;
+            return loading != null
+                && loading.stateType == SceneStateType.Begin
+                && IsPlayableScene(loading.sceneType);
+        }
+
+        /// <summary>
+        /// 只读读取当前登录玩家昵称(未登录、未加载游戏程序集或单例未初始化时返回 null)。
+        /// </summary>
+        internal static string TryReadPlayerNick()
+        {
+            try { return ReadPlayerNickCore(); }
+            catch { return null; }
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static string ReadPlayerNickCore()
+        {
+            if (!SimpleSingletonProvider<GameLogicManager>.hasInstance) return null;
+            var glm = SimpleSingletonProvider<GameLogicManager>.inst;
+            var nick = glm?.account?.GetPlayerInfo()?.Nick;
+            return string.IsNullOrWhiteSpace(nick) ? null : nick.Trim();
         }
 
         /// <summary>当前场景类型是否已经过了启动阶段(登录/无场景都算没就绪)。</summary>
