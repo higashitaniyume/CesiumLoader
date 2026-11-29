@@ -4,6 +4,7 @@ using System.IO;
 using System.Reflection;
 using System.Text;
 using System.Threading;
+using CesiumLoader.SDK.Configuration;
 using CesiumLoader.SDK.Logging;
 
 namespace FontMod
@@ -23,11 +24,13 @@ namespace FontMod
     {
         internal sealed class FontFaceRecord
         {
-            internal string FilePath;
-            internal int FaceIndex;
-            internal List<string> Names;
-            internal List<string> RawFamilyNames;
-            internal List<string> Styles;
+            public FontFaceRecord() { }
+
+            public string FilePath;
+            public int FaceIndex;
+            public List<string> Names;
+            public List<string> RawFamilyNames;
+            public List<string> Styles;
         }
 
         private static readonly string[] StyleSuffixes =
@@ -41,14 +44,11 @@ namespace FontMod
         {
             private sealed class Entry
             {
-                internal readonly long LastWriteTicks;
-                internal readonly List<FontFaceRecord> Faces;
+                public Entry() { }
 
-                internal Entry(long lastWriteTicks, List<FontFaceRecord> faces)
-                {
-                    LastWriteTicks = lastWriteTicks;
-                    Faces = faces;
-                }
+                // JSON 数值读取会损失 Int64 精度，文件时间戳以字符串保存。
+                public string LastWriteTicks;
+                public List<FontFaceRecord> Faces;
             }
 
             private readonly object _lock = new object();
@@ -58,12 +58,13 @@ namespace FontMod
             internal List<FontFaceRecord> Read(string path, out bool reused)
             {
                 long lastWriteTicks = GetLastWriteTicks(path);
+                string stamp = lastWriteTicks.ToString();
                 if (lastWriteTicks != 0)
                 {
                     lock (_lock)
                     {
                         Entry cached;
-                        if (_entries.TryGetValue(path, out cached) && cached.LastWriteTicks == lastWriteTicks)
+                        if (_entries.TryGetValue(path, out cached) && cached.LastWriteTicks == stamp)
                         {
                             reused = true;
                             return cached.Faces;
@@ -79,12 +80,77 @@ namespace FontMod
                 {
                     lock (_lock)
                     {
-                        _entries[path] = new Entry(lastWriteTicks, faces);
+                        _entries[path] = new Entry { LastWriteTicks = stamp, Faces = faces };
                     }
                 }
 
                 reused = false;
                 return faces;
+            }
+
+            internal int Restore(string path)
+            {
+                if (string.IsNullOrEmpty(path) || !File.Exists(path)) return 0;
+
+                string text = File.ReadAllText(path);
+                if (text.Length > 8 * 1024 * 1024) return 0;
+                var snapshot = CesiumJson.Deserialize<Dictionary<string, Entry>>(text);
+                if (snapshot == null) return 0;
+
+                int restored = 0;
+                lock (_lock)
+                {
+                    foreach (var pair in snapshot)
+                    {
+                        Entry entry = pair.Value;
+                        if (entry == null || entry.Faces == null || string.IsNullOrEmpty(entry.LastWriteTicks) ||
+                            _entries.ContainsKey(pair.Key)) continue;
+
+                        bool valid = true;
+                        foreach (FontFaceRecord face in entry.Faces)
+                        {
+                            if (face != null && face.FilePath == pair.Key && face.FaceIndex >= 0 &&
+                                face.FaceIndex < 64 && face.Names != null && face.RawFamilyNames != null &&
+                                face.Styles != null) continue;
+                            valid = false;
+                            break;
+                        }
+                        if (!valid) continue;
+
+                        _entries.Add(pair.Key, entry);
+                        restored++;
+                    }
+                }
+                return restored;
+            }
+
+            internal void Save(string path, IEnumerable<string> files)
+            {
+                if (string.IsNullOrEmpty(path)) return;
+
+                var snapshot = new Dictionary<string, Entry>(StringComparer.OrdinalIgnoreCase);
+                lock (_lock)
+                {
+                    foreach (string file in files)
+                    {
+                        Entry entry;
+                        if (_entries.TryGetValue(file, out entry)) snapshot.Add(file, entry);
+                    }
+                }
+                if (snapshot.Count == 0) return;
+
+                string temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+                try
+                {
+                    Directory.CreateDirectory(Path.GetDirectoryName(path));
+                    File.WriteAllText(temporary, CesiumJson.Serialize(snapshot));
+                    if (File.Exists(path)) File.Delete(path);
+                    File.Move(temporary, path);
+                }
+                finally
+                {
+                    if (File.Exists(temporary)) File.Delete(temporary);
+                }
             }
 
             private static long GetLastWriteTicks(string path)
@@ -102,13 +168,13 @@ namespace FontMod
         private static int _preloadStarted;
         private static List<FontFaceRecord> _cachedRecords;
 
-        internal static void StartLocalFontPreload(bool includeSystemFonts, ModLogger log)
+        internal static void StartLocalFontPreload(bool includeSystemFonts, string cacheFile, ModLogger log)
         {
             if (Interlocked.Exchange(ref _preloadStarted, 1) != 0) return;
 
             try
             {
-                var worker = new Thread(() => PreloadLocalFonts(includeSystemFonts, log));
+                var worker = new Thread(() => PreloadLocalFonts(includeSystemFonts, cacheFile, log));
                 worker.IsBackground = true;
                 worker.Start();
             }
@@ -118,7 +184,7 @@ namespace FontMod
             }
         }
 
-        private static void PreloadLocalFonts(bool includeSystemFonts, ModLogger log)
+        private static void PreloadLocalFonts(bool includeSystemFonts, string cacheFile, ModLogger log)
         {
             try
             {
@@ -128,7 +194,11 @@ namespace FontMod
                 if (includeSystemFonts)
                     AddFontsFromDirectory(files, Environment.GetFolderPath(Environment.SpecialFolder.Fonts));
 
+                try { FontFiles.Restore(cacheFile); }
+                catch (Exception ex) { if (log != null) log.Debug("读取字体索引缓存失败: " + ex.Message); }
+
                 int loadedFiles = 0;
+                int cachedFiles = 0;
                 foreach (string file in files)
                 {
                     try
@@ -136,11 +206,19 @@ namespace FontMod
                         bool reused;
                         FontFiles.Read(file, out reused);
                         loadedFiles++;
+                        if (reused) cachedFiles++;
                     }
                     catch { }
                 }
 
-                if (log != null) log.Info("字体文件后台预加载完成: " + loadedFiles + "/" + files.Count + " 个文件");
+                if (loadedFiles > cachedFiles)
+                {
+                    try { FontFiles.Save(cacheFile, files); }
+                    catch (Exception ex) { if (log != null) log.Debug("保存字体索引缓存失败: " + ex.Message); }
+                }
+
+                if (log != null) log.Info("字体文件后台预加载完成: " + loadedFiles + "/" + files.Count
+                    + " 个文件，跨启动索引命中 " + cachedFiles + " 个");
             }
             catch (Exception ex)
             {

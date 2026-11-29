@@ -97,6 +97,38 @@ namespace FontMod.Tests
             }
         }
 
+        [Fact]
+        public void FontFileCache_RestoresAnIndexAcrossInstancesAndInvalidatesChangedFiles()
+        {
+            string font = Path.Combine(Path.GetTempPath(), "FontMod_" + Guid.NewGuid().ToString("N") + ".ttf");
+            string snapshot = Path.ChangeExtension(font, ".json");
+            try
+            {
+                File.WriteAllBytes(font, MinimalFont("Original"));
+                var stamp = new DateTime(2026, 1, 2, 3, 4, 5, DateTimeKind.Utc).AddTicks(1234);
+                File.SetLastWriteTimeUtc(font, stamp);
+
+                var original = new FontFileResolver.FontFileCache();
+                original.Read(font, out _);
+                original.Save(snapshot, new[] { font });
+
+                var restarted = new FontFileResolver.FontFileCache();
+                Assert.Equal(1, restarted.Restore(snapshot));
+                Assert.Equal("original", Assert.Single(Assert.Single(restarted.Read(font, out bool reused)).Names));
+                Assert.True(reused);
+
+                File.WriteAllBytes(font, MinimalFont("Changed"));
+                File.SetLastWriteTimeUtc(font, stamp.AddMinutes(1));
+                Assert.Equal("changed", Assert.Single(Assert.Single(restarted.Read(font, out reused)).Names));
+                Assert.False(reused);
+            }
+            finally
+            {
+                File.Delete(font);
+                File.Delete(snapshot);
+            }
+        }
+
         private static byte[] MinimalFont(string family)
         {
             const int tableStart = 28;

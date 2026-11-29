@@ -41,7 +41,10 @@ namespace FontMod
             FontSettings settings = FontSettings.Read(Config);
             bool needsSdf = settings.HasTarget &&
                 (settings.ReplaceTmpFonts || settings.BridgeDynamicToSdf || settings.ReplaceSceneTmpText);
-            FontFileResolver.StartLocalFontPreload(needsSdf, Log);
+            string root = SafeLoaderRoot();
+            string cacheFile = string.IsNullOrEmpty(root) ? null :
+                System.IO.Path.Combine(root, "data", "FontMod-font-index-v1.json");
+            FontFileResolver.StartLocalFontPreload(needsSdf, cacheFile, Log);
         }
 
         public override void OnInitialize()

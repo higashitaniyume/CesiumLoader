@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Threading;
 using CesiumLoader.SDK.Gameplay;
 using CesiumLoader.SDK.Logging;
 using CesiumLoader.SDK.Manifests;
@@ -29,12 +30,55 @@ namespace CardSkinMod
         private string _activeSkin = "default";
         private bool _forceFullCard = true;
 
+        private sealed class PreparedSkin
+        {
+            internal string Directory;
+            internal CardSkinStartupImages Images;
+        }
+
+        private volatile PreparedSkin _preparedSkin;
         private long _nextCachePoll;
 
         public static void Main()
         {
             SdkManifest.ExportSidecar();
             Run(new ModEntry(), tag: "CardSkin");
+        }
+
+        public override void OnLoad()
+        {
+            if (!(Config?.GetBool("Enabled", true) ?? true)) return;
+            string skin = Config?.GetString("ActiveSkin", "default") ?? "default";
+
+            try
+            {
+                string directory = ResolveSkinDirectory(skin);
+                var worker = new Thread(() => PrepareSkin(directory, skin));
+                worker.IsBackground = true;
+                worker.Start();
+            }
+            catch (Exception ex)
+            {
+                SdkLog.Debug("CardSkin", "无法启动卡图后台预加载: " + ex.Message);
+            }
+        }
+
+        private void PrepareSkin(string directory, string skin)
+        {
+            try
+            {
+                var model = new CardSkinModel();
+                if (!model.LoadSkinDirectory(directory, skin)) return;
+
+                CardSkinStartupImages images = CardSkinStartupImages.Read(model);
+                if (images.Count == 0) return;
+                _preparedSkin = new PreparedSkin { Directory = directory, Images = images };
+                SdkLog.Info("CardSkin", "后台预读静态卡图 " + images.Count + " 张");
+            }
+            catch (Exception ex)
+            {
+                SdkLog.Debug("CardSkin", "卡图后台预读失败: " + ex.Message);
+            }
         }
 
         public override void OnInitialize()
@@ -62,6 +106,7 @@ namespace CardSkinMod
 
             string skinDirectory = ResolveSkinDirectory(_activeSkin);
             bool loaded = _model.LoadSkinDirectory(skinDirectory, _activeSkin);
+            if (loaded) UsePreloadedImages();
 
             if (loaded)
             {
@@ -111,6 +156,16 @@ namespace CardSkinMod
             {
                 SdkLog.Warn("CardSkin", "Update 轮询异常: " + ex.Message);
             }
+        }
+
+        private void UsePreloadedImages()
+        {
+            PreparedSkin prepared = _preparedSkin;
+            if (prepared == null) return;
+
+            _preparedSkin = null;
+            if (string.Equals(prepared.Directory, _model.DirectoryPath, StringComparison.Ordinal))
+                _loader.StartupImages = prepared.Images;
         }
 
         public override void OnUnload()
