@@ -2,6 +2,14 @@
 
 欢迎您使用 **CesiumLoader** 模组加载器，衷心感谢您的信任与支持！如果您在游戏或模组加载过程中遇到任何异常、兼容问题或有改进建议，非常欢迎前往 [GitHub Issues](https://github.com/higashitaniyume/CesiumLoader/issues) 反馈，也可以加入企鹅群 **1078464597**（[点击加群](https://qm.qq.com/cgi-bin/qm/qr?k=tYrqev4U2Xr2PPAA4EkILA0NKmP3zgeU&jump_from=webapi&authKey=jHiIqsg0jEV53dBtQ9V3qXohKKHwLDGmfWprcrg7gueM9pU9iz+ST/QHR6d1j3wa)）或 [Discord 频道](https://discord.gg/SZaYSwGX94) 与我们联系交流，我们会认真倾听并尽力协助处理。
 
+## [4.1.9] - 2026-11-29
+
+### 加载器
+
+- 更新检查改为**每次启动游戏都检查一次**，取消原先「距上次检查不足 `updateCheckIntervalHours` 小时就复用缓存」的时间冷却（默认 6 小时）；`updateCheckIntervalHours` 配置项已删除，旧配置里残留该键会被安全忽略。
+- `updateCheckEnabled` 保留为总开关：设为 `false` 时完全不联网检查，游戏内提示面板显示「已关闭」。
+- 调试 shell 的 `update` 命令会显示当前的检查策略，`update check` 仍可立即重查。
+
 ## [4.1.8] - 2026-11-28
 
 ### 修复
