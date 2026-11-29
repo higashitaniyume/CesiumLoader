@@ -63,7 +63,7 @@ if (UpdateCheck.TryGetState(out state) && state != null)
 ## 4. 请求重新检查 / 打开浏览器
 
 ```csharp
-if (UpdateCheck.RequestCheck()) Log.Info("已请求重新检查");   // 忽略冷却，后台执行
+if (UpdateCheck.RequestCheck()) Log.Info("已请求重新检查");   // 后台执行
 if (!UpdateCheck.OpenReleasePage()) Log.Warn("打不开浏览器，发布页：" + UpdateCheck.FallbackReleasePage);
 ```
 
@@ -71,7 +71,7 @@ if (!UpdateCheck.OpenReleasePage()) Log.Warn("打不开浏览器，发布页："
 
 | 报文 | 加载器动作 |
 | --- | --- |
-| `check` | 忽略冷却，立刻重新检查一次 |
+| `check` | 立刻重新检查一次（与启动时那次相同的完整流程） |
 | `open <url>` | 用默认浏览器打开该 https 地址 |
 
 `OpenUrl` 只接受 `https://`、URL 里不能有空格或换行；加载器侧还会再按域名白名单放行
@@ -83,10 +83,9 @@ if (!UpdateCheck.OpenReleasePage()) Log.Warn("打不开浏览器，发布页："
 
 | 键 | 默认 | 说明 |
 | --- | --- | --- |
-| `updateCheckEnabled` | `true` | 是否在启动时自动联网检查 |
+| `updateCheckEnabled` | `true` | 是否在每次启动时自动联网检查；`false` = 完全不查（也不写状态文件，模组面板显示「已关闭」） |
 | `updateCheckUrl` | GitHub Release 的 `version.json` | 清单地址（字段同名即可换成自己的） |
 | `updateCheckMirror` | `auto` | `auto` = 直连失败后走 gh-proxy；`off` = 只直连；其它值当镜像前缀 |
-| `updateCheckIntervalHours` | `6` | 两次联网检查的最小间隔；有效期内复用上次结果 |
 | `updateCheckTimeoutSec` | `8` | 单条请求超时 |
 
 控制台里 `update` 查看结论、`update check` 强制重查、`update open` 打开发布页。

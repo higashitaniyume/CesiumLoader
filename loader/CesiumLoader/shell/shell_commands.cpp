@@ -444,7 +444,7 @@ void cmd_update(const std::vector<std::string>& args)
             return;
         }
         cesium::update::request_check();
-        print("已在后台重新检查(忽略冷却); 结果会打一行 [update], 同时写进状态文件", LOG_DIM);
+        print("已在后台重新检查; 结果会打一行 [update], 同时写进状态文件", LOG_DIM);
         return;
     }
 
@@ -499,7 +499,8 @@ void cmd_update(const std::vector<std::string>& args)
         print("状态文件 " + update_state_path(), LOG_DIM);
     }
 
-    print("提示: update check 强制重查 · update open 打开发布页 · update path 只打印状态文件", LOG_DIM);
+    print("策略: 每次启动都检查一次; updateCheckEnabled=false 时完全不查(需重启生效)", LOG_DIM);
+    print("提示: update check 立刻重查 · update open 打开发布页 · update path 只打印状态文件", LOG_DIM);
 }
 
 // ---------- 命令表 ----------

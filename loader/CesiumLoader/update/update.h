@@ -27,12 +27,12 @@ std::wstring update_dir(const std::wstring& loader_root);
 
 // 启动后台检查(幂等)。
 //   - cfg.updateCheckEnabled=false 时只写一份 disabled 状态, 不联网;
-//   - 距上次成功/失败检查不足 updateCheckIntervalHours 时复用 state.json 的缓存结果,
-//     不重复联网(用 request_check() 可以强制忽略该间隔);
+//   - enabled 时**每次游戏启动都联网检查一次**, 没有任何时间冷却(不再读上次 state.json
+//     判断"有效期内不用查"); 上次的 state.json 仅用于在本次结果回来前给 mod 展示旧结论;
 //   - 同时启动 UDP IPC(端口写入环境变量 CESIUM_UPDATE_PORT)。
 void start(const std::wstring& loader_root, const LoaderConfig& cfg);
 
-// 强制重新检查(忽略冷却)。后台执行, 立即返回。
+// 玩家 / mod 主动请求再次检查。后台执行, 立即返回。
 void request_check();
 
 // 最近一次检查的摘要(线程安全拷贝), 供 shell 的 update/status 命令使用。
@@ -40,7 +40,7 @@ struct Summary
 {
     bool enabled = false;
     bool checking = false;
-    std::string status;             // disabled|checking|update-available|up-to-date|error|cooldown
+    std::string status;             // disabled|checking|update-available|up-to-date|error
     std::string current_version;
     std::string latest_version;
     std::string release_tag;

@@ -178,8 +178,10 @@ struct LoaderConfig
     // <loader>\update\state.json, 并在控制台打一行 [update]。内置模组 UpdateNoticeMod
     // 读那个文件在游戏里显示提示; 关掉这里只是不再自动联网(不装该模组时完全无感)。
     //
-    // 为什么要联网: 加载器与 SDK/内置模组是强耦合的(热更后必须整包重编译), 玩家手里的
-    // 旧版撞上新版游戏会出现"模组起不来"这类看似 bug 的现象。提前提示更新, 比事后排查便宜。
+    // **每次游戏启动都会真的联网检查一次**: 没有"距上次不足 N 小时就复用缓存"的时间冷却。
+    // 检查只是一次静态 version.json 的 GET(不占 GitHub API 配额), 而加载器与 SDK/内置模组
+    // 是强耦合的(热更后必须整包重编译), 玩家手里的旧版撞上新版游戏会出现"模组起不来"这类
+    // 看似 bug 的现象 —— 提前提示更新, 比事后排查便宜。想让游戏完全不查, 关掉本开关即可。
     bool updateCheckEnabled = true;
 
     // 清单地址。默认取 GitHub Release 的 latest/download 静态资产(CI 每次发布都带),
@@ -192,10 +194,6 @@ struct LoaderConfig
     //   "off" / "none" / "direct" = 只直连
     //   其它非空字符串 = 当作镜像前缀(自动补尾随 /), 同样先直连再走它
     std::string updateCheckMirror = "auto";
-
-    // 两次联网检查的最小间隔(小时)。上次结果在有效期内时直接复用 state.json, 不联网。
-    // 取值范围 [1, 168]; 越界按默认 6 处理。
-    unsigned updateCheckIntervalHours = 6;
 
     // 单条请求的超时(秒), 范围 [2, 60]; 越界按默认 8 处理。
     // 注意这是"读+连"单次的上限, 直连+镜像两条通道最坏会各等满一次。

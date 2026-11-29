@@ -3,7 +3,7 @@
 // 数据流(一张图):
 //
 //   [引导线程] start()
-//        │  ① 冷却期内? ──是──> 复用 <loader>\update\state.json 的缓存, 只打一行日志
+//        │  ① updateCheckEnabled=false? ──是──> 写一份 disabled 状态, 不联网
 //        │  ② 否: 起后台线程 ──> WinHTTP GET version.json ──> 解析 ──> 比较版本
 //        │                                                        │
 //        │                     ┌──────────────────────────────────┘
@@ -12,7 +12,11 @@
 //        │                     └─> 控制台/日志一行 [update] …
 //        └─ ③ 同时起 UDP IPC(端口 → CESIUM_UPDATE_PORT), 供 mod 请求强制检查/打开浏览器
 //
-// 状态文件是**唯一**的交接面: 原生层只写不读(除冷却判断), mod 只读不写。
+// **每次游戏启动都联网检查一次**(没有时间冷却: 加载器与 SDK / 内置模组强耦合, 版本信息
+// 越快越新越好, 一次静态 version.json 的代价可以忽略)。上次的 state.json 只在本次检查
+// 完成前供 mod 展示"上次已知结论", 不会被当成"有效期内不用查"的依据。
+//
+// 状态文件是**唯一**的交接面: 原生层只写不读(除启动时给 summary 预热), mod 只读不写。
 // 这样 mod 崩溃或没加载都不影响检查, 检查失败也不会把 UI 拖垮。
 //
 // 为什么用 WinHTTP 而不是 WinINet: WinINet 依赖用户会话与 IE 设置, 在注入进程里
@@ -60,7 +64,6 @@ constexpr size_t kMaxStateBytes = 64 * 1024;
 
 constexpr int kConnectTimeoutMs = 5000;
 constexpr int kDefaultTimeoutSec = 8;
-constexpr unsigned kDefaultIntervalHours = 6;
 
 // 默认镜像前缀: 与 AstralParty.Toys 的 GitHubMirrorHelper 保持一致(用户在国内直连
 // GitHub 经常超时, 直连失败后自动换这个前缀再试一次)。
@@ -78,7 +81,6 @@ struct Settings
     bool enabled = true;
     std::string url = kDefaultManifestUrl;
     std::string mirror = "auto";          // auto / off / 前缀 URL
-    unsigned interval_hours = kDefaultIntervalHours;
     unsigned timeout_sec = kDefaultTimeoutSec;
 };
 
@@ -672,27 +674,11 @@ bool parse_manifest(const std::string& text, Manifest& out, std::string& error)
 
 // ---------- 检查流程 ----------
 
-bool cache_fresh(const Result& cached)
-{
-    const unsigned hours = g_settings.interval_hours == 0 ? kDefaultIntervalHours : g_settings.interval_hours;
-    if (cached.checked_at_unix == 0) return false;
-    const unsigned long long now = now_unix();
-    if (cached.checked_at_unix > now) return false;
-    return (now - cached.checked_at_unix) < static_cast<unsigned long long>(hours) * 3600ull;
-}
-
-std::string hours_text(const Result& cached)
-{
-    if (cached.checked_at_unix == 0) return "0";
-    const unsigned long long now = now_unix();
-    if (now <= cached.checked_at_unix) return "0";
-    char buf[32] = {};
-    snprintf(buf, sizeof(buf), "%.1f",
-             static_cast<double>(now - cached.checked_at_unix) / 3600.0);
-    return std::string(buf);
-}
-
-void run_check(bool force)
+// 起一次联网检查。**没有时间冷却**: 每次游戏启动都会调用它, 并且一定会真的发请求。
+// 之所以不再按"距上次检查不足 N 小时就复用缓存": 检查只是一次静态 version.json 的 GET
+// (不占 GitHub API 配额), 而玩家几乎每次启动游戏都会顺便看到提示, 版本信息总是新的
+// 才有意义 —— 上次的 state.json 只用于在本次结果回来之前展示"上次已知结论"。
+void run_check()
 {
     if (!g_settings.enabled) return;
     if (g_checking.exchange(true)) return;
@@ -702,42 +688,6 @@ void run_check(bool force)
         ~Reset() { g_checking.store(false); }
     } reset;
 
-    // ① 冷却: 上次结果还在有效期内就直接复用, 不重复联网。
-    Result cached;
-    const std::wstring state_path = g_dir.empty() ? std::wstring() : (g_dir + L"\\state.json");
-    std::string state_text;
-    const bool has_cache = !state_path.empty() &&
-                           read_text_file(state_path, kMaxStateBytes, state_text) &&
-                           parse_state_json(state_text, cached);
-
-    if (!force && has_cache && cache_fresh(cached) &&
-        (cached.status == "up-to-date" || cached.status == "update-available"))
-    {
-        {
-            std::lock_guard<std::mutex> guard(g_mutex);
-            g_summary.enabled = true;
-            g_summary.checking = false;
-            g_summary.status = cached.status;
-            g_summary.current_version = current_version();
-            g_summary.latest_version = cached.latest_version;
-            g_summary.release_tag = cached.release_tag;
-            g_summary.release_date = cached.release_date;
-            g_summary.release_url = cached.release_url;
-            g_summary.source = cached.source;
-            g_summary.error.clear();
-            g_summary.checked_at_unix = cached.checked_at_unix;
-        }
-
-        const std::string hours = hours_text(cached);
-        if (cached.status == "update-available")
-            log_update_available("距上次检查 " + hours + "h, 跳过联网; 缓存结果: 有新版本 " + cached.latest_version +
-                                 " (当前 " + current_version() + ")");
-        else
-            log_update("距上次检查 " + hours + "h, 跳过联网; 缓存结果: 已是最新 (" + current_version() + ")");
-        return;
-    }
-
-    // ② 联网。
     {
         std::lock_guard<std::mutex> guard(g_mutex);
         g_summary.enabled = true;
@@ -956,7 +906,6 @@ void start(const std::wstring& loader_root, const LoaderConfig& cfg)
         g_settings.url = trim_copy(cfg.updateCheckUrl);
         if (g_settings.url.empty()) g_settings.url = kDefaultManifestUrl;
         g_settings.mirror = cfg.updateCheckMirror;
-        g_settings.interval_hours = cfg.updateCheckIntervalHours;
         g_settings.timeout_sec = cfg.updateCheckTimeoutSec;
 
         g_dir = update_dir(loader_root);
@@ -975,16 +924,17 @@ void start(const std::wstring& loader_root, const LoaderConfig& cfg)
             return;
         }
 
-        log_update("检查更新 (当前 " + current_version() + ", 间隔 " +
-                   std::to_string(g_settings.interval_hours) + "h)");
-        std::thread([] { run_check(false); }).detach();
+        // 每次启动都真的联网检查: 不读上次 state.json 做"有效期判断"。
+        // 上次结果仍会在本次请求回来之前被 mod 读到(文件还在), 面板会先显示旧结论、随后刷新。
+        log_update("检查更新 (当前 " + current_version() + ", 每次启动检查)");
+        std::thread([] { run_check(); }).detach();
     });
 }
 
 void request_check()
 {
     if (!g_settings.enabled) return;
-    std::thread([] { run_check(true); }).detach();
+    std::thread([] { run_check(); }).detach();
 }
 
 Summary summary()
