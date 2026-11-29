@@ -20,6 +20,8 @@ namespace FontMod
     public sealed class FontController : ModBase
     {
         private const double CheckIntervalSeconds = 0.5;
+        // 每帧用于增量字形预热的毫秒预算（保守值，避免明显掉帧）
+        private const int DeferredWarmupBudgetMs = 6;
 
         private readonly FontReplacement _replacement = new FontReplacement();
         private FontSettings _settings = new FontSettings();
@@ -71,6 +73,8 @@ namespace FontMod
         {
             // 每帧轻量刷新 TMP 动态图集 GPU 上传队列
             _replacement.FlushDynamicAtlases();
+            // 主字体剩余字形按每帧预算增量预热（首屏之外的 ~1900 字不再阻塞 OnInitialize）
+            _replacement.PumpDeferredWarmup(Log, DeferredWarmupBudgetMs);
 
             double now = NowSeconds();
             if (now < _nextCheck) return;

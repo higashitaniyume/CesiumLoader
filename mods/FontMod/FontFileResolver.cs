@@ -166,11 +166,20 @@ namespace FontMod
 
         private static readonly FontFileCache FontFiles = new FontFileCache();
         private static int _preloadStarted;
+        private static string _cacheFile;
         private static List<FontFaceRecord> _cachedRecords;
+
+        // 后台预加载线程已解析好的字面结果与文件清单。主线程建索引时若路径全都覆盖到，
+        // 直接接管这批结果即可，不必再对同一批文件逐个取文件时间戳（576 次 stat ≈ 200ms+）。
+        private static readonly object _preloadLock = new object();
+        private static List<FontFaceRecord> _preloadRecords;
+        private static HashSet<string> _preloadPaths;
 
         internal static void StartLocalFontPreload(bool includeSystemFonts, string cacheFile, ModLogger log)
         {
             if (Interlocked.Exchange(ref _preloadStarted, 1) != 0) return;
+
+            _cacheFile = cacheFile;
 
             try
             {
@@ -199,16 +208,24 @@ namespace FontMod
 
                 int loadedFiles = 0;
                 int cachedFiles = 0;
+                var records = new List<FontFaceRecord>();
                 foreach (string file in files)
                 {
                     try
                     {
                         bool reused;
-                        FontFiles.Read(file, out reused);
+                        List<FontFaceRecord> faces = FontFiles.Read(file, out reused);
+                        for (int i = 0; i < faces.Count; i++) records.Add(faces[i]);
                         loadedFiles++;
                         if (reused) cachedFiles++;
                     }
                     catch { }
+                }
+
+                lock (_preloadLock)
+                {
+                    _preloadRecords = records;
+                    _preloadPaths = files;
                 }
 
                 if (loadedFiles > cachedFiles)
@@ -318,11 +335,44 @@ namespace FontMod
 
             if (string.IsNullOrEmpty(fontFamily)) return null;
 
-            ResolvedFontFile nativeMatch = TryResolveViaFontEngine(fontEngineType, fontFamily, fontStyle);
-            if (nativeMatch != null) return nativeMatch;
-
+            // 先走本地索引：索引构建已经几乎免费（后台预加载线程的结果直接接管），
+            // 而 FontEngine.InitializeFontEngine + TryGetSystemFontReference 单次要约 180ms 主线程，
+            // 用户目录字体必然查不到，却每次启动都要付这个代价。
+            // 只有索引给出「精确族名匹配」（score >= ExactMatchScore）时才直接采用，
+            // 否则仍回退到 FontEngine 的权威解析，行为与改造前一致。
+            long tEngine = NowTicks();
             EnsureIndexBuilt(fontType, log);
-            return MatchFromIndex(fontFamily, fontStyle);
+            long tIndex = NowTicks();
+            ResolvedFontFile indexed = MatchFromIndex(fontFamily, fontStyle, ExactMatchScore);
+            if (indexed != null)
+            {
+                if (log != null)
+                {
+                    log.Debug("字体解析耗时明细: 索引精确命中=" + Ms(tEngine, NowTicks()) + "ms, 来源=" + indexed.MatchedBy);
+                }
+                return indexed;
+            }
+            long tMatch = NowTicks();
+
+            ResolvedFontFile nativeMatch = TryResolveViaFontEngine(fontEngineType, fontFamily, fontStyle);
+            if (nativeMatch != null)
+            {
+                if (log != null)
+                {
+                    log.Debug("字体解析耗时明细: 索引近似未采用=" + Ms(tEngine, tIndex) + "ms, 索引匹配=" + Ms(tIndex, tMatch) + "ms"
+                        + ", FontEngine 命中=" + Ms(tMatch, NowTicks()) + "ms, 来源=" + nativeMatch.MatchedBy);
+                }
+                return nativeMatch;
+            }
+
+            ResolvedFontFile fallback = MatchFromIndex(fontFamily, fontStyle, 50);
+            if (log != null)
+            {
+                log.Debug("字体解析耗时明细: 索引近似未采用=" + Ms(tEngine, tIndex) + "ms, 索引匹配=" + Ms(tIndex, tMatch) + "ms"
+                    + ", FontEngine 未命中=" + Ms(tMatch, NowTicks()) + "ms"
+                    + ", 结果=" + (fallback == null ? "未匹配" : fallback.MatchedBy));
+            }
+            return fallback;
         }
 
         private static string ResolveExistingFile(string rawPath, string modRoot, string loaderRoot)
@@ -435,6 +485,9 @@ namespace FontMod
             _cachedRecords = new List<FontFaceRecord>();
 
             var pathSet = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            long tStart = NowTicks();
+            long tOsPaths = tStart;
+            int osPathCount = 0;
 
             if (fontType != null)
             {
@@ -449,7 +502,7 @@ namespace FontMod
                         {
                             for (int i = 0; i < paths.Length; i++)
                             {
-                                if (!string.IsNullOrEmpty(paths[i])) pathSet.Add(paths[i]);
+                                if (!string.IsNullOrEmpty(paths[i])) pathSet.Add(NormalizeFontPath(paths[i]));
                             }
                         }
                     }
@@ -459,12 +512,41 @@ namespace FontMod
                 }
             }
 
+            tOsPaths = NowTicks();
+            osPathCount = pathSet.Count;
+
             AddFontsFromDirectory(pathSet, Environment.GetFolderPath(Environment.SpecialFolder.Fonts));
             AddFontsFromDirectory(pathSet, GetUserFontDirectory());
+            long tDirs = NowTicks();
 
+            // 先接管后台预加载线程已经解析好的字面，只对没覆盖到的路径补解析。
             int reusedFiles = 0;
+            List<FontFaceRecord> adoptedRecords = null;
+            HashSet<string> adoptedPaths = null;
+            lock (_preloadLock)
+            {
+                if (_preloadRecords != null && _preloadPaths != null)
+                {
+                    adoptedRecords = _preloadRecords;
+                    adoptedPaths = _preloadPaths;
+                    _preloadRecords = null;
+                    _preloadPaths = null;
+                }
+            }
+
+            if (adoptedRecords != null)
+            {
+                _cachedRecords.AddRange(adoptedRecords);
+            }
+
             foreach (string file in pathSet)
             {
+                if (adoptedPaths != null && adoptedPaths.Contains(file))
+                {
+                    reusedFiles++;
+                    continue;
+                }
+
                 try
                 {
                     if (AppendFontFaces(file, _cachedRecords)) reusedFiles++;
@@ -472,11 +554,56 @@ namespace FontMod
                 catch { }
             }
 
+            long tAppend = NowTicks();
+
+            // 主线程补扫出来的新字体必须写回索引缓存，否则下次启动还要重新解析一遍。
+            if (reusedFiles < pathSet.Count) PersistIndex(pathSet);
+            long tDone = NowTicks();
+
             if (log != null)
             {
                 log.Info("已扫描本地系统与用户字体索引: " + pathSet.Count + " 个文件, "
                     + _cachedRecords.Count + " 个字面, 复用解析结果 " + reusedFiles + " 个文件");
+                log.Debug("字体索引构建耗时明细: 系统路径=" + Ms(tStart, tOsPaths) + "ms(" + osPathCount + " 个)"
+                    + ", 目录枚举=" + Ms(tOsPaths, tDirs) + "ms"
+                    + ", 接管+补扫=" + Ms(tDirs, tAppend) + "ms"
+                    + ", 写回缓存=" + Ms(tAppend, tDone) + "ms");
             }
+        }
+
+        private static long NowTicks()
+        {
+            return DateTime.UtcNow.Ticks;
+        }
+
+        private static long Ms(long fromTicks, long toTicks)
+        {
+            long delta = toTicks - fromTicks;
+            if (delta < 0) delta = 0;
+            return delta / 10000L;
+        }
+
+        /// <summary>
+        /// 归一化字体路径写法：Font.GetPathsToOSFonts() 返回正斜杠，目录枚举返回反斜杠，
+        /// 不归一化时同一文件会以两种拼写各解析一遍，并让索引缓存里出现重复条目。
+        /// </summary>
+        private static string NormalizeFontPath(string path)
+        {
+            if (string.IsNullOrEmpty(path)) return path;
+            string trimmed = path.Trim();
+            if (trimmed.IndexOf('/') >= 0) trimmed = trimmed.Replace('/', '\\');
+            return trimmed;
+        }
+
+        /// <summary>
+        /// 把本轮解析到的字体写回索引缓存。此前只有后台预加载会写回，
+        /// 导致 GetPathsToOSFonts() 引入的系统字体路径每次启动都要重新解析。
+        /// </summary>
+        private static void PersistIndex(HashSet<string> files)
+        {
+            if (string.IsNullOrEmpty(_cacheFile)) return;
+            try { FontFiles.Save(_cacheFile, files); }
+            catch { }
         }
 
         private static bool AppendFontFaces(string path, List<FontFaceRecord> output)
@@ -500,7 +627,7 @@ namespace FontMod
                         || string.Equals(ext, ".otf", StringComparison.OrdinalIgnoreCase)
                         || string.Equals(ext, ".ttc", StringComparison.OrdinalIgnoreCase))
                     {
-                        set.Add(files[i]);
+                        set.Add(NormalizeFontPath(files[i]));
                     }
                 }
             }
@@ -509,7 +636,10 @@ namespace FontMod
             }
         }
 
-        private static ResolvedFontFile MatchFromIndex(string family, string explicitStyle)
+        /// <summary>族名精确命中（ScoreRecord 的 100 分档）所需要的分数，用于免掉 FontEngine 探测。</summary>
+        internal const int ExactMatchScore = 100;
+
+        private static ResolvedFontFile MatchFromIndex(string family, string explicitStyle, int minScore)
         {
             if (_cachedRecords == null || _cachedRecords.Count == 0) return null;
 
@@ -545,7 +675,7 @@ namespace FontMod
                 }
             }
 
-            if (best == null || bestScore < 50) return null;
+            if (best == null || bestScore < minScore) return null;
 
             var r = new ResolvedFontFile();
             r.FilePath = best.FilePath;

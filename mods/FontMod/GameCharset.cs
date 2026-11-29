@@ -9,6 +9,55 @@ namespace FontMod
         internal const string CoreAscii =
             " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~";
 
+        /// <summary>
+        /// 首屏同步预热集：ASCII 全量 + 常用标点 + 登录页/主页/卡牌界面高频汉字。
+        /// 只覆盖 <see cref="Text"/> 的一小部分，目的是让 OnInitialize 单帧不再为全部 2191 个
+        /// 字形阻塞；剩余部分由 TmpFontFactory 在 OnUpdate 里按每帧预算增量补字。
+        /// </summary>
+        internal const string CoreWarmup =
+            CoreAscii +
+            "·×—‘’“”…※↑→↓≤≥☆"
+            + "，。！？：；、（）《》「」【】～·"
+            + "的一是不了在人有我他这个上们以要你时来用生到"
+            + "作地于出就分对成会可主发年动同工也能下过子说"
+            + "产种面而方后多定行学法所民得经十三之进着等"
+            + "部度家电力里如水化高自二理起小物现实加量都"
+            + "两体制机当使点从业本去把好应开让前关花新因"
+            + "其些所然前外天政四日那社义事平形相全表间样"
+            + "与关各重新线内数正心反你明看原又什利比或"
+            + "但质气第向道命此变条只没结解问意建月公无"
+            + "系得使位想分利世代回易别真女手请马再感利"
+            + "开始进入退出设置关闭确定取消返回继续选择"
+            + "购买卖出使用装备技能卡牌角色生命攻击防御"
+            + "地图关卡回合结束胜利失败奖励获得经验等级"
+            + "金币星星商店背包卡组牌组手牌抽牌弃牌提"
+            + "示说明帮助语言音量画面全屏窗口存档读取"
+            + "主菜单主页好友频道聊天消息队伍匹配排行邀"
+            + "请加入离开准备等待正在加载请稍候服务器连"
+            + "接断开重网络错误异常成功失败确定已经可以"
+            + "使用无法未知默认解锁已解锁当前最高最低等级";
+
+        /// <summary>
+        /// 同步预热之外剩下的字形（<see cref="Text"/> 去掉 <see cref="CoreWarmup"/> 且去重）。
+        /// 由 TmpFontFactory 在主线程按每帧预算增量补进同一张动态图集。
+        /// </summary>
+        internal static readonly string DeferredWarmup = BuildDeferredWarmup();
+
+        private static string BuildDeferredWarmup()
+        {
+            var warm = new System.Collections.Generic.HashSet<char>(CoreWarmup);
+            var seen = new System.Collections.Generic.HashSet<char>();
+            var sb = new System.Text.StringBuilder(Text.Length);
+            for (int i = 0; i < Text.Length; i++)
+            {
+                char c = Text[i];
+                if (warm.Contains(c)) continue;
+                if (!seen.Add(c)) continue;
+                sb.Append(c);
+            }
+            return sb.ToString();
+        }
+
         internal const string Text =
             CoreAscii +
             "·×—‘’“”…※ⅠⅡⅢⅣⅤ↑→↓≤≥☆、。《》「」【】シトヘマムメル・一丁七万三上下不与丑专且世业丛东丝丢两严丧个丫中丰串临丸为主丽举久么义之乌乎乐乖乘也习乡书买乱了予争事二于云互" +

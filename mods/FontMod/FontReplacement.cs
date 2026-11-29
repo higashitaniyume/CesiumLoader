@@ -72,6 +72,12 @@ namespace FontMod
 
         private BuiltTmpFontBundle _mainTmpBundle;
         private BuiltTmpFontBundle _titleTmpBundle;
+        // 主字体解析结果（增量预热时需要它来恢复 FontEngine 的 face）
+        private ResolvedFontFile _mainResolvedFile;
+        // 增量预热进度：主线程每帧按预算推进，_deferredWarmupOffset >= 字符总数即完成
+        private int _deferredWarmupOffset;
+        private bool _deferredWarmupDone;
+        private bool _deferredWarmupLogged;
         private object _classicOsFont;
         private object _sdkOverlayFont;
         private FontSettings _builtForSettings;
@@ -111,6 +117,56 @@ namespace FontMod
         private FieldInfo _containerChildrenField;
         private PropertyInfo _richTextFieldProp;
         private bool _stageReflectionInit;
+
+        /// <summary>
+        /// 每帧推进主字体的增量字形预热。返回 true 表示还有剩余工作。
+        /// 必须在主线程调用：TryAddCharacters 会同步把 SDF 渲染进同一张图集纹理。
+        /// </summary>
+        internal bool PumpDeferredWarmup(ModLogger log, int budgetMs)
+        {
+            if (_deferredWarmupDone || _mainTmpBundle == null || _builtForSettings == null) return false;
+
+            string chars = GameCharset.DeferredWarmup;
+            if (_deferredWarmupOffset >= chars.Length)
+            {
+                _deferredWarmupDone = true;
+                if (!_deferredWarmupLogged && log != null)
+                {
+                    _deferredWarmupLogged = true;
+                    log.Info("增量字形预热完成: 共补 " + chars.Length + " 个字符 (图集="
+                        + _mainTmpBundle.AtlasWidth + "x" + _mainTmpBundle.AtlasHeight + ")");
+                }
+                return false;
+            }
+
+            int next = _factory.WarmupBudgeted(
+                _mainTmpBundle.TmpFontAsset,
+                chars,
+                _deferredWarmupOffset,
+                budgetMs,
+                _builtForSettings.FallbackFonts,
+                _mainResolvedFile,
+                _builtForSettings.SamplingPointSize,
+                _builtForSettings.AtlasPadding,
+                log);
+
+            if (next <= _deferredWarmupOffset) next = _deferredWarmupOffset + 1;
+            _deferredWarmupOffset = next;
+
+            if (_deferredWarmupOffset >= chars.Length)
+            {
+                _deferredWarmupDone = true;
+                if (!_deferredWarmupLogged && log != null)
+                {
+                    _deferredWarmupLogged = true;
+                    log.Info("增量字形预热完成: 共补 " + chars.Length + " 个字符 (图集="
+                        + _mainTmpBundle.AtlasWidth + "x" + _mainTmpBundle.AtlasHeight + ")");
+                }
+                return false;
+            }
+
+            return true;
+        }
 
         internal void FlushDynamicAtlases()
         {
@@ -214,6 +270,7 @@ namespace FontMod
 
                     if (resolved != null || !string.IsNullOrEmpty(settings.FontFamily))
                     {
+                        _mainResolvedFile = resolved;
                         _mainTmpBundle = _factory.BuildDynamicTmpFont(
                             resolved,
                             settings.FontFamily,
@@ -235,7 +292,12 @@ namespace FontMod
                             + ", 图集=" + _mainTmpBundle.AtlasWidth + "x" + _mainTmpBundle.AtlasHeight
                             + ", 总字形=" + _mainTmpBundle.WarmupGlyphCount
                             + ", 回退补字=" + _mainTmpBundle.FallbackFilledCount
-                            + ", 仍缺=" + _mainTmpBundle.MissingGlyphCount);
+                            + ", 仍缺=" + _mainTmpBundle.MissingGlyphCount
+                            + ", 同步字形=" + _mainTmpBundle.WarmupGlyphCount
+                            + ", 待增量=" + _mainTmpBundle.DeferredGlyphCount);
+                        _deferredWarmupOffset = 0;
+                        _deferredWarmupDone = _mainTmpBundle.DeferredGlyphCount <= 0;
+                        _deferredWarmupLogged = false;
                     }
                     else if (settings.ReplaceTmpFonts)
                     {
@@ -559,8 +621,17 @@ namespace FontMod
             Restore(log);
         }
 
+        private void ResetDeferredWarmup()
+        {
+            _mainResolvedFile = null;
+            _deferredWarmupOffset = 0;
+            _deferredWarmupDone = false;
+            _deferredWarmupLogged = false;
+        }
+
         private void DestroyBuiltAssets()
         {
+            ResetDeferredWarmup();
             if (_mainTmpBundle != null)
             {
                 _mainTmpBundle.Destroy();

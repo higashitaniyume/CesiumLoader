@@ -18,6 +18,7 @@ namespace FontMod
         internal int MissingGlyphCount;
         internal int AtlasWidth;
         internal int AtlasHeight;
+        internal int DeferredGlyphCount;
 
         internal void Destroy()
         {
@@ -339,8 +340,10 @@ namespace FontMod
             object templateOriginalAsset,
             ModLogger log)
         {
+            long tStart = NowTicks();
             object tmpAsset = InvokeCreateFontAsset(unityFont, samplingPointSize, atlasPadding, atlasSize, log);
             if (tmpAsset == null) return null;
+            long tCreated = NowTicks();
 
             try
             {
@@ -359,12 +362,26 @@ namespace FontMod
                     ApplyFaceInfoScale(tmpAsset, fontScale);
                 }
 
-                string warmup = warmupCharset ? GameCharset.Text : (GameCharset.CoreAscii + "一二三四五六七八九十中文星币技能卡牌");
+                // 同步只预热首屏常用字集，其余字形交给 OnUpdate 的增量预热泵，
+                // 避免主线程在 OnInitialize 单帧里为 ~1900 个字形连续阻塞。
+                string warmup = warmupCharset ? GameCharset.CoreWarmup : (GameCharset.CoreAscii + "一二三四五六七八九十中文星币技能卡牌");
                 string missingChars = "";
                 InvokeTryAddCharacters(tmpAsset, warmup, out missingChars);
+                long tWarmed = NowTicks();
                 FlushAtlasUploadQueue();
+                long tFlushed = NowTicks();
 
                 int fallbackFilled = 0;
+                if (!string.IsNullOrEmpty(missingChars) && log != null)
+                {
+                    var cp = new System.Text.StringBuilder();
+                    for (int i = 0; i < missingChars.Length; i++)
+                    {
+                        if (i > 0) cp.Append(',');
+                        cp.Append(((int)missingChars[i]).ToString("X4"));
+                    }
+                    log.Debug("同步预热缺字: " + missingChars.Length + " 个 [" + cp + "]");
+                }
                 if (!string.IsNullOrEmpty(missingChars))
                 {
                     fallbackFilled = FillMissingGlyphsInSameAtlas(
@@ -377,7 +394,14 @@ namespace FontMod
                         log);
                 }
 
-                int remainingMissing = string.IsNullOrEmpty(missingChars) ? 0 : Math.Max(0, missingChars.Length - fallbackFilled);
+                long tFilled = NowTicks();
+                // missingChars 可能含重复码点（如同一标点出现两次），归零统计才能与回退补字数对齐。
+                int remainingMissing = 0;
+                if (!string.IsNullOrEmpty(missingChars))
+                {
+                    int distinctMissing = new HashSet<char>(missingChars).Count;
+                    remainingMissing = Math.Max(0, distinctMissing - fallbackFilled);
+                }
 
                 Texture atlasTex = GetAtlasTexture(tmpAsset);
                 int glyphCount = GetCharacterCount(tmpAsset);
@@ -410,6 +434,18 @@ namespace FontMod
                 bundle.MissingGlyphCount = remainingMissing;
                 bundle.AtlasWidth = atlasTex.width;
                 bundle.AtlasHeight = atlasTex.height;
+                bundle.DeferredGlyphCount = warmupCharset ? GameCharset.DeferredWarmup.Length : 0;
+
+                if (log != null)
+                {
+                    long tDone = NowTicks();
+                    log.Debug("TMP 图集构建耗时明细: 创建资产=" + Ms(tStart, tCreated)
+                        + "ms, 预热字形=" + Ms(tCreated, tWarmed)
+                        + "ms, 图集上传=" + Ms(tWarmed, tFlushed)
+                        + "ms, 回退补字=" + Ms(tFlushed, tFilled)
+                        + "ms, 校验材质=" + Ms(tFilled, tDone) + "ms"
+                        + ", 同步字形=" + glyphCount + ", 待增量=" + bundle.DeferredGlyphCount);
+                }
                 return bundle;
             }
             catch (Exception e)
@@ -865,6 +901,94 @@ namespace FontMod
             catch
             {
             }
+        }
+
+        /// <summary>
+        /// 按时间预算增量预热剩余字形：从 chars 的 offset 开始，最多干 budgetMs 毫秒，
+        /// 返回处理到的新 offset。块内缺字沿用与同步路径一致的同图集回退补字。
+        /// </summary>
+        internal int WarmupBudgeted(
+            object tmpAsset,
+            string chars,
+            int offset,
+            int budgetMs,
+            string fallbackFontsCsv,
+            ResolvedFontFile primaryFile,
+            int samplingPointSize,
+            int atlasPadding,
+            ModLogger log)
+        {
+            if (tmpAsset == null || string.IsNullOrEmpty(chars)) return 0;
+            if (offset < 0) offset = 0;
+            if (offset >= chars.Length) return chars.Length;
+
+            // 图集越满、单个字形的装箱与上传成本越高（实测 48 字块从 9ms 漲到 94ms），因此切小分片以封住单帧尖峰。
+            const int ChunkSize = 8;
+            long start = NowTicks();
+            int pos = offset;
+            int chunks = 0;
+            long tAdd = 0;
+            long tFill = 0;
+            string pendingMissing = "";
+            try
+            {
+                while (pos < chars.Length)
+                {
+                    int len = chars.Length - pos;
+                    if (len > ChunkSize) len = ChunkSize;
+                    string chunk = chars.Substring(pos, len);
+
+                    string missing;
+                    InvokeTryAddCharacters(tmpAsset, chunk, out missing);
+                    if (!string.IsNullOrEmpty(missing)) pendingMissing += missing;
+
+                    pos += len;
+                    chunks++;
+                    if (Ms(start, NowTicks()) >= budgetMs) break;
+                }
+                tAdd = Ms(start, NowTicks());
+
+                // 缺字回退补字每帧最多一次：它会重新装载回退字面并把整张图集上传，
+                // 按块逐次补字会把单帧成本放大数十倍。
+                if (!string.IsNullOrEmpty(pendingMissing))
+                {
+                    long fillStart = NowTicks();
+                    FillMissingGlyphsInSameAtlas(
+                        tmpAsset, pendingMissing, fallbackFontsCsv, primaryFile,
+                        samplingPointSize, atlasPadding, log);
+                    tFill = Ms(fillStart, NowTicks());
+                }
+
+                // 不在这里全图集 flush：立即上传模式已在添加字形时上传，
+                // 且 ModEntry.OnUpdate 每帧调用的 FlushDynamicAtlases 会补齐余下队列。
+            }
+            catch (Exception e)
+            {
+                if (log != null) log.Warn("增量预热字形异常: " + e.Message);
+            }
+
+            // 单帧耗时过高时才记录，避免每帧一行刷屏。
+            long frameMs = Ms(start, NowTicks());
+            if (log != null && chunks > 0 && frameMs >= 25)
+            {
+                log.Debug("增量预热分片: 块=" + chunks + ", 字符=" + (pos - offset)
+                    + ", 缺字=" + pendingMissing.Length + ", 预热=" + tAdd
+                    + "ms, 补字=" + tFill + "ms, 剩余=" + (chars.Length - pos));
+            }
+
+            return pos;
+        }
+
+        private static long NowTicks()
+        {
+            return DateTime.UtcNow.Ticks;
+        }
+
+        private static long Ms(long fromTicks, long toTicks)
+        {
+            long delta = toTicks - fromTicks;
+            if (delta < 0) delta = 0;
+            return delta / 10000L;
         }
 
         private static void SetHideFlags(object obj)

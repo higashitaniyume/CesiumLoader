@@ -13,6 +13,7 @@
     <Compile Include="../../mods/FontMod/FontNames.cs" Link="FontNames.cs" />
     <Compile Include="../../mods/FontMod/FontSettings.cs" Link="FontSettings.cs" />
     <Compile Include="../../mods/FontMod/FontFileResolver.cs" Link="FontFileResolver.cs" />
+    <Compile Include="../../mods/FontMod/GameCharset.cs" Link="GameCharset.cs" />
     <ProjectReference Include="../../loader/CesiumLoader.SDK/CesiumLoader.SDK.csproj" />
   </ItemGroup>
 </Project>
