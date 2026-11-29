@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Reflection;
 using System.Text;
+using System.Threading;
 using CesiumLoader.SDK.Logging;
 
 namespace FontMod
@@ -36,7 +37,123 @@ namespace FontMod
             "细体", "常规", "中等", "粗体", "特粗", "极细"
         };
 
+        internal sealed class FontFileCache
+        {
+            private sealed class Entry
+            {
+                internal readonly long LastWriteTicks;
+                internal readonly List<FontFaceRecord> Faces;
+
+                internal Entry(long lastWriteTicks, List<FontFaceRecord> faces)
+                {
+                    LastWriteTicks = lastWriteTicks;
+                    Faces = faces;
+                }
+            }
+
+            private readonly object _lock = new object();
+            private readonly Dictionary<string, Entry> _entries =
+                new Dictionary<string, Entry>(StringComparer.OrdinalIgnoreCase);
+
+            internal List<FontFaceRecord> Read(string path, out bool reused)
+            {
+                long lastWriteTicks = GetLastWriteTicks(path);
+                if (lastWriteTicks != 0)
+                {
+                    lock (_lock)
+                    {
+                        Entry cached;
+                        if (_entries.TryGetValue(path, out cached) && cached.LastWriteTicks == lastWriteTicks)
+                        {
+                            reused = true;
+                            return cached.Faces;
+                        }
+                    }
+                }
+
+                // 读盘和解析都在锁外。预加载未读完时，调用方仍可直接读取当前文件。
+                var faces = new List<FontFaceRecord>();
+                ParseFontFile(path, faces);
+
+                if (lastWriteTicks != 0 && lastWriteTicks == GetLastWriteTicks(path))
+                {
+                    lock (_lock)
+                    {
+                        _entries[path] = new Entry(lastWriteTicks, faces);
+                    }
+                }
+
+                reused = false;
+                return faces;
+            }
+
+            private static long GetLastWriteTicks(string path)
+            {
+                try { return ReadLastWriteTicks(path); }
+                catch { return 0; }
+            }
+
+            // 隔离热更环境可能裁剪的方法，避免时间戳不可取时影响字体解析。
+            [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+            private static long ReadLastWriteTicks(string path) => File.GetLastWriteTimeUtc(path).Ticks;
+        }
+
+        private static readonly FontFileCache FontFiles = new FontFileCache();
+        private static int _preloadStarted;
         private static List<FontFaceRecord> _cachedRecords;
+
+        internal static void StartLocalFontPreload(bool includeSystemFonts, ModLogger log)
+        {
+            if (Interlocked.Exchange(ref _preloadStarted, 1) != 0) return;
+
+            try
+            {
+                var worker = new Thread(() => PreloadLocalFonts(includeSystemFonts, log));
+                worker.IsBackground = true;
+                worker.Start();
+            }
+            catch (Exception ex)
+            {
+                if (log != null) log.Warn("无法启动字体文件后台预加载: " + ex.Message);
+            }
+        }
+
+        private static void PreloadLocalFonts(bool includeSystemFonts, ModLogger log)
+        {
+            try
+            {
+                if (log != null) log.Info("开始后台预加载本地字体文件");
+                var files = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                AddFontsFromDirectory(files, GetUserFontDirectory());
+                if (includeSystemFonts)
+                    AddFontsFromDirectory(files, Environment.GetFolderPath(Environment.SpecialFolder.Fonts));
+
+                int loadedFiles = 0;
+                foreach (string file in files)
+                {
+                    try
+                    {
+                        bool reused;
+                        FontFiles.Read(file, out reused);
+                        loadedFiles++;
+                    }
+                    catch { }
+                }
+
+                if (log != null) log.Info("字体文件后台预加载完成: " + loadedFiles + "/" + files.Count + " 个文件");
+            }
+            catch (Exception ex)
+            {
+                if (log != null) log.Warn("字体文件后台预加载失败: " + ex.Message);
+            }
+        }
+
+        private static string GetUserFontDirectory()
+        {
+            string localApp = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            return string.IsNullOrEmpty(localApp) ? null :
+                Path.Combine(Path.Combine(localApp, "Microsoft"), Path.Combine("Windows", "Fonts"));
+        }
 
         /// <summary>
         /// 枚举用户字体目录（%LOCALAPPDATA%\Microsoft\Windows\Fonts）下所有字体的代表家族名
@@ -57,19 +174,13 @@ namespace FontMod
                     }
                 }
 
-                string localApp = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-                if (string.IsNullOrEmpty(localApp)) return result;
-
-                string userFontDir = Path.Combine(Path.Combine(localApp, "Microsoft"), Path.Combine("Windows", "Fonts"));
-                if (!Directory.Exists(userFontDir)) return result;
-
                 var userFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                AddFontsFromDirectory(userFiles, userFontDir);
+                AddFontsFromDirectory(userFiles, GetUserFontDirectory());
 
                 var userRecords = new List<FontFaceRecord>();
                 foreach (string f in userFiles)
                 {
-                    try { ParseFontFile(f, userRecords); }
+                    try { AppendFontFaces(f, userRecords); }
                     catch { }
                 }
 
@@ -271,22 +382,31 @@ namespace FontMod
             }
 
             AddFontsFromDirectory(pathSet, Environment.GetFolderPath(Environment.SpecialFolder.Fonts));
-            string localApp = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-            if (!string.IsNullOrEmpty(localApp))
-            {
-                AddFontsFromDirectory(pathSet, Path.Combine(Path.Combine(localApp, "Microsoft"), Path.Combine("Windows", "Fonts")));
-            }
+            AddFontsFromDirectory(pathSet, GetUserFontDirectory());
 
+            int reusedFiles = 0;
             foreach (string file in pathSet)
             {
-                try { ParseFontFile(file, _cachedRecords); }
+                try
+                {
+                    if (AppendFontFaces(file, _cachedRecords)) reusedFiles++;
+                }
                 catch { }
             }
 
             if (log != null)
             {
-                log.Info("已扫描本地系统与用户字体索引: " + pathSet.Count + " 个文件, " + _cachedRecords.Count + " 个字面");
+                log.Info("已扫描本地系统与用户字体索引: " + pathSet.Count + " 个文件, "
+                    + _cachedRecords.Count + " 个字面, 复用解析结果 " + reusedFiles + " 个文件");
             }
+        }
+
+        private static bool AppendFontFaces(string path, List<FontFaceRecord> output)
+        {
+            bool reused;
+            List<FontFaceRecord> faces = FontFiles.Read(path, out reused);
+            for (int i = 0; i < faces.Count; i++) output.Add(faces[i]);
+            return reused;
         }
 
         private static void AddFontsFromDirectory(HashSet<string> set, string dir)

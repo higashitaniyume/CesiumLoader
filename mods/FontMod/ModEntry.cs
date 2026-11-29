@@ -36,6 +36,14 @@ namespace FontMod
             }
         }
 
+        public override void OnLoad()
+        {
+            FontSettings settings = FontSettings.Read(Config);
+            bool needsSdf = settings.HasTarget &&
+                (settings.ReplaceTmpFonts || settings.BridgeDynamicToSdf || settings.ReplaceSceneTmpText);
+            FontFileResolver.StartLocalFontPreload(needsSdf, Log);
+        }
+
         public override void OnInitialize()
         {
             FontSettings.EnsureDefaults(Config);
