@@ -105,6 +105,16 @@ namespace CesiumLoader.SDK.Mods
         }
 
         /// <summary>
+        /// 登记一个启动预热任务, 让加载界面持续展示进度直到该任务调用
+        /// <see cref="BootTaskHandle.Complete"/>(或超时 / 模组卸载)。
+        /// </summary>
+        public BootTaskHandle BeginBootTask(string title = null, string taskId = null,
+            int timeoutMs = BootCoordinator.DefaultTaskTimeoutMs)
+        {
+            return BootCoordinator.RegisterTask(taskId, string.IsNullOrEmpty(title) ? ModId : title, this, timeoutMs);
+        }
+
+        /// <summary>
         /// 运行全部清理动作: 事件退订 / Update 取消 / 协程停止 / UI 注销 / 对象销毁 都登记在这里。
         /// 幂等, 单个清理动作抛异常不影响其它动作。
         /// </summary>

@@ -51,10 +51,13 @@ namespace CesiumLoader.SDK.Mods
             // MissingMethodException, 异常从模组入口逃出去, 模组全部起不来(3.7.2 的教训)。
             // 真正的兜底是回调护栏(ModCallbackGuard) + 每次热更重编译全部模组。
 
+            string bootId = ctx != null ? ctx.ModId : label;
+            BootCoordinator.RegisterMod(bootId, mod.Name ?? label);
+
             SdkLog.Info(label, "生命周期开始: " + (mod.Name ?? type.Name) +
                               " v" + mod.Version + " (启动上限 " + delayMs + "ms)");
 
-            RunLifecycleAsync(mod, ctx, delayMs, label).Forget();
+            RunLifecycleAsync(mod, ctx, delayMs, label, bootId).Forget();
         }
 
         /// <summary>手动卸载一个已启动的 mod。</summary>
@@ -81,10 +84,10 @@ namespace CesiumLoader.SDK.Mods
             SdkLog.Info(label, "卸载完成");
         }
 
-        private static async UniTaskVoid RunLifecycleAsync(IMod mod, ModContext ctx, int delayMs, string label)
+        private static async UniTaskVoid RunLifecycleAsync(IMod mod, ModContext ctx, int delayMs, string label, string bootId)
         {
             // ---- OnLoad: 主线程, 立即执行(不等待启动门) ----
-            ctx.State = ModLifecycleState.Loaded;
+            if (ctx != null) ctx.State = ModLifecycleState.Loaded;
             SafeOnMain(label, "OnLoad", mod.OnLoad);
 
             // ---- 启动门: 游戏就绪即初始化; 最坏等到 delayMs(旧实现是固定等满 delayMs) ----
@@ -93,9 +96,14 @@ namespace CesiumLoader.SDK.Mods
                 try { await StartupGate.WaitAndSettleAsync(delayMs, label); }
                 catch (Exception e) { SdkLog.Warn(label, "启动门异常(继续初始化): " + e.Message); }
             }
+            else
+            {
+                BootCoordinator.NotifyModsInitializing();
+            }
 
             // ---- OnInitialize: 主线程 ----
-            ctx.State = ModLifecycleState.Initializing;
+            if (ctx != null) ctx.State = ModLifecycleState.Initializing;
+            BootCoordinator.MarkModInitializing(bootId);
 
             Exception initError = null;
             MainThread.Run(() =>
@@ -106,10 +114,14 @@ namespace CesiumLoader.SDK.Mods
 
             if (initError != null)
             {
-                ctx.LastError = initError;
-                ctx.State = ModLifecycleState.Failed;
+                if (ctx != null)
+                {
+                    ctx.LastError = initError;
+                    ctx.State = ModLifecycleState.Failed;
+                    ctx.Cleanup();
+                }
+                BootCoordinator.MarkModInitialized(bootId, initError);
                 SdkLog.ReportCrash(label, "OnInitialize", initError);
-                ctx.Cleanup();
                 SafeOnMain(label, "OnUnload(初始化失败)", mod.OnUnload);
                 return;
             }
@@ -137,17 +149,25 @@ namespace CesiumLoader.SDK.Mods
             }
             catch (Exception e)
             {
-                ctx.LastError = e;
-                ctx.State = ModLifecycleState.Failed;
+                if (ctx != null)
+                {
+                    ctx.LastError = e;
+                    ctx.State = ModLifecycleState.Failed;
+                    ctx.Cleanup();
+                }
+                BootCoordinator.MarkModInitialized(bootId, e);
                 SdkLog.ReportCrash(label, "注册回调", e);
-                ctx.Cleanup();
                 return;
             }
 
             // 初始化完成后才挂上实例: 启动延迟/初始化期间外部改配置时,
             // CheckConfigsOnMainThread 不会提前调用 OnConfigChanged。
-            ctx.Mod = mod;
-            ctx.State = ModLifecycleState.Initialized;
+            if (ctx != null)
+            {
+                ctx.Mod = mod;
+                ctx.State = ModLifecycleState.Initialized;
+            }
+            BootCoordinator.MarkModInitialized(bootId);
             SdkLog.Info(label, "初始化完成 (状态: Initialized)");
         }
 

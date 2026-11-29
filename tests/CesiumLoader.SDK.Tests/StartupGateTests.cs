@@ -18,6 +18,7 @@ namespace CesiumLoader.SDK.Tests
     ///  - 未就绪 → 最多等满上限(Timeout), 任何 mod 都不会比改动前更晚初始化;
     ///  - 上限 &lt;= 0 → 调用方显式要求不等待(Disabled)。
     /// </summary>
+    [Collection("BootCoordinator")]
     public class StartupGateTests
     {
         public StartupGateTests()

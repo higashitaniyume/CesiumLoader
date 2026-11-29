@@ -131,17 +131,29 @@ namespace CesiumLoader.SDK.Mods
             if (!Enabled)
             {
                 await DelaySafe(capMs, false);
+                BootCoordinator.NotifyModsInitializing();
                 SdkLog.Debug(label, "启动门已关闭, 固定等待 " + capMs + "ms");
                 return capMs;
             }
 
-            return await WaitForReadinessAsync(capMs, ReadRealtimeMs, GameBootProbe.ReadStatus, DelayRealtime);
+            return await WaitForReadinessAsync(capMs, ReadRealtimeMs, ReadRuntimeStatus, DelayRealtime);
+        }
+
+        private static GameBootStatus ReadRuntimeStatus()
+        {
+            if (GameBootProbe.IsTransitioningToPlayableScene())
+                BootCoordinator.NotifyGameTransitioning();
+            return GameBootProbe.ReadStatus();
         }
 
         internal static async UniTask<int> WaitForReadinessAsync(
             int capMs, Func<long> clock, Func<GameBootStatus> readStatus, Func<int, UniTask<bool>> delay)
         {
-            if (IsGameReady) return 0;
+            if (IsGameReady)
+            {
+                BootCoordinator.NotifyModsInitializing();
+                return 0;
+            }
 
             long start = clock();
             int elapsed = 0;
@@ -156,11 +168,20 @@ namespace CesiumLoader.SDK.Mods
                 StartupOutcome outcome = Decide(ready, elapsed, capMs);
                 if (outcome == StartupOutcome.Pending) continue;
 
-                if (outcome == StartupOutcome.Timeout && _loggedTimeouts.Add(capMs))
+                if (outcome == StartupOutcome.Timeout)
                 {
-                    string status = _lastProbe == GameBootStatus.Ready ? "Ready（稳定期未满）" : _lastProbe.ToString();
-                    SdkLog.Warn("STARTUP", $"就绪探测超时: 已等 {elapsed}ms(真实时间, 上限 {capMs}ms), "
-                        + $"最后一次探测={status}, 当前 mod 按超时兜底初始化");
+                    if (_loggedTimeouts.Add(capMs))
+                    {
+                        string status = _lastProbe == GameBootStatus.Ready ? "Ready（稳定期未满）" : _lastProbe.ToString();
+                        SdkLog.Warn("STARTUP", $"就绪探测超时: 已等 {elapsed}ms(真实时间, 上限 {capMs}ms), "
+                            + $"最后一次探测={status}, 当前 mod 按超时兜底初始化");
+                    }
+
+                    // 仍在登录页时仅单个短超时 mod 提前初始化, 不应强行盖住登录界面
+                    if (_lastProbe == GameBootStatus.Ready || _lastProbe == GameBootStatus.NoPanel)
+                    {
+                        BootCoordinator.NotifyModsInitializing();
+                    }
                 }
 
                 int staggerMs = ReserveInitializationSlot(now);
@@ -173,7 +194,11 @@ namespace CesiumLoader.SDK.Mods
 
         private static bool CheckReadiness(long now, Func<GameBootStatus> readStatus)
         {
-            if (IsGameReady) return true;
+            if (IsGameReady)
+            {
+                BootCoordinator.NotifyModsInitializing();
+                return true;
+            }
             if (now < _nextProbeAtMs) return false;
 
             int pollInterval = PollIntervalMs;
@@ -183,17 +208,24 @@ namespace CesiumLoader.SDK.Mods
             try { _lastProbe = readStatus(); }
             catch { _lastProbe = GameBootStatus.ProbeError; }
 
+            if (_lastProbe == GameBootStatus.NoPanel)
+            {
+                BootCoordinator.NotifyGameTransitioning();
+            }
+
             if (_lastProbe != GameBootStatus.Ready)
             {
                 _readySinceMs = -1;
                 return false;
             }
 
+            BootCoordinator.NotifySettling();
             if (_readySinceMs < 0) _readySinceMs = now;
             if (now - _readySinceMs < SettleMs) return false;
 
             int elapsed = ElapsedMs(now, _firstWaitStartedAtMs);
             MarkReady(elapsed);
+            BootCoordinator.NotifyModsInitializing();
             SdkLog.Info("STARTUP", $"游戏已就绪: 启动门等待 {elapsed}ms(真实时间), 各 mod 错峰开始初始化");
             return true;
         }

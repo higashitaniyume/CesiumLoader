@@ -49,6 +49,30 @@ namespace CesiumLoader.SDK.Mods
             return ui.currentPanel == null ? GameBootStatus.NoPanel : GameBootStatus.Ready;
         }
 
+        /// <summary>
+        /// 游戏是否已开始从登录页切入可玩场景(如 Home / Battle)。
+        /// 只读探测, 不触发单例懒构造; 用于在切入大厅过场时提前展示加载遮罩, 不遮挡登录页交互。
+        /// </summary>
+        internal static bool IsTransitioningToPlayableScene()
+        {
+            try
+            {
+                if (!SimpleSingletonProvider<SceneManager>.hasInstance) return false;
+
+                SceneManager scenes = SimpleSingletonProvider<SceneManager>.inst;
+                if (scenes == null) return false;
+
+                if (scenes.currentType != null && IsPlayableScene(scenes.currentType.Value))
+                    return true;
+
+                Scene loading = scenes.loadingScene != null ? scenes.loadingScene.Value : null;
+                return loading != null
+                    && loading.stateType == SceneStateType.Begin
+                    && IsPlayableScene(loading.sceneType);
+            }
+            catch { return false; }
+        }
+
         /// <summary>当前场景类型是否已经过了启动阶段(登录/无场景都算没就绪)。</summary>
         private static bool IsPlayableScene(SceneType type)
         {

@@ -49,7 +49,14 @@ namespace CesiumLoader.SDK.Mods
         /// <param name="tag">日志来源标签。</param>
         public static void Run(Action init, Action tick = null, int delayMs = 30000, string tag = "MOD")
         {
-            RunAsync(init, tick, delayMs, tag).Forget();
+            ModContext ctx = null;
+            try { ctx = RegisterLegacyCallbacks(init, tick); } catch { }
+            string bootId = ctx != null ? ctx.ModId : (string.IsNullOrEmpty(tag) ? "MOD" : tag);
+            string displayName = !string.IsNullOrEmpty(tag) && !string.Equals(tag, "MOD", StringComparison.Ordinal)
+                ? tag
+                : bootId;
+            BootCoordinator.RegisterMod(bootId, displayName);
+            RunAsync(init, tick, delayMs, tag, ctx, bootId).Forget();
         }
 
         internal static ModContext RegisterLegacyCallbacks(Action init, Action tick)
@@ -57,7 +64,8 @@ namespace CesiumLoader.SDK.Mods
             return ModRegistry.GetOrRegister(init?.Method.DeclaringType?.Assembly ?? tick?.Method.DeclaringType?.Assembly);
         }
 
-        private static async UniTaskVoid RunAsync(Action init, Action tick, int delayMs, string tag)
+        private static async UniTaskVoid RunAsync(Action init, Action tick, int delayMs, string tag,
+            ModContext ctx, string bootId)
         {
             SdkLog.Write(tag, "=== Main 被调用 ===");
             try
@@ -68,12 +76,21 @@ namespace CesiumLoader.SDK.Mods
                     try { await StartupGate.WaitAndSettleAsync(delayMs, tag); }
                     catch (Exception e) { SdkLog.Write(tag, "启动门异常(继续初始化): " + e.Message); }
                 }
+                else
+                {
+                    BootCoordinator.NotifyModsInitializing();
+                }
                 SdkLog.Write(tag, "启动门结束, 开始初始化");
 
                 // 新式路径依赖 ModContext; 旧式路径也顺带登记上下文, 让 Logger/Config 可用
                 // 异步恢复后的调用者属于 SDK/UniTask，不能用 GetCallingAssembly 找 mod。
                 // init 的声明类型始终属于实际 mod，反射调用与解释器执行也不依赖调用栈。
-                try { RegisterLegacyCallbacks(init, tick); } catch { }
+                if (ctx == null)
+                {
+                    try { ctx = RegisterLegacyCallbacks(init, tick); } catch { }
+                }
+                if (ctx != null) ctx.State = ModLifecycleState.Initializing;
+                BootCoordinator.MarkModInitializing(bootId);
 
                 Exception initError = null;
                 MainThread.Run(() =>
@@ -81,7 +98,20 @@ namespace CesiumLoader.SDK.Mods
                     try { init?.Invoke(); }
                     catch (Exception e) { initError = e; }
                 });
-                if (initError != null) SdkLog.Write(tag, "init 异常: " + initError);
+                if (initError != null)
+                {
+                    if (ctx != null)
+                    {
+                        ctx.LastError = initError;
+                        ctx.State = ModLifecycleState.Failed;
+                    }
+                    SdkLog.Write(tag, "init 异常: " + initError);
+                }
+                else if (ctx != null)
+                {
+                    ctx.State = ModLifecycleState.Initialized;
+                }
+                BootCoordinator.MarkModInitialized(bootId, initError);
 
                 // 事件驱动: 无 tick = init 完成后结束, 不空转
                 if (tick == null) return;

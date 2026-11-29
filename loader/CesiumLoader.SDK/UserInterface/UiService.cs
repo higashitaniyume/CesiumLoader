@@ -534,7 +534,7 @@ namespace CesiumLoader.SDK.UserInterface
         /// </summary>
         public static bool ShouldBlockGameInput
         {
-            get { return IsAnyWindowOpen(); }
+            get { return IsAnyWindowOpen() || BootLoadingOverlay.IsBlockingInput; }
         }
 
         /// <summary>是否有 mod 窗口处于打开状态(不含覆盖层/通知)。</summary>
