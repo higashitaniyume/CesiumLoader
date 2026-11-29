@@ -1,0 +1,25 @@
+{
+  "Enabled": true,
+  "ActiveSchemeId": "",
+  "ActivePackages": [],
+  "_comments": {
+    "Enabled": {
+      "zh-Hans": "总开关：关闭后不加载任何角色皮肤。",
+      "zh-Hant": "總開關：關閉後不載入任何角色面板。",
+      "en": "Master switch: no character skins are loaded when off.",
+      "ja": "全体スイッチ：オフにするとキャラクタースキンを読み込みません。"
+    },
+    "ActiveSchemeId": {
+      "zh-Hans": "当前启用的角色皮肤方案 ID；留空时使用下方的旧版包列表。",
+      "zh-Hant": "目前啟用的角色面板方案 ID；留空時使用下方的舊版包清單。",
+      "en": "Active character skin scheme ID; leave empty to use the legacy package list below.",
+      "ja": "有効なキャラクタースキン方案 ID。空欄の場合は下の旧版パッケージ一覧を使います。"
+    },
+    "ActivePackages": {
+      "zh-Hans": "旧版启用的皮肤包 ID 列表；设置 ActiveSchemeId 后不再使用。",
+      "zh-Hant": "舊版啟用的面板包 ID 清單；設定 ActiveSchemeId 後不再使用。",
+      "en": "Legacy list of active skin package IDs; ignored when ActiveSchemeId is set.",
+      "ja": "旧版の有効なスキンパッケージ ID 一覧。ActiveSchemeId を設定すると使われません。"
+    }
+  }
+}

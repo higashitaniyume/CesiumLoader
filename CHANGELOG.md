@@ -2,6 +2,12 @@
 
 欢迎您使用 **CesiumLoader** 模组加载器，衷心感谢您的信任与支持！如果您在游戏或模组加载过程中遇到任何异常、兼容问题或有改进建议，非常欢迎前往 [GitHub Issues](https://github.com/higashitaniyume/CesiumLoader/issues) 反馈，也可以加入企鹅群 **1078464597**（[点击加群](https://qm.qq.com/cgi-bin/qm/qr?k=tYrqev4U2Xr2PPAA4EkILA0NKmP3zgeU&jump_from=webapi&authKey=jHiIqsg0jEV53dBtQ9V3qXohKKHwLDGmfWprcrg7gueM9pU9iz+ST/QHR6d1j3wa)）或 [Discord 频道](https://discord.gg/SZaYSwGX94) 与我们联系交流，我们会认真倾听并尽力协助处理。
 
+## [未发布]
+
+### 模组
+
+- 恢复内置模组 `CharacterSkinMod 0.2.7`（角色皮肤）：按角色方案替换立绘、头像、角色卡、战斗逐帧动画与角色文案，未覆盖的资源保留官方版本。方案与皮肤包分别放在 `AstralParty_ModLoader/character-skin-schemes/<ID>/` 与 `AstralParty_ModLoader/character-skins/<ID>/`，在 Toys「自定义 → 角色皮肤」里制作。
+
 ## [4.1.9] - 2026-11-29
 
 ### 加载器
