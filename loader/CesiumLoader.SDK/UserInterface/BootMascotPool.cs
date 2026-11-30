@@ -45,6 +45,7 @@ namespace CesiumLoader.SDK.UserInterface
         private static readonly object _sync = new object();
         private static List<Candidate> _pool;
         private static int _resolving;
+        private static int _awaitingRuntimeFallback;
         private static int _warnedResolveFailure;
 
         /// <summary>当前池子(可能为空, 也可能仍在后台解析)。</summary>
@@ -60,6 +61,102 @@ namespace CesiumLoader.SDK.UserInterface
             {
                 return _pool == null ? "未就绪" : (_pool.Count + " 项");
             }
+        }
+
+        /// <summary>池子是否还在等主线程兜底解析(由加载界面在主线程调用 <see cref="UseRuntimePool"/>)。</summary>
+        internal static bool AwaitingRuntimeFallback
+        {
+            get { lock (_sync) { return _awaitingRuntimeFallback != 0 && _pool == null; } }
+        }
+
+        /// <summary>
+        /// 主线程兜底: 用游戏自己的地址解析器(Addressables.ResourceLocators / get_Keys)
+        /// 列出真实存在的走路 key。catalog 缓存不可用时由加载界面在主线程调用一次。
+        /// 解析不出来就保持空池, 抽签会回退官方默认角色; 不会抛给调用方。
+        /// </summary>
+        internal static void UseRuntimePool()
+        {
+            lock (_sync)
+            {
+                if (_pool != null || _awaitingRuntimeFallback == 0) return;
+                _awaitingRuntimeFallback = 0;
+            }
+
+            try
+            {
+                var keys = CollectRuntimeWalkKeys();
+                if (keys == null || keys.Count == 0)
+                {
+                    WarnOnce("角色动画候选池不可用(游戏地址解析器也拿不到走路动画), 已回退官方默认角色");
+                    return;
+                }
+
+                var pool = new List<Candidate>(keys.Count);
+                for (int i = 0; i < keys.Count; i++)
+                {
+                    string key = keys[i];
+                    if (string.IsNullOrEmpty(key)) continue;
+                    pool.Add(new Candidate { Key = key, HeroId = ParseHeroId(key), SkinName = key });
+                }
+                pool.Sort((a, b) => string.CompareOrdinal(a.Key, b.Key));
+
+                lock (_sync) { _pool = pool; }
+                WriteCache(pool);
+            }
+            catch (Exception e)
+            {
+                WarnOnce("角色动画候选池运行时解析失败: " + e.Message);
+            }
+        }
+
+        /// <summary>
+        /// 通过 Addressables 的 locator 键表枚举走路 key(反射, 全程 try/catch)。
+        /// 地址键表在 Addressables.InitializeAsync 完成后才可靠, 所以只调用一次、拿不到就走默认角色。
+        /// </summary>
+        private static List<string> CollectRuntimeWalkKeys()
+        {
+            var result = new List<string>();
+            string suffix = MobilePlatform.IsMobile ? "_Walk_Mobile" : "_Walk_PC";
+
+            Type addressablesType = FindType("UnityEngine.AddressableAssets.Addressables");
+            if (addressablesType == null) return result;
+
+            object locatorsValue = null;
+            var locatorsProp = RuntimeAssemblyService.FindProperty(addressablesType, "ResourceLocators");
+            if (locatorsProp != null)
+            {
+                try { locatorsValue = locatorsProp.GetValue(null, null); }
+                catch { }
+            }
+
+            if (locatorsValue is System.Collections.IEnumerable locators)
+            {
+                foreach (object locator in locators)
+                {
+                    object keysValue = ReadMember(locator, "Keys");
+                    var keys = keysValue as System.Collections.IEnumerable;
+                    if (keys == null) continue;
+                    foreach (object raw in keys)
+                    {
+                        string key = raw as string;
+                        if (string.IsNullOrEmpty(key) || key.Length <= suffix.Length) continue;
+                        if (!key.EndsWith(suffix, StringComparison.Ordinal)) continue;
+                        if (!key.StartsWith("Hero", StringComparison.Ordinal)) continue;
+                        result.Add(key);
+                    }
+                }
+            }
+
+            if (result.Count == 0) return result;
+
+            // 去重
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var unique = new List<string>(result.Count);
+            for (int i = 0; i < result.Count; i++)
+            {
+                if (seen.Add(result[i])) unique.Add(result[i]);
+            }
+            return unique;
         }
 
         /// <summary>
@@ -223,6 +320,7 @@ namespace CesiumLoader.SDK.UserInterface
             {
                 _pool = null;
                 _resolving = 0;
+                _awaitingRuntimeFallback = 0;
                 _warnedResolveFailure = 0;
             }
         }
@@ -362,27 +460,24 @@ namespace CesiumLoader.SDK.UserInterface
             try
             {
                 string catalogPath = ResolveCatalogPath();
-                if (string.IsNullOrEmpty(catalogPath))
+                List<Candidate> fromCatalog = string.IsNullOrEmpty(catalogPath) ? null : ParseCatalogFile(catalogPath);
+                if (fromCatalog != null && fromCatalog.Count > 0)
                 {
-                    lock (_sync) { _resolving = 0; }
-                    WarnOnce("未找到 Addressables catalog 缓存, 角色动画池不可用");
+                    lock (_sync) { _pool = fromCatalog; _resolving = 0; }
+                    WriteCache(fromCatalog);
                     return;
                 }
 
-                List<Candidate> pool = ParseCatalogFile(catalogPath);
-                if (pool == null || pool.Count == 0)
-                {
-                    lock (_sync) { _resolving = 0; }
-                    WarnOnce("Addressables catalog 里没有可用的角色走路动画, 角色动画池不可用");
-                    return;
-                }
-
-                lock (_sync) { _pool = pool; _resolving = 0; }
-                WriteCache(pool);
+                // catalog 缓存没找到 / 解析不出 key 时的兜底: 用游戏自己的地址解析器列出真实存在的
+                // 走路 key(只能主线程读游戏配表, 由加载界面构建后的第一帧在主线程触发, 见 UseRuntimePool)。
+                lock (_sync) { _resolving = 0; _awaitingRuntimeFallback = 1; }
+                WarnOnce(fromCatalog == null
+                    ? "未找到 Addressables catalog 缓存, 角色动画池改用游戏配表解析"
+                    : "Addressables catalog 里没有可用的角色走路动画, 角色动画池改用游戏配表解析");
             }
             catch (Exception e)
             {
-                lock (_sync) { _resolving = 0; }
+                lock (_sync) { _resolving = 0; _awaitingRuntimeFallback = 1; }
                 WarnOnce("角色动画候选池解析失败: " + e.Message);
             }
         }
@@ -415,8 +510,12 @@ namespace CesiumLoader.SDK.UserInterface
         }
 
         /// <summary>
-        /// 找到 Addressables 的 catalog JSON。桌面端在 LocalLow 的 com.unity.addressables,
-        /// 移动端在 Application.persistentDataPath 下。
+        /// 找到 Addressables 的 catalog JSON。
+        ///
+        /// 桌面端布局是 <c>%USERPROFILE%\AppData\LocalLow\&lt;公司&gt;\&lt;产品&gt;\com.unity.addressables\</c>,
+        /// 产品名形如 <c>AstralParty_CN</c> / <c>AstralParty_INT</c>(注意**公司那层不含 "Astral"**,
+        /// 所以只能在产品那层匹配)。多开 profile 在 <c>&lt;产品&gt;_profiles\&lt;名&gt;</c> 下。
+        /// 移动端在 <c>Application.persistentDataPath</c> 下。
         /// </summary>
         private static string ResolveCatalogPath()
         {
@@ -429,19 +528,26 @@ namespace CesiumLoader.SDK.UserInterface
                 {
                     string localLow = System.IO.Path.Combine(
                         System.IO.Path.GetDirectoryName(appData.TrimEnd('\\', '/')) ?? appData, "LocalLow");
+
                     if (System.IO.Directory.Exists(localLow))
                     {
-                        foreach (string productDir in SafeDirectories(localLow))
+                        foreach (string companyDir in SafeDirectories(localLow))
                         {
-                            string companyOrProduct = System.IO.Path.GetFileName(productDir);
-                            if (companyOrProduct.IndexOf("Astral", StringComparison.OrdinalIgnoreCase) < 0) continue;
-                            CollectCatalogCandidates(productDir, roots);
-                            foreach (string companyDir in SafeDirectories(productDir))
+                            // 两层: 公司 -> 产品。公司层不参与匹配(常见公司名是 feimo)。
+                            foreach (string productDir in SafeDirectories(companyDir))
                             {
-                                CollectCatalogCandidates(companyDir, roots);
-                                foreach (string product in SafeDirectories(companyDir))
+                                string productName = System.IO.Path.GetFileName(productDir);
+                                if (!IsAstralProduct(productName)) continue;
+
+                                CollectCatalogCandidates(productDir, roots);
+
+                                // AstralParty_CN_profiles\<名> 里是各自完整的 LocalLow 布局
+                                if (productName.EndsWith("_profiles", StringComparison.OrdinalIgnoreCase))
                                 {
-                                    CollectCatalogCandidates(product, roots);
+                                    foreach (string profileDir in SafeDirectories(productDir))
+                                    {
+                                        CollectCatalogCandidates(profileDir, roots);
+                                    }
                                 }
                             }
                         }
@@ -462,10 +568,32 @@ namespace CesiumLoader.SDK.UserInterface
                     }
                 }
             }
-            catch { }            if (roots.Count == 0) return null;
+            catch { }
+
+            if (roots.Count == 0) return null;
+
+            // 多个 profile 时优先「目录名里带 CN、且修改时间最新」的那份
             roots.Sort(StringComparer.Ordinal);
-            return roots[roots.Count - 1];
+            string best = roots[roots.Count - 1];
+            for (int i = 0; i < roots.Count; i++)
+            {
+                if (roots[i].IndexOf("AstralParty_CN", StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    best = roots[i];
+                }
+            }
+            return best;
         }
+
+        /// <summary>产品目录名是不是本游戏（<c>AstralParty_CN</c>、<c>AstralParty_INT</c>、<c>*_profiles</c>）。</summary>
+        private static bool IsAstralProduct(string directoryName)
+        {
+            if (string.IsNullOrEmpty(directoryName)) return false;
+            return directoryName.StartsWith("AstralParty", StringComparison.OrdinalIgnoreCase);
+        }
+
+        /// <summary>测试钩子: 暴露 <see cref="IsAstralProduct"/>。</summary>
+        internal static bool IsAstralProductForTesting(string directoryName) => IsAstralProduct(directoryName);
 
         private static IEnumerable<string> SafeDirectories(string path)
         {

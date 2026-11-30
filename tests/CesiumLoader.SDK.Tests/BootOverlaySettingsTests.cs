@@ -42,8 +42,9 @@ namespace CesiumLoader.SDK.Tests
             settings.Normalize();
 
             Assert.True(settings.Enabled);
-            Assert.True(settings.WaitForClick);
-            Assert.Equal(0.75f, settings.BackgroundOpacity, 3);
+            // 默认自动进入游戏(不等点击), 背景不透明度默认 0.95
+            Assert.False(settings.WaitForClick);
+            Assert.Equal(0.95f, settings.BackgroundOpacity, 3);
             Assert.Equal(9, settings.TimelineRows);
             Assert.Equal(172f, settings.MascotHeightPx, 3);
             Assert.Equal("random", settings.MascotMode);
@@ -61,7 +62,8 @@ namespace CesiumLoader.SDK.Tests
 
             Assert.NotNull(parsed);
             Assert.True(parsed.Enabled);
-            Assert.Equal(0.75f, parsed.BackgroundOpacity, 3);
+            Assert.False(parsed.WaitForClick);
+            Assert.Equal(0.95f, parsed.BackgroundOpacity, 3);
             Assert.Equal("Enter,Space", parsed.EnterKeys);
 
             // 注释剥离不能误伤字符串里的 //
@@ -154,14 +156,15 @@ namespace CesiumLoader.SDK.Tests
         {
             try
             {
+                // 默认已经是自动进入(false), 这里反过来用 "1" 才验得出优先级
                 Environment.SetEnvironmentVariable(BootOverlaySettings.EnabledEnvName, "0");
-                Environment.SetEnvironmentVariable(BootOverlaySettings.WaitForClickEnvName, "0");
+                Environment.SetEnvironmentVariable(BootOverlaySettings.WaitForClickEnvName, "1");
 
-                var settings = BootOverlaySettings.Parse("{ \"enabled\": true, \"waitForClick\": true }", "inline");
+                var settings = BootOverlaySettings.Parse("{ \"enabled\": true, \"waitForClick\": false }", "inline");
 
                 Assert.NotNull(settings);
                 Assert.False(settings.Enabled);
-                Assert.False(settings.WaitForClick);
+                Assert.True(settings.WaitForClick);
             }
             finally
             {
@@ -243,6 +246,20 @@ namespace CesiumLoader.SDK.Tests
             Assert.Equal(2, recent.Count);
             Assert.Equal("Hero101_Walk_PC", recent[0]);
             Assert.Equal("Hero102_Walk_PC", recent[1]);
+        }
+
+        // 回归: 旧实现拿**公司层**目录名(常见是 feimo)去匹配 "Astral",
+        // 于是 LocalLow\<公司>\<产品>\com.unity.addressables 永远进不去,
+        // 池子一直为空、抽签静默回退到官方默认角色。这里直接验产品层的匹配规则。
+        [Theory]
+        [InlineData("AstralParty_CN", true)]
+        [InlineData("AstralParty_INT", true)]
+        [InlineData("AstralParty_CN_profiles", true)]
+        [InlineData("feimo", false)]
+        [InlineData("toyslab", false)]
+        public void IsAstralProduct_MatchesProductLevelNotCompanyLevel(string directoryName, bool expected)
+        {
+            Assert.Equal(expected, BootMascotPool.IsAstralProductForTesting(directoryName));
         }
     }
 }

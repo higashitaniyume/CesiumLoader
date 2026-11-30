@@ -274,13 +274,18 @@ namespace CesiumLoader.SDK.Tests
         [Fact]
         public void WaitForClickEnabled_CanBeToggledViaPropertyAndSnapshot()
         {
-            Assert.True(BootCoordinator.WaitForClickEnabled);
-            BootCoordinator.WaitForClickEnabled = false;
+            // 默认自动进入(false); 打开后要等点击, 关回去又恢复自动进入
             Assert.False(BootCoordinator.WaitForClickEnabled);
+            BootCoordinator.WaitForClickEnabled = true;
+            Assert.True(BootCoordinator.WaitForClickEnabled);
 
             BootCoordinator.RegisterMod("ModA", "模组A");
             var snap = BootCoordinator.GetSnapshot();
-            Assert.False(snap.WaitForClick);
+            Assert.True(snap.WaitForClick);
+
+            BootCoordinator.WaitForClickEnabled = false;
+            Assert.False(BootCoordinator.WaitForClickEnabled);
+            Assert.False(BootCoordinator.GetSnapshot().WaitForClick);
         }
 
         [Fact]

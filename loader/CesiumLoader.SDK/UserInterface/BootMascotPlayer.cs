@@ -56,6 +56,7 @@ namespace CesiumLoader.SDK.UserInterface
         private bool _loadFinished;
         private bool _playing;
         private bool _loggedSyncError;
+        private int _waitFrames;
         private object _loadHandle;
 
         private string[] _candidates;
@@ -91,7 +92,10 @@ namespace CesiumLoader.SDK.UserInterface
             get { return _currentKey; }
         }
 
-        /// <summary>开始加载: 按设置决定固定 key 还是抽签; 任何失败都静默回退。</summary>
+        /// <summary>
+        /// 开始加载: 按设置决定固定 key 还是抽签; 任何失败都静默回退。
+        /// 池子还没就绪(后台解析中 / 等主线程兜底)时先不锁死 —— <see cref="Tick"/> 会在下一帧重试。
+        /// </summary>
         public void StartLoad()
         {
             if (_disposed || _loadStarted) return;
@@ -100,10 +104,7 @@ namespace CesiumLoader.SDK.UserInterface
             try
             {
                 BootMascotPool.Ensure();
-                _candidates = ResolveCandidates();
-                _candidateIndex = -1;
-                _candidateStartedMs = 0;
-                AdvanceCandidate();
+                BeginIfPoolReady();
             }
             catch (Exception e)
             {
@@ -112,9 +113,34 @@ namespace CesiumLoader.SDK.UserInterface
             }
         }
 
+        /// <summary>池子可用(或已确定解析失败)时开始加载候选; 仍在解析则留给下一帧。</summary>
+        private void BeginIfPoolReady()
+        {
+            if (_candidates != null) return;
+
+            // fixed / off 模式不依赖池子, 直接进
+            bool poolReady = BootMascotPool.Current != null;
+            bool needsPool = string.Equals(_settings.MascotMode, "random", StringComparison.OrdinalIgnoreCase);
+            if (needsPool && !poolReady && BootMascotPool.AwaitingRuntimeFallback) return;
+            if (needsPool && !poolReady && _waitFrames < 180) { _waitFrames++; return; }
+
+            _candidates = ResolveCandidates();
+            _candidateIndex = -1;
+            _candidateStartedMs = 0;
+            AdvanceCandidate();
+        }
+
         public void Tick(float dt)
         {
             if (_disposed) return;
+
+            // 加载器目录里没有 catalog 缓存时, 池子要等主线程用游戏自己的地址解析器兜底;
+            // 这一步必须在这里(主线程)做, 后台线程读不到游戏配表。
+            if (!_loadFinished && _candidates == null)
+            {
+                if (BootMascotPool.AwaitingRuntimeFallback) BootMascotPool.UseRuntimePool();
+                BeginIfPoolReady();
+            }
 
             if (_loadStarted && !_loadFinished)
             {

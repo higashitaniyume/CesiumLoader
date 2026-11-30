@@ -41,8 +41,8 @@ namespace CesiumLoader.SDK.UserInterface
         /// <summary>是否启用全屏加载界面(关闭时完全不覆盖画面, 模组照常加载)。</summary>
         public bool Enabled = true;
 
-        /// <summary>加载完成后是否停留并等待玩家点击「进入游戏」; false = 自动进入。</summary>
-        public bool WaitForClick = true;
+        /// <summary>加载完成后是否停留并等待玩家点击「进入游戏」; 默认 false = 自动进入。</summary>
+        public bool WaitForClick = false;
 
         /// <summary>自动进入前在完成画面停留的秒数(仅 WaitForClick=false 时生效)。</summary>
         public float AutoEnterHoldSeconds = 0.24f;
@@ -50,7 +50,7 @@ namespace CesiumLoader.SDK.UserInterface
         // ---------- 外观 ----------
 
         /// <summary>背景不透明度 0..1(只影响背景色块, 不影响文字与时间轴)。</summary>
-        public float BackgroundOpacity = 0.75f;
+        public float BackgroundOpacity = 0.95f;
 
         /// <summary>背景色(#RRGGBB 或 #RRGGBBAA; alpha 以 BackgroundOpacity 为准)。</summary>
         public string BackgroundColor = DefaultBackgroundHex;
