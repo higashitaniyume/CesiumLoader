@@ -1,63 +1,395 @@
 CesiumLoader
+
 Copyright (C) 2026 Yume Higashitani
 
-CesiumLoader is a mod loader for Astral Party. It consists of the thin
-version.dll proxy, the CesiumLoader.dll native core it loads, the managed
-bootstrap, the CesiumLoader SDK, the bundled mods, and the CesiumLoader Debug
-Shell.
+(English version follows below / 英文版见下方)
 
-LICENSE
--------
-CesiumLoader is free software: you can redistribute it and/or modify it under
-the terms of the GNU Affero General Public License as published by the Free
-Software Foundation, version 3 of the License.
 
-Installing or using CesiumLoader constitutes acceptance of this license.
 
-CesiumLoader is distributed in the hope that it will be useful, but WITHOUT ANY
-WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A
-PARTICULAR PURPOSE. See the GNU Affero General Public License for more details.
+================================================================================
 
-The full license text is provided in the file CesiumLoader-LICENSE.txt next to
-this notice. The source code is available at:
+免责声明（安装及使用前请务必仔细阅读）
+
+================================================================================
+
+
+
+1. 非官方声明
+
+   CesiumLoader 是由玩家自制的非官方开源项目，与《星引擎 Party》（Astral Party）
+
+   的开发者、发行商及相关方无任何关联，亦未获得其任何形式的认可、授权或赞助。
+
+
+
+2. 运行机制与合规风险
+
+   本加载器会注入游戏进程并修改其运行时行为。修改、扩展或以任何非官方方式干预
+
+   游戏客户端，均有可能违反游戏的服务条款（ToS）或最终用户许可协议（EULA）。
+
+
+
+3. 无任何担保
+
+   本软件严格按“现状”（AS IS）提供，不附带任何明示或默示的担保，包括但不限于：
+
+   - 不保证软件无缺陷、无崩溃或持续稳定运行；
+
+   - 不保证在游戏更新或系统环境变更后仍可正常使用；
+
+   - 不保证本软件的适销性、特定用途适用性及非侵权性；
+
+   - 作者及贡献者无义务提供持续维护、版本更新或技术支持。
+
+
+
+4. 责任豁免
+
+   在法律允许的最大范围内，无论基于合同、侵权或其他任何法律事由，作者、版权
+
+   持有人及贡献者均不对因下载、安装、使用、误用或无法使用本软件所引发的任何
+
+   直接、间接、附带、特殊或衍生性的损失、索赔及纠纷承担任何法律责任或赔偿义务，
+
+   包括但不限于：
+
+   - 游戏闪退、卡顿或无法启动；
+
+   - 存档损坏、数据丢失或本地配置异常；
+
+   - 游戏账号被警告、限制功能、临时封禁或永久封禁；
+
+   - 操作系统异常或其他软硬件冲突。
+
+
+
+5. 第三方模组免责
+
+   CesiumLoader 仅提供模组加载能力。作者不对任何第三方模组的安全性、合法性、
+
+   稳定性及其引发的一切后果负责，加载第三方模组所产生的风险均由使用者自行承担。
+
+
+
+6. 使用规范与风险自担
+
+   下载、安装或使用本软件即视为您已充分理解并无条件接受本声明的全部内容，且
+
+   自愿承担由此产生的一切风险与后果。如您不同意本声明的任何条款，请勿安装或
+
+   使用本软件，并立即将其从您的设备中删除。
+
+   严禁利用本软件在联机对战中作弊、获取不公平优势或破坏游戏平衡，因违规使用
+
+   造成的一切后果均由使用者本人承担。
+
+
+
+================================================================================
+
+简介
+
+================================================================================
+
+
+
+CesiumLoader 是一款适用于《星引擎 Party》（Astral Party）的模组加载器，由轻量级
+
+version.dll 代理、由其加载的 CesiumLoader.dll 原生核心、托管引导程序（managed
+
+bootstrap）、CesiumLoader SDK、内置模组以及 CesiumLoader 调试终端（Debug Shell）
+
+组成。
+
+
+
+================================================================================
+
+开源协议
+
+================================================================================
+
+
+
+CesiumLoader 是自由软件，遵循自由软件基金会发布的 GNU Affero 通用公共许可证
+
+第 3 版（AGPL-3.0），您可以依据该协议的条款对其进行重新分发或修改。安装或使用
+
+CesiumLoader 即表示您接受本协议。
+
+
+
+完整的协议文本位于同级目录的 CesiumLoader-LICENSE.txt 文件中。
+
+源代码可在以下地址获取：
+
     https://github.com/higashitaniyume/CesiumLoader
 
-The CesiumLoader SDK (the CesiumLoader.SDK assembly and its sources) is licensed
-separately under the MIT License. Third-party mods that only link against the
-SDK may choose their own license; code copied from CesiumLoader itself remains
-under the AGPL-3.0.
 
-THIRD-PARTY COMPONENTS
-----------------------
-This package includes the following third-party software, each under its own
-license. The full license texts are included with the source code in the
-third_party directory of the repository above.
+
+CesiumLoader SDK（CesiumLoader.SDK 程序集及其源代码）单独采用 MIT 协议授权。
+
+仅引用该 SDK 的第三方模组可自行选择其许可证；但直接复制自 CesiumLoader 本体的
+
+代码仍需遵循 AGPL-3.0 协议。
+
+
+
+================================================================================
+
+第三方组件
+
+================================================================================
+
+
+
+本软件包包含以下第三方开源组件，各自遵循其对应的许可证。完整的许可证文本随
+
+源代码一同存放在上述仓库的 third_party 目录中：
+
+
 
   {fmt} 12.2.0            MIT License
+
       Copyright (c) 2012 - present, Victor Zverovich and {fmt} contributors
 
+
+
   spdlog 1.17.0           MIT License
+
       Copyright (c) 2016 - present, Gabi Melman and spdlog contributors
 
+
+
   nlohmann/json 3.12.0    MIT License
+
       Copyright (c) 2013-2025 Niels Lohmann
 
+
+
   MinHook                 BSD 2-Clause License
+
       Copyright (C) 2009-2017 Tsuda Kageyu and contributors
 
-DISCLAIMER
-----------
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
 
-CesiumLoader is an unofficial, fan-made project. It is not affiliated with,
-endorsed by, or sponsored by the developers or publishers of Astral Party.
-The loader is injected into the game process and changes its runtime behavior;
-modifying or extending the client may violate the game's terms of service.
-You install and use it entirely at your own risk. Do not use it to gain an
-unfair advantage in online play.
+
+
+
+################################################################################
+
+                                ENGLISH VERSION
+
+################################################################################
+
+
+
+CesiumLoader
+
+Copyright (C) 2026 Yume Higashitani
+
+
+
+================================================================================
+
+DISCLAIMER (Please read carefully before installing or using)
+
+================================================================================
+
+
+
+1. Unofficial Project
+
+   CesiumLoader is an unofficial, fan-made open-source project. It is not
+
+   affiliated with, endorsed by, authorized by, or sponsored by the developers,
+
+   publishers, or any related parties of Astral Party.
+
+
+
+2. Mechanism & Compliance Risk
+
+   This loader injects into the game process and modifies its runtime behavior.
+
+   Modifying, extending, or interfering with the game client in any unofficial
+
+   manner may violate the game's Terms of Service (ToS) or End User License
+
+   Agreement (EULA).
+
+
+
+3. No Warranty
+
+   THE SOFTWARE IS PROVIDED STRICTLY "AS IS", WITHOUT WARRANTY OF ANY KIND,
+
+   EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO:
+
+   - No guarantee that the software is defect-free, crash-free, or stable;
+
+   - No guarantee of continued compatibility after game updates or system
+
+     environment changes;
+
+   - No warranties of merchantability, fitness for a particular purpose, or
+
+     non-infringement;
+
+   - The authors and contributors have no obligation to provide ongoing
+
+     maintenance, updates, or technical support.
+
+
+
+4. Limitation of Liability
+
+   TO THE MAXIMUM EXTENT PERMITTED BY APPLICABLE LAW, IN NO EVENT SHALL THE
+
+   AUTHORS, COPYRIGHT HOLDERS, OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT,
+
+   INDIRECT, INCIDENTAL, SPECIAL, OR CONSEQUENTIAL DAMAGES, CLAIMS, OR DISPUTES
+
+   ARISING FROM DOWNLOADING, INSTALLING, USING, MISUSING, OR BEING UNABLE TO
+
+   USE THIS SOFTWARE (WHETHER IN AN ACTION OF CONTRACT, TORT, OR OTHERWISE),
+
+   INCLUDING BUT NOT LIMITED TO:
+
+   - Game crashes, stuttering, or failure to launch;
+
+   - Corrupted save files, data loss, or local configuration issues;
+
+   - Warnings, feature restrictions, temporary suspensions, or permanent bans
+
+     on your game account;
+
+   - Operating system instability or conflicts with other software or hardware.
+
+
+
+5. Third-Party Mods Disclaimer
+
+   CesiumLoader only provides mod-loading functionality. The authors are not
+
+   responsible for the safety, legality, stability, or any consequences of
+
+   third-party mods. All risks arising from loading third-party mods are borne
+
+   solely by the user.
+
+
+
+6. Acceptable Use & Assumption of Risk
+
+   By downloading, installing, or using this software, you acknowledge that you
+
+   have fully understood and unconditionally accepted all terms of this
+
+   disclaimer, and that you voluntarily assume all associated risks and
+
+   consequences. If you do not agree to any part of this notice, do not install
+
+   or use this software and delete it from your device immediately.
+
+   Using this software to cheat, gain an unfair advantage, or disrupt game
+
+   balance in online play is strictly prohibited. You are solely responsible
+
+   for any consequences resulting from improper use.
+
+
+
+================================================================================
+
+OVERVIEW
+
+================================================================================
+
+
+
+CesiumLoader is a mod loader for Astral Party. It consists of the thin
+
+version.dll proxy, the CesiumLoader.dll native core it loads, the managed
+
+bootstrap, the CesiumLoader SDK, the bundled mods, and the CesiumLoader Debug
+
+Shell.
+
+
+
+================================================================================
+
+LICENSE
+
+================================================================================
+
+
+
+CesiumLoader is free software: you can redistribute it and/or modify it under
+
+the terms of the GNU Affero General Public License as published by the Free
+
+Software Foundation, version 3 of the License (AGPL-3.0). Installing or using
+
+CesiumLoader constitutes acceptance of this license.
+
+
+
+The full license text is provided in the file CesiumLoader-LICENSE.txt next to
+
+this notice.
+
+The source code is available at:
+
+    https://github.com/higashitaniyume/CesiumLoader
+
+
+
+The CesiumLoader SDK (the CesiumLoader.SDK assembly and its sources) is licensed
+
+separately under the MIT License. Third-party mods that only link against the
+
+SDK may choose their own license; code copied from CesiumLoader itself remains
+
+under the AGPL-3.0.
+
+
+
+================================================================================
+
+THIRD-PARTY COMPONENTS
+
+================================================================================
+
+
+
+This package includes the following third-party open-source software, each under
+
+its own license. The full license texts are included with the source code in the
+
+third_party directory of the repository above:
+
+
+
+  {fmt} 12.2.0            MIT License
+
+      Copyright (c) 2012 - present, Victor Zverovich and {fmt} contributors
+
+
+
+  spdlog 1.17.0           MIT License
+
+      Copyright (c) 2016 - present, Gabi Melman and spdlog contributors
+
+
+
+  nlohmann/json 3.12.0    MIT License
+
+      Copyright (c) 2013-2025 Niels Lohmann
+
+
+
+  MinHook                 BSD 2-Clause License
+
+      Copyright (C) 2009-2017 Tsuda Kageyu and contributors
