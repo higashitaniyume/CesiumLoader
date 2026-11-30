@@ -261,5 +261,21 @@ namespace CesiumLoader.SDK.Tests
         {
             Assert.Equal(expected, BootMascotPool.IsAstralProductForTesting(directoryName));
         }
+
+        // 回归: 皮肤表的 Character 字段就是 <base>_Walk_PC 里的 <base>,
+        // 但同一个表里还有 UT_Hero_Card_107_04 这类 UI 图名, 必须排掉, 否则会拼出不存在的 key。
+        [Theory]
+        [InlineData("Hero101", true)]
+        [InlineData("Hero107_04", true)]
+        [InlineData("Hero107_Max", true)]
+        [InlineData("Hero_Card_107", false)]
+        [InlineData("UT_Hero_Bust_107_04", false)]
+        [InlineData("Hero_ThinCard_107", false)]
+        [InlineData("Hero107_0", false)]
+        [InlineData("Hero1", false)]
+        public void IsHeroBaseName_AcceptsSkinBasesOnly(string value, bool expected)
+        {
+            Assert.Equal(expected, BootMascotPool.IsHeroBaseNameForTesting(value));
+        }
     }
 }

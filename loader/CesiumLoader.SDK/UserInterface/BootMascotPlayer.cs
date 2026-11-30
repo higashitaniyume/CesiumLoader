@@ -221,6 +221,12 @@ namespace CesiumLoader.SDK.UserInterface
             }
             list[attempts] = BootMascotPool.DefaultMascotKey;
 
+            // 池子还没就绪(Pick 只会返回默认角色)时也留个痕: 这是"永远同一个角色"的头号原因
+            if (BootMascotPool.Current == null)
+            {
+                WarnOnce("角色动画候选池为空, 本次固定使用官方默认角色");
+            }
+
             // 去重(相邻重复没必要重试)
             var unique = new System.Collections.Generic.List<string>(list.Length);
             for (int i = 0; i < list.Length; i++)
@@ -246,6 +252,11 @@ namespace CesiumLoader.SDK.UserInterface
 
             _currentKey = _candidates[_candidateIndex];
             _candidateStartedMs = NowMs();
+            if (_candidateIndex > 0)
+            {
+                // 换候选说明前面抽到的不存在/加载失败 —— 这条必须留痕, 否则"永远同一个角色"无从排查
+                WarnOnce("角色动画回退到候选 #" + _candidateIndex + ": " + _currentKey);
+            }
 
             try
             {

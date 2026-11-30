@@ -336,10 +336,16 @@ namespace CesiumLoader.SDK.UserInterface
             if (staticConfigure == null) return false;
 
             object skin = ReadStaticMember(staticConfigure, "Skin");
-            object character = ReadStaticMember(staticConfigure, "Character");
-            if (skin == null || character == null) return false;
+            if (skin == null) return false;
 
-            var standAlone = new Dictionary<string, Candidate>(StringComparer.OrdinalIgnoreCase);
+            // 皮肤行里能当「角色资源基名」用的字段:
+            //   CharacterLabel   (field 13) 形如 Hero107_04 / Hero107_Max —— 就是走路动画 key 的前缀
+            //                                 (实测 Skin.bin 里 139 个基名全在这个字段)
+            //   Character        (field 7)  皮肤立绘的 **UI 图名**(UT_Hero_Card_107_04), 不是资源基名
+            // 两个都试, 但只认符合 Hero<数字>[_<皮肤>|_Max] 形状的值, UI 图名会被 IsHeroBaseName 挡掉。
+            string[] baseNameFields = { "CharacterLabel", "Character" };
+
+            var found = new Dictionary<string, Candidate>(StringComparer.OrdinalIgnoreCase);
             object standingDict = ReadMember(skin, "StandingPaintingDict");
             var groups = standingDict as System.Collections.IEnumerable;
             if (groups == null) return false;
@@ -347,15 +353,20 @@ namespace CesiumLoader.SDK.UserInterface
             foreach (object pair in groups)
             {
                 object group = ReadMember(pair, "Value");
-                var groupId = ReadMember(pair, "Key") as int?;
                 object items = ReadMember(group, "SkinStandingPaintingConfigureItems");
                 var list = items as System.Collections.IEnumerable;
                 if (list == null) continue;
 
                 foreach (object item in list)
                 {
-                    string baseName = ReadMember(item, "Character") as string;
-                    if (string.IsNullOrEmpty(baseName)) continue;
+                    string baseName = null;
+                    for (int i = 0; i < baseNameFields.Length && baseName == null; i++)
+                    {
+                        string value = ReadMember(item, baseNameFields[i]) as string;
+                        if (!string.IsNullOrEmpty(value) && value.StartsWith("Hero", StringComparison.Ordinal))
+                            baseName = value;
+                    }
+                    if (string.IsNullOrEmpty(baseName) || !IsHeroBaseName(baseName)) continue;
 
                     var candidate = new Candidate
                     {
@@ -363,12 +374,14 @@ namespace CesiumLoader.SDK.UserInterface
                         SkinName = baseName
                     };
                     candidate.HeroId = ParseHeroId(baseName);
-                    standAlone[baseName] = candidate;
+                    found[baseName] = candidate;
                 }
             }
 
-            if (standAlone.Count == 0) return false;
+            if (found.Count == 0) return false;
 
+            // 配表给的是「角色皮肤基名」, 还要确认这个走路动画真的在 Addressables 里。
+            // 权威答案是 catalog 缓存; 没有缓存时先用配表结果(运行期加载失败会换下一个候选)。
             List<Candidate> cached = TryReadCache();
             var verified = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             if (cached != null)
@@ -380,7 +393,7 @@ namespace CesiumLoader.SDK.UserInterface
             }
 
             var pool = new List<Candidate>();
-            foreach (var pair in standAlone)
+            foreach (var pair in found)
             {
                 Candidate candidate = pair.Value;
                 if (verified.Count > 0 && !verified.Contains(candidate.Key)) continue;
@@ -390,7 +403,7 @@ namespace CesiumLoader.SDK.UserInterface
             if (pool.Count == 0) return false;
 
             pool.Sort((a, b) => string.CompareOrdinal(a.Key, b.Key));
-            lock (_sync) { _pool = pool; }
+            lock (_sync) { _pool = pool; _resolving = 0; }
 
             if (verified.Count == 0)
             {
@@ -411,10 +424,42 @@ namespace CesiumLoader.SDK.UserInterface
             return true;
         }
 
+        /// <summary>
+        /// 皮肤表里的资源基名形如 <c>Hero107</c> / <c>Hero107_04</c> / <c>Hero107_Max</c>;
+        /// 排除 <c>Hero_Card_107</c> 这类 UI 图名(下划线后紧跟字母且不是 Max)。
+        /// </summary>
+        private static bool IsHeroBaseName(string value)
+        {
+            int length = value.Length;
+            if (length <= 4) return false;
+
+            int index = 4;   // 跳过 "Hero"
+            int digits = 0;
+            while (index < length && char.IsDigit(value[index])) { index++; digits++; }
+            if (digits < 2) return false;
+            if (index == length) return true;                       // Hero107
+
+            if (value[index] == '_')
+            {
+                index++;
+                if (index == length) return false;
+                if (string.Compare(value, index, "Max", 0, 3, StringComparison.OrdinalIgnoreCase) == 0)
+                    return index + 3 == length;
+                int skinIndex = 0;
+                while (index < length && char.IsDigit(value[index])) { index++; skinIndex++; }
+                if (skinIndex < 2) return false;
+                return index == length;                              // Hero107_04 / Hero107_Max
+            }
+            return false;
+        }
+
         private static string WalkSuffix
         {
             get { return MobilePlatform.IsMobile ? "_Walk_Mobile" : "_Walk_PC"; }
         }
+
+        /// <summary>测试钩子: 暴露皮肤表基名判定。</summary>
+        internal static bool IsHeroBaseNameForTesting(string value) => IsHeroBaseName(value);
 
         private static Type FindType(string fullName)
         {
