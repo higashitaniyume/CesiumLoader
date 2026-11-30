@@ -14,38 +14,43 @@ using UnityEngine;
 namespace CesiumLoader.SDK.UserInterface
 {
     /// <summary>
-    /// 方案 A 全屏加载界面(100% 不透明纯粉色主题 + 歌词滚动时间轴 + 完载手动/自动放行):
+    /// 方案 A 全屏加载界面(粉色主题 + 歌词滚动时间轴 + 完载手动/自动放行):
     ///  - 仅在游戏从登录页切入可玩场景之后显示, 绝不遮挡登录页交互;
     ///  - 左侧纵向时间轴以"歌词淡入淡出滚动"展示每个阶段与每一个模组的加载耗时;
-    ///  - 底部纯粉底栏展示进度条, 全部就绪后切出 [退出] / [进入游戏] 按钮(可配置跳过点击自动进入)。
+    ///  - 底部进度条, 全部就绪后切出 [退出] / [进入游戏] 按钮(可配置跳过点击自动进入);
+    ///  - 外观与行为全部来自 <see cref="BootOverlaySettings"/>(&lt;加载器目录&gt;\boot-overlay.json)。
     /// </summary>
     public static class BootLoadingOverlay
     {
         private const int OverlaySortingOrder = 30000;
-        private const int MaxVisibleRows = 9;
-        private const float RowSpacing = 78f;
         private const float FocusRowY = 86f;
         private const float BannerBottom = 78f;
-        private const float BannerHeight = 96f;
         private const float ButtonWidth = 172f;
         private const float EnterButtonWidth = 192f;
         private const float ButtonHeight = 46f;
         private const float ButtonHalfGap = 104f;
         private const float MascotMinAnchorX = 0.045f;
         private const float MascotMaxAnchorX = 0.915f;
-        private const float AutoHoldSeconds = 0.24f;
-        private const float ExitFadeSeconds = 0.32f;
 
-        // 75% 不透明度 (25% 透明) 纯粉色背景(无黑色蒙版)
-        private static readonly Color BgPink = new Color(0.985f, 0.72f, 0.85f, 0.75f);
-        private static readonly Color BannerPink = new Color(0.96f, 0.66f, 0.81f, 0.78f);
-        private static readonly Color ProgressFillPink = new Color(0.95f, 0.34f, 0.62f, 0.92f);
-        private static readonly Color LineRose = new Color(0.94f, 0.28f, 0.56f, 1f);
+        // 文字色是固定的浅色/白, 只随背景不透明度走; 其余颜色见 BootOverlaySettings
+        private static readonly Color LineRoseFallback = new Color(0.94f, 0.28f, 0.56f, 1f);
         private static readonly Color InkDark = new Color(1f, 0.96f, 0.98f, 1f);
         private static readonly Color InkMuted = new Color(0.99f, 0.88f, 0.94f, 0.95f);
         private static readonly Color RowMutedTitle = new Color(0.32f, 0.30f, 0.35f, 1f);
         private static readonly Color RowMutedDot = new Color(0.62f, 0.57f, 0.62f, 0.85f);
         private static readonly Color TextShadowColor = new Color(0.28f, 0.05f, 0.16f, 0.78f);
+
+        private static BootOverlaySettings _settings = new BootOverlaySettings();
+
+        private static Color BgPink { get { return _settings.BackgroundValue; } }
+        private static Color BannerPink { get { return _settings.BannerValue; } }
+        private static Color ProgressFillPink { get { return _settings.ProgressValue; } }
+        private static Color LineRose { get { return _settings.AccentValue; } }
+        private static int MaxVisibleRows { get { return _settings.TimelineRows; } }
+        private static float RowSpacing { get { return _settings.RowSpacing; } }
+        private static float BannerHeight { get { return _settings.BannerHeight; } }
+        private static float AutoHoldSeconds { get { return _settings.AutoEnterHoldSeconds; } }
+        private static float ExitFadeSeconds { get { return _settings.ExitFadeSeconds; } }
 
         private sealed class RowVisual
         {
@@ -122,6 +127,9 @@ namespace CesiumLoader.SDK.UserInterface
         private static string _lastProgressLabel;
         private static string _lastFooter;
         private static float _lastBarRatio = -1f;
+        private static Color _lastBackground = new Color(-1f, -1f, -1f, -1f);
+        private static Color _lastBanner = new Color(-1f, -1f, -1f, -1f);
+        private static Color _lastFill = new Color(-1f, -1f, -1f, -1f);
 
         /// <summary>加载遮罩当前是否可见。</summary>
         public static bool IsVisible
@@ -169,6 +177,10 @@ namespace CesiumLoader.SDK.UserInterface
 
         internal static void Tick()
         {
+            // 每帧刷新一份设置引用: 不透明度 / 开关 / 自动进入 / 小人 都是保存即生效
+            try { _settings = BootOverlaySettings.Current; }
+            catch { }
+
             if (!_nickCaptured)
             {
                 string nick = TryReadPlayerNickSafely();
@@ -496,7 +508,7 @@ namespace CesiumLoader.SDK.UserInterface
             }
             var rootGroup = BootOverlayVisuals.AttachCanvasGroup(rootRect.gameObject, 1f);
 
-            // 1. 75% 不透明度 (25% 透明) 纯粉色背景 + 射线拦截(无黑底/无暗色蒙版)
+            // 1. 可调透明度的背景色块(用 1x1 RawImage, 不依赖 uGUI 内置 Sprite) + 射线拦截
             var solidBase = WidgetService.Panel(rootRect, BgPink, rounded: false);
             if (solidBase == null)
             {
@@ -595,7 +607,7 @@ namespace CesiumLoader.SDK.UserInterface
                             WidgetService.Place(_quitButton.Rect, WidgetAnchor.Center,
                                 new Vector2(-ButtonHalfGap, 0f), new Vector2(ButtonWidth, ButtonHeight));
                             BootOverlayVisuals.TryAttachSoftShadow(_quitButton.GameObject, new Color(0.45f, 0.10f, 0.25f, 0.20f), new Vector2(0f, -2f));
-                            var quitText = WidgetService.Text(_quitButton.Rect, "退出", 17, Color.white, WidgetAnchor.Center);
+                            var quitText = WidgetService.Text(_quitButton.Rect, _settings.QuitText, 17, Color.white, WidgetAnchor.Center);
                             if (quitText != null) WidgetService.Stretch(quitText.Rect);
                             WidgetService.SetOnClick(_quitButton.Rect, QuitGameSafely);
                         }
@@ -606,7 +618,7 @@ namespace CesiumLoader.SDK.UserInterface
                             WidgetService.Place(_enterButton.Rect, WidgetAnchor.Center,
                                 new Vector2(ButtonHalfGap, 0f), new Vector2(EnterButtonWidth, ButtonHeight));
                             BootOverlayVisuals.TryAttachSoftShadow(_enterButton.GameObject, new Color(0.45f, 0.10f, 0.25f, 0.25f), new Vector2(0f, -2f));
-                            var enterText = WidgetService.Text(_enterButton.Rect, "进入游戏", 17, Color.white, WidgetAnchor.Center);
+                            var enterText = WidgetService.Text(_enterButton.Rect, _settings.EnterText, 17, Color.white, WidgetAnchor.Center);
                             if (enterText != null) WidgetService.Stretch(enterText.Rect);
                             WidgetService.SetOnClick(_enterButton.Rect, ConfirmEnterGame);
                         }
@@ -639,7 +651,7 @@ namespace CesiumLoader.SDK.UserInterface
                 _banner = banner;
             }
 
-            // 4. 进度条上方: 雪地精灵·恋 移动动画(面向右侧随进度条进度一起移动)
+            // 4. 进度条上方: 角色走路动画(所有角色皮肤里抽一个, 失败回退官方默认角色)
             BootMascotPlayer mascot = null;
             var mascotStage = BootOverlayVisuals.CreateRect("BootMascotStage", rootRect);
             if (!ReferenceEquals(mascotStage, null))
@@ -650,13 +662,16 @@ namespace CesiumLoader.SDK.UserInterface
                 mascotStage.sizeDelta = new Vector2(240f, 200f);
                 mascotStage.anchoredPosition = new Vector2(0f, BannerBottom + BannerHeight + 2f);
 
-                var mascotGroup = BootOverlayVisuals.AttachCanvasGroup(mascotStage.gameObject, 0f);
-                var mascotImg = WidgetService.Panel(mascotStage, Color.clear, rounded: false);
-                if (mascotImg != null)
+                if (_settings.MascotEnabled && !string.Equals(_settings.MascotMode, "off", StringComparison.OrdinalIgnoreCase))
                 {
-                    mascotImg.SetRaycastTarget(false);
-                    mascot = new BootMascotPlayer(mascotGroup, mascotImg);
-                    mascot.StartLoad();
+                    var mascotGroup = BootOverlayVisuals.AttachCanvasGroup(mascotStage.gameObject, 0f);
+                    var mascotImg = WidgetService.Panel(mascotStage, Color.clear, rounded: false);
+                    if (mascotImg != null)
+                    {
+                        mascotImg.SetRaycastTarget(false);
+                        mascot = new BootMascotPlayer(mascotGroup, mascotImg, _settings);
+                        mascot.StartLoad();
+                    }
                 }
             }
 
@@ -689,6 +704,8 @@ namespace CesiumLoader.SDK.UserInterface
             _animTime += dt;
             if (_mascot != null) _mascot.Tick(dt);
 
+            UpdateThemeLocked();
+
             if (!ReferenceEquals(_pulseRingRect, null))
             {
                 float cycle = (_animTime * 0.85f) % 1f;
@@ -698,7 +715,9 @@ namespace CesiumLoader.SDK.UserInterface
                 BootOverlayVisuals.SetRawColor(_pulseRingRaw, new Color(LineRose.r, LineRose.g, LineRose.b, ringAlpha));
             }
 
-            float speed = snap.Progress > _displayProgress ? Math.Max(0.015f, dt * 2.5f) : 0f;
+            float speed = snap.Progress > _displayProgress
+                ? Math.Max(0.015f, dt * Math.Max(0.2f, _settings.ProgressLerpSpeed))
+                : 0f;
             _displayProgress = speed > 0f ? MoveTowards(_displayProgress, snap.Progress, speed) : _displayProgress;
             if (_displayProgress < snap.Progress && snap.Progress - _displayProgress < 0.004f)
                 _displayProgress = snap.Progress;
@@ -708,8 +727,41 @@ namespace CesiumLoader.SDK.UserInterface
             UpdateFooterLocked(snap);
         }
 
-        private static void UpdateTimelineRowsLocked(BootProgressSnapshot snap, float dt)
+        /// <summary>
+        /// 每帧把「保存即生效」的外观参数刷到已经建好的控件上:
+        /// 背景不透明度、四个主题色、进度条填充色。布局类(行数/行距/横幅高度/文案)需要重建, 不在这里改。
+        /// </summary>
+        private static void UpdateThemeLocked()
         {
+            Color bg = _settings.BackgroundValue;
+            if (!ReferenceEquals(_solidBase, null) && !SameColor(bg, _lastBackground))
+            {
+                _lastBackground = bg;
+                _solidBase.SetColor(bg);
+            }
+
+            Color banner = _settings.BannerValue;
+            if (!ReferenceEquals(_banner, null) && !SameColor(banner, _lastBanner))
+            {
+                _lastBanner = banner;
+                _banner.SetColor(banner);
+            }
+
+            Color fill = _settings.ProgressValue;
+            if (!ReferenceEquals(_barFill, null) && !SameColor(fill, _lastFill))
+            {
+                _lastFill = fill;
+                _barFill.SetColor(fill);
+            }
+        }
+
+        private static bool SameColor(Color a, Color b)
+        {
+            return Math.Abs(a.r - b.r) < 0.002f && Math.Abs(a.g - b.g) < 0.002f
+                && Math.Abs(a.b - b.b) < 0.002f && Math.Abs(a.a - b.a) < 0.002f;
+        }
+
+        private static void UpdateTimelineRowsLocked(BootProgressSnapshot snap, float dt)        {
             if (ReferenceEquals(_timelineViewport, null) || snap.Timeline == null || snap.Timeline.Count == 0)
                 return;
 
@@ -1064,6 +1116,9 @@ namespace CesiumLoader.SDK.UserInterface
             _lastProgressLabel = null;
             _lastFooter = null;
             _lastBarRatio = -1f;
+            _lastBackground = new Color(-1f, -1f, -1f, -1f);
+            _lastBanner = new Color(-1f, -1f, -1f, -1f);
+            _lastFill = new Color(-1f, -1f, -1f, -1f);
         }
 
         private static void EnsureMainThreadPumpSafely()
@@ -1092,11 +1147,39 @@ namespace CesiumLoader.SDK.UserInterface
         {
             try
             {
-                return InputService.IsKeyPressed(KeyCode.Return)
-                    || InputService.IsKeyPressed(KeyCode.KeypadEnter)
-                    || InputService.IsKeyPressed(KeyCode.Space);
+                string keys = _settings.EnterKeys;
+                if (string.IsNullOrWhiteSpace(keys)) keys = "Enter,Space";
+
+                string[] parts = keys.Split(',', ';', '|');
+                for (int i = 0; i < parts.Length; i++)
+                {
+                    string name = parts[i] == null ? null : parts[i].Trim();
+                    if (string.IsNullOrEmpty(name)) continue;
+
+                    KeyCode code;
+                    if (!TryParseKey(name, out code)) continue;
+                    if (InputService.IsKeyPressed(code)) return true;
+                }
+                return false;
             }
             catch { return false; }
+        }
+
+        /// <summary>解析快捷键名(容忍 return/enter/space/小键盘前缀)。</summary>
+        private static bool TryParseKey(string name, out KeyCode code)
+        {
+            switch (name.ToLowerInvariant())
+            {
+                case "enter":
+                case "return": code = KeyCode.Return; return true;
+                case "keypadenter":
+                case "numpadenter": code = KeyCode.KeypadEnter; return true;
+                case "space":
+                case "空格": code = KeyCode.Space; return true;
+                default:
+                    try { code = (KeyCode)Enum.Parse(typeof(KeyCode), name, true); return true; }
+                    catch { code = KeyCode.None; return false; }
+            }
         }
 
         private static bool TryReadPointerCanvasPos(out Vector2 pos, out float sw, out float sh)

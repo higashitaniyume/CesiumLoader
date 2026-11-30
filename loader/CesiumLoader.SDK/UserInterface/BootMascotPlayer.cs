@@ -11,19 +11,20 @@ using UnityEngine.Playables;
 namespace CesiumLoader.SDK.UserInterface
 {
     /// <summary>
-    /// 在全屏加载界面的进度条右上方渲染官方角色移动动画(雪地精灵·恋 <c>Hero107_04_Walk_PC</c>)。
-    /// 直接调用游戏自身的 Addressables 与 AnimationPlayableUtilities, 不依赖外部模组或外置素材:
-    ///   - 通过隐身采样节点上的 <c>Animator + SpriteRenderer</c> 驱动逐帧精灵切换;
-    ///   - 每帧将当前 <see cref="Sprite"/> 同步到 uGUI <c>Image</c> 并按原画 pivot/尺寸自适应缩放,
-    ///     彻底规避 3D <c>SpriteRenderer</c> 与 ScreenSpaceOverlay Canvas 及 URP 相机的层级冲突;
-    ///   - 在不支持 Addressables/AnimationModule 的离线测试环境或资源尚未就绪时静默退避。
+    /// 全屏加载界面进度条上方的角色走路动画。
+    ///
+    /// 资源来自游戏自身的 Addressables: 走路动画是独立 key(<c>Hero&lt;角色&gt;_Walk_PC</c>,
+    /// 移动端 <c>_Walk_Mobile</c>), 与皮肤立绘共用同一套角色皮肤表。
+    /// 驱动方式: 隐身 <c>Animator + SpriteRenderer</c> 逐帧采样 → 同步到 uGUI <c>Image</c>
+    /// (避免 3D SpriteRenderer 与 ScreenSpaceOverlay Canvas / URP 相机的层级冲突)。
+    ///
+    /// 候选池与抽签见 <see cref="BootMascotPool"/>; 抽签失败一律回退官方默认角色,
+    /// 加载失败只写一条 Warn(不刷屏、不阻塞进游戏)。
     /// </summary>
     internal sealed class BootMascotPlayer : IDisposable
     {
-        internal const string PrimaryAnimationKey = "Hero107_04_Walk_PC";
-        internal const string FallbackCharacterKey = "Hero107_04_PC";
-        private const float TargetDisplayHeightPx = 172f;
-        private const float FadeInSeconds = 0.25f;
+        private const float MinDisplayHeightPx = 64f;
+        private const float MaxDisplayHeightPx = 640f;
 
         private static bool _typesResolved;
         private static bool _reflectionReady;
@@ -48,14 +49,19 @@ namespace CesiumLoader.SDK.UserInterface
 
         private readonly object _stageGroup;
         private readonly WidgetHandle _imageHandle;
+        private readonly BootOverlaySettings _settings;
 
         private bool _disposed;
         private bool _loadStarted;
         private bool _loadFinished;
-        private bool _usingFallback;
         private bool _playing;
         private bool _loggedSyncError;
         private object _loadHandle;
+
+        private string[] _candidates;
+        private int _candidateIndex;
+        private long _candidateStartedMs;
+        private string _currentKey;
 
         private GameObject _samplerGo;
         private SpriteRenderer _samplerRenderer;
@@ -72,21 +78,37 @@ namespace CesiumLoader.SDK.UserInterface
         private float _basePivotY;
         private float _fadeElapsed;
 
-        public BootMascotPlayer(object stageGroup, WidgetHandle imageHandle)
+        public BootMascotPlayer(object stageGroup, WidgetHandle imageHandle, BootOverlaySettings settings)
         {
             _stageGroup = stageGroup;
             _imageHandle = imageHandle;
+            _settings = settings ?? new BootOverlaySettings();
         }
 
+        /// <summary>当前正在(或曾经)播放的动画 key, 供日志/诊断读取。</summary>
+        public string CurrentKey
+        {
+            get { return _currentKey; }
+        }
+
+        /// <summary>开始加载: 按设置决定固定 key 还是抽签; 任何失败都静默回退。</summary>
         public void StartLoad()
         {
             if (_disposed || _loadStarted) return;
             _loadStarted = true;
-            try { StartLoadCore(PrimaryAnimationKey, usingFallback: false); }
-            catch (Exception ex)
+
+            try
+            {
+                BootMascotPool.Ensure();
+                _candidates = ResolveCandidates();
+                _candidateIndex = -1;
+                _candidateStartedMs = 0;
+                AdvanceCandidate();
+            }
+            catch (Exception e)
             {
                 _loadFinished = true;
-                SdkLog.Warn("BOOTUI", "加载雪地精灵动画失败: " + ex.Message);
+                WarnOnce("角色动画加载失败: " + e.Message);
             }
         }
 
@@ -97,10 +119,10 @@ namespace CesiumLoader.SDK.UserInterface
             if (_loadStarted && !_loadFinished)
             {
                 try { PollLoadHandle(); }
-                catch (Exception ex)
+                catch (Exception e)
                 {
                     _loadFinished = true;
-                    SdkLog.Warn("BOOTUI", "轮询雪地精灵动画失败: " + ex.Message);
+                    WarnOnce("角色动画加载失败: " + e.Message);
                 }
             }
 
@@ -117,12 +139,12 @@ namespace CesiumLoader.SDK.UserInterface
             }
 
             try { SyncCurrentSprite(dt); }
-            catch (Exception ex)
+            catch (Exception e)
             {
                 if (!_loggedSyncError)
                 {
                     _loggedSyncError = true;
-                    SdkLog.Warn("BOOTUI", "同步雪地精灵帧失败: " + ex.Message);
+                    WarnOnce("角色动画帧同步失败: " + e.Message);
                 }
             }
         }
@@ -146,24 +168,87 @@ namespace CesiumLoader.SDK.UserInterface
             _lastSprite = null;
         }
 
+        // =====================================================================
+        // 候选与抽签
+        // =====================================================================
+
+        private string[] ResolveCandidates()
+        {
+            string mode = _settings.MascotMode;
+            if (string.Equals(mode, "off", StringComparison.OrdinalIgnoreCase))
+                return new string[0];
+
+            if (string.Equals(mode, "fixed", StringComparison.OrdinalIgnoreCase))
+            {
+                string fixedKey = string.IsNullOrWhiteSpace(_settings.MascotKey)
+                    ? BootMascotPool.DefaultMascotKey
+                    : _settings.MascotKey.Trim();
+                return new[] { fixedKey };
+            }
+
+            // random: 抽一个; 抽到的若立即失败, 再补抽若干个, 最后兜底官方默认角色
+            int attempts = Math.Max(1, _settings.MascotMaxAttempts);
+            var list = new string[attempts + 1];
+            for (int i = 0; i < attempts; i++)
+            {
+                list[i] = BootMascotPool.Pick(BootMascotState.ReadRecent(), _settings.MascotAvoidRecentCount);
+            }
+            list[attempts] = BootMascotPool.DefaultMascotKey;
+
+            // 去重(相邻重复没必要重试)
+            var unique = new System.Collections.Generic.List<string>(list.Length);
+            for (int i = 0; i < list.Length; i++)
+            {
+                string key = list[i];
+                if (string.IsNullOrEmpty(key)) continue;
+                if (unique.Contains(key)) continue;
+                unique.Add(key);
+            }
+            return unique.ToArray();
+        }
+
+        private void AdvanceCandidate()
+        {
+            _candidateIndex++;
+            if (_candidates == null || _candidateIndex >= _candidates.Length)
+            {
+                _loadFinished = true;
+                ReleaseLoadHandleSafely();
+                WarnOnce("角色动画加载失败: 没有可用的候选动画");
+                return;
+            }
+
+            _currentKey = _candidates[_candidateIndex];
+            _candidateStartedMs = NowMs();
+
+            try
+            {
+                StartLoadCore(_currentKey);
+            }
+            catch (Exception e)
+            {
+                WarnOnce("角色动画加载失败(" + _currentKey + "): " + e.Message);
+                ReleaseLoadHandleSafely();
+                AdvanceCandidate();
+            }
+        }
+
         [MethodImpl(MethodImplOptions.NoInlining)]
-        private void StartLoadCore(string key, bool usingFallback)
+        private void StartLoadCore(string key)
         {
             if (!EnsureTypes())
             {
                 _loadFinished = true;
-                SdkLog.Warn("BOOTUI", "雪地精灵动画初始化类型失败(离线或运行时裁剪)");
+                WarnOnce("角色动画加载失败: 运行时缺少 Addressables / 动画类型");
                 return;
             }
 
-            SdkLog.Info("BOOTUI", "开始加载雪地精灵移动动画: " + key);
             ReleaseLoadHandleSafely();
-            _usingFallback = usingFallback;
             _loadHandle = _loadObjectMethod.Invoke(null, new object[] { key });
             if (_loadHandle == null)
             {
-                _loadFinished = true;
-                SdkLog.Warn("BOOTUI", "Addressables.LoadAssetAsync 返回空句柄: " + key);
+                ReleaseLoadHandleSafely();
+                AdvanceCandidate();
             }
         }
 
@@ -177,15 +262,19 @@ namespace CesiumLoader.SDK.UserInterface
             }
 
             bool isDone = (bool)_handleIsDoneProp.GetValue(_loadHandle, null);
-            if (!isDone) return;
+            if (!isDone)
+            {
+                if (_candidateStartedMs > 0 && NowMs() - _candidateStartedMs >= _settings.MascotLoadTimeoutMs)
+                {
+                    ReleaseLoadHandleSafely();
+                    AdvanceCandidate();
+                }
+                return;
+            }
 
             object status = _handleStatusProp.GetValue(_loadHandle, null);
             bool succeeded = status != null && string.Equals(status.ToString(), "Succeeded", StringComparison.Ordinal);
             UnityEngine.Object result = succeeded ? _handleResultProp.GetValue(_loadHandle, null) as UnityEngine.Object : null;
-
-            SdkLog.Info("BOOTUI", "动画资源加载结束: fallback=" + _usingFallback
-                + ", status=" + (status == null ? "null" : status.ToString())
-                + ", result=" + (result == null ? "null" : result.GetType().Name + "(" + result.name + ")"));
 
             UnityEngine.Object clip = ExtractWalkClip(result);
             if (clip != null)
@@ -195,15 +284,8 @@ namespace CesiumLoader.SDK.UserInterface
                 return;
             }
 
-            if (!_usingFallback)
-            {
-                // 主键(Hero107_04_Walk_PC)未命中时回退尝试角色包(Hero107_04_PC)里的 Walk 片段
-                StartLoadCore(FallbackCharacterKey, usingFallback: true);
-                return;
-            }
-
-            _loadFinished = true;
             ReleaseLoadHandleSafely();
+            AdvanceCandidate();
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]
@@ -236,7 +318,10 @@ namespace CesiumLoader.SDK.UserInterface
         private void BeginPlayback(UnityEngine.Object clip)
         {
             if (_animatorType == null || _playClipMethod == null || _imageHandle == null || _imageHandle.Component == null)
+            {
+                WarnOnce("角色动画加载失败: 界面控件不可用");
                 return;
+            }
 
             var go = GameObjectUtil.Create("CesiumBootMascotSampler", typeof(SpriteRenderer));
             if (go == null) return;
@@ -249,16 +334,16 @@ namespace CesiumLoader.SDK.UserInterface
             if (sr == null || anim == null)
             {
                 UnityObject.SafeDestroy(go);
-                SdkLog.Warn("BOOTUI", "雪地精灵采样组件创建失败: sr=" + (sr != null) + ", anim=" + (anim != null));
+                WarnOnce("角色动画加载失败: 采样组件创建失败");
                 return;
             }
 
-            // 仅禁止 3D/URP 渲染提交，保持 Renderer.enabled = true 让 Animator 稳定驱动 sprite 曲线
+            // 仅禁止 3D/URP 渲染提交, 保持 Renderer.enabled = true 让 Animator 稳定驱动 sprite 曲线
             sr.enabled = true;
             sr.forceRenderingOff = true;
             SetEnumByName(anim, "cullingMode", "AlwaysAnimate");
             SetEnumByName(anim, "updateMode", "UnscaledTime");
-            WidgetService.SetMember(anim, "speed", 1f);
+            WidgetService.SetMember(anim, "speed", _settings.MascotSpeed);
 
             _samplerGo = go;
             _samplerRenderer = sr;
@@ -273,15 +358,17 @@ namespace CesiumLoader.SDK.UserInterface
 
             StartPlayableCore();
             _playing = _playableGraph.IsValid();
-            SdkLog.Info("BOOTUI", "雪地精灵播放图启动: valid=" + _playing + ", clip=" + clip.name
-                + ", length=" + _clipLength.ToString("0.00") + "s, loop=" + _clipLooping);
             if (!_playing)
             {
                 UnityObject.SafeDestroy(go);
                 _samplerGo = null;
                 _samplerRenderer = null;
                 _animator = null;
+                WarnOnce("角色动画加载失败: 播放器创建失败");
+                return;
             }
+
+            BootMascotState.RememberPick(_currentKey);
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]
@@ -316,19 +403,16 @@ namespace CesiumLoader.SDK.UserInterface
                         _imagePreserveAspectProp.SetValue(_imageHandle.Component, false, null);
                     if (_imageColorProp != null)
                         _imageColorProp.SetValue(_imageHandle.Component, Color.white, null);
-
-                    SdkLog.Info("BOOTUI", "雪地精灵首帧渲染: sprite=" + sprite.name
-                        + ", rect=" + sprite.rect.width.ToString("0") + "x" + sprite.rect.height.ToString("0")
-                        + ", useSpriteMesh=" + (_imageUseSpriteMeshProp != null));
                 }
 
                 ApplySpriteGeometry(sprite, _samplerRenderer.flipX);
             }
 
-            if (_scaleInitialized && _stageGroup != null && _fadeElapsed < FadeInSeconds)
+            if (_scaleInitialized && _stageGroup != null && _fadeElapsed < _settings.MascotFadeSeconds)
             {
-                _fadeElapsed = Math.Min(FadeInSeconds, _fadeElapsed + dt);
-                BootOverlayVisuals.SetCanvasGroupAlpha(_stageGroup, _fadeElapsed / FadeInSeconds);
+                _fadeElapsed = Math.Min(_settings.MascotFadeSeconds, _fadeElapsed + dt);
+                float alpha = _settings.MascotFadeSeconds <= 0f ? 1f : _fadeElapsed / _settings.MascotFadeSeconds;
+                BootOverlayVisuals.SetCanvasGroupAlpha(_stageGroup, alpha);
             }
         }
 
@@ -342,7 +426,8 @@ namespace CesiumLoader.SDK.UserInterface
             if (!_scaleInitialized)
             {
                 _scaleInitialized = true;
-                _displayScale = TargetDisplayHeightPx / rect.height;
+                float targetHeight = Math.Max(MinDisplayHeightPx, Math.Min(MaxDisplayHeightPx, _settings.MascotHeightPx));
+                _displayScale = targetHeight / rect.height;
                 _basePivotY = pivotPx.y * _displayScale;
             }
 
@@ -352,8 +437,9 @@ namespace CesiumLoader.SDK.UserInterface
             rt.pivot = new Vector2(pivotPx.x / rect.width, pivotPx.y / rect.height);
             rt.sizeDelta = new Vector2(rect.width * _displayScale, rect.height * _displayScale);
             rt.anchoredPosition = new Vector2(0f, _basePivotY);
-            // 原生 Walk 精灵面向左侧；默认水平镜像使角色面向右侧行进
-            rt.localScale = new Vector3(flipX ? 1f : -1f, 1f, 1f);
+            // 原生走路精灵默认朝左; MascotFlip=true 时水平镜像, 让角色朝右行进
+            bool mirrored = _settings.MascotFlip ? !flipX : flipX;
+            rt.localScale = new Vector3(mirrored ? -1f : 1f, 1f, 1f);
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]
@@ -396,13 +482,6 @@ namespace CesiumLoader.SDK.UserInterface
 
                 if (_addressablesType == null || _animatorType == null || _animationClipType == null || apuType == null || imageType == null)
                 {
-                    // 仅在至少拿到核心 UI/Addressables 运行时时告警，离线 .NET 测试环境保持安静
-                    if (_addressablesType != null || imageType != null)
-                    {
-                        SdkLog.Warn("BOOTUI", "EnsureTypes 缺类型: addr=" + (_addressablesType != null)
-                            + ", anim=" + (_animatorType != null) + ", clip=" + (_animationClipType != null)
-                            + ", apu=" + (apuType != null) + ", img=" + (imageType != null));
-                    }
                     return false;
                 }
 
@@ -432,11 +511,7 @@ namespace CesiumLoader.SDK.UserInterface
                     }
                 }
 
-                if (_loadObjectMethod == null)
-                {
-                    SdkLog.Warn("BOOTUI", "EnsureTypes 找不到 Addressables.LoadAssetAsync<Object>(object)");
-                    return false;
-                }
+                if (_loadObjectMethod == null) return false;
 
                 Type handleType = _loadObjectMethod.ReturnType;
                 _handleIsDoneProp = handleType.GetProperty("IsDone", BindingFlags.Public | BindingFlags.Instance);
@@ -445,11 +520,7 @@ namespace CesiumLoader.SDK.UserInterface
                 _handleIsValidMethod = handleType.GetMethod("IsValid", BindingFlags.Public | BindingFlags.Instance, null, Type.EmptyTypes, null);
 
                 if (_handleIsDoneProp == null || _handleStatusProp == null || _handleResultProp == null)
-                {
-                    SdkLog.Warn("BOOTUI", "EnsureTypes 缺句柄属性: done=" + (_handleIsDoneProp != null)
-                        + ", status=" + (_handleStatusProp != null) + ", result=" + (_handleResultProp != null));
                     return false;
-                }
 
                 Type graphRefType = typeof(PlayableGraph).MakeByRefType();
                 _playClipMethod = apuType.GetMethod("PlayClip", BindingFlags.Public | BindingFlags.Static,
@@ -463,14 +534,11 @@ namespace CesiumLoader.SDK.UserInterface
                 _imagePreserveAspectProp = imageType.GetProperty("preserveAspect", BindingFlags.Public | BindingFlags.Instance);
 
                 _reflectionReady = _playClipMethod != null && _imageSpriteProp != null;
-                if (!_reflectionReady)
-                    SdkLog.Warn("BOOTUI", "EnsureTypes 缺播放成员: playClip=" + (_playClipMethod != null) + ", sprite=" + (_imageSpriteProp != null));
                 return _reflectionReady;
             }
-            catch (Exception ex)
+            catch
             {
                 _reflectionReady = false;
-                SdkLog.Warn("BOOTUI", "EnsureTypes 异常: " + ex.Message);
                 return false;
             }
         }
@@ -486,6 +554,29 @@ namespace CesiumLoader.SDK.UserInterface
                 prop.SetValue(target, val, null);
             }
             catch { }
+        }
+
+        private static long NowMs()
+        {
+            return DateTime.UtcNow.Ticks / TimeSpan.TicksPerMillisecond;
+        }
+
+        private void WarnOnce(string message)
+        {
+            WarnOnceCore(message);
+        }
+
+        private static readonly object _warnLock = new object();
+        private static string _lastWarn;
+
+        private static void WarnOnceCore(string message)
+        {
+            lock (_warnLock)
+            {
+                if (string.Equals(_lastWarn, message, StringComparison.Ordinal)) return;
+                _lastWarn = message;
+            }
+            try { SdkLog.Warn("BOOTUI", message); } catch { }
         }
     }
 }

@@ -310,10 +310,12 @@ namespace CesiumLoader.SDK.Tests
         [Fact]
         public void BootMascotPlayer_OfflineEnvironment_DegradesSafelyAndUsesOfficialKeys()
         {
-            Assert.Equal("Hero107_04_Walk_PC", BootMascotPlayer.PrimaryAnimationKey);
-            Assert.Equal("Hero107_04_PC", BootMascotPlayer.FallbackCharacterKey);
+            Assert.Equal("Hero107_04_Walk_PC", BootMascotPool.DefaultMascotKey);
 
-            using (var player = new BootMascotPlayer(null, null))
+            var settings = new BootOverlaySettings();
+            settings.Normalize();
+
+            using (var player = new BootMascotPlayer(null, null, settings))
             {
                 player.StartLoad();
                 player.Tick(0.016f);

@@ -170,17 +170,18 @@ namespace CesiumLoader.SDK.Mods
     ///      仅在切入可玩场景之后覆盖画面(绝不遮挡登录页交互);
     ///   4. 对单任务与总屏障提供超时兜底, 确保任何模组异常/挂起都不会把玩家永久锁在加载画面。
     ///
-    /// 开关(环境变量优先, 次选 <c>doorstop_config.json</c>):
-    ///   - <c>CESIUM_BOOT_OVERLAY=0</c> / <c>bootOverlayEnabled: false</c> → 关闭加载界面;
-    ///   - <c>CESIUM_BOOT_OVERLAY_WAIT_CLICK=0</c> / <c>bootOverlayWaitForClick: false</c> → 完载后自动进入游戏(默认 true 等待点击)。
+    /// 开关与外观全部在 <see cref="BootOverlaySettings"/> 里: 配置文件为
+    /// <c>&lt;加载器目录&gt;\boot-overlay.json</c>, 首次启动自动生成;
+    /// 环境变量 <c>CESIUM_BOOT_OVERLAY</c> / <c>CESIUM_BOOT_OVERLAY_WAIT_CLICK</c> 优先级最高,
+    /// doorstop_config.json 里的旧键 <c>bootOverlayEnabled</c> / <c>bootOverlayWaitForClick</c> 仍兼容。
     /// </summary>
     public static class BootCoordinator
     {
-        /// <summary>关闭全屏加载界面的环境变量名。</summary>
-        public const string OverlayEnabledEnvName = "CESIUM_BOOT_OVERLAY";
+        /// <summary>关闭全屏加载界面的环境变量名(保留旧名, 排障脚本在用)。</summary>
+        public const string OverlayEnabledEnvName = BootOverlaySettings.EnabledEnvName;
 
         /// <summary>控制加载完成后是否等待点击「进入游戏」按钮的环境变量名。</summary>
-        public const string WaitForClickEnvName = "CESIUM_BOOT_OVERLAY_WAIT_CLICK";
+        public const string WaitForClickEnvName = BootOverlaySettings.WaitForClickEnvName;
 
         /// <summary>单个异步预热任务的默认超时上限(毫秒)。</summary>
         public const int DefaultTaskTimeoutMs = 15000;
@@ -256,7 +257,8 @@ namespace CesiumLoader.SDK.Mods
         private static int _enabled = 1;
         private static int _overlayEnabled = 1;
         private static int _waitForClickEnabled = 1;
-        private static int _configResolved;
+        private static int _overlayOverrideSet;
+        private static int _waitForClickOverrideSet;
         private static int _overlayHookRequested;
         private static int _taskSeq;
         private static int _timelineSeq;
@@ -270,18 +272,19 @@ namespace CesiumLoader.SDK.Mods
             set { _enabled = value ? 1 : 0; }
         }
 
-        /// <summary>是否允许显示全屏加载界面(默认 true)。</summary>
+        /// <summary>是否允许显示全屏加载界面(默认 true, 由 boot-overlay.json 的 enabled 控制)。</summary>
         public static bool OverlayEnabled
         {
             get
             {
-                EnsureConfigResolved();
-                return _overlayEnabled != 0;
+                if (_overlayOverrideSet != 0) return _overlayEnabled != 0;
+                try { return BootOverlaySettings.Current.Enabled; }
+                catch { return true; }
             }
             set
             {
                 _overlayEnabled = value ? 1 : 0;
-                _configResolved = 1;
+                _overlayOverrideSet = 1;
             }
         }
 
@@ -290,13 +293,14 @@ namespace CesiumLoader.SDK.Mods
         {
             get
             {
-                EnsureConfigResolved();
-                return _waitForClickEnabled != 0;
+                if (_waitForClickOverrideSet != 0) return _waitForClickEnabled != 0;
+                try { return BootOverlaySettings.Current.WaitForClick; }
+                catch { return true; }
             }
             set
             {
                 _waitForClickEnabled = value ? 1 : 0;
-                _configResolved = 1;
+                _waitForClickOverrideSet = 1;
             }
         }
 
@@ -748,7 +752,8 @@ namespace CesiumLoader.SDK.Mods
                 _enabled = 1;
                 _overlayEnabled = 1;
                 _waitForClickEnabled = 1;
-                _configResolved = 1;
+                _overlayOverrideSet = 0;
+                _waitForClickOverrideSet = 0;
                 _overlayHookRequested = 0;
                 _taskSeq = 0;
                 _timelineSeq = 0;
@@ -1281,121 +1286,6 @@ namespace CesiumLoader.SDK.Mods
             return value;
         }
 
-        private static void EnsureConfigResolved()
-        {
-            if (_configResolved != 0) return;
-
-            bool overlay = true;
-            bool waitClick = true;
-
-            try
-            {
-                string doorstopPath = CesiumLoader.SDK.IO.Path.GetLoaderPath("doorstop_config.json");
-                if (!string.IsNullOrEmpty(doorstopPath) && File.Exists(doorstopPath))
-                {
-                    string stripped = StripLineComments(File.ReadAllText(doorstopPath));
-                    var dict = CesiumJson.Deserialize<Dictionary<string, object>>(stripped);
-                    if (dict != null)
-                    {
-                        overlay = ReadBoolFromDict(dict, "bootOverlayEnabled", overlay);
-                        waitClick = ReadBoolFromDict(dict, "bootOverlayWaitForClick", waitClick);
-                    }
-                }
-            }
-            catch { }
-
-            overlay = ResolveEnvBool(OverlayEnabledEnvName, overlay);
-            waitClick = ResolveEnvBool(WaitForClickEnvName, waitClick);
-
-            _overlayEnabled = overlay ? 1 : 0;
-            _waitForClickEnabled = waitClick ? 1 : 0;
-            _configResolved = 1;
-        }
-
-        private static bool ReadBoolFromDict(Dictionary<string, object> dict, string key, bool fallback)
-        {
-            object raw;
-            if (!dict.TryGetValue(key, out raw) || raw == null) return fallback;
-            if (raw is bool b) return b;
-            string s = raw as string;
-            if (!string.IsNullOrEmpty(s))
-            {
-                bool parsed;
-                if (TryParseBoolText(s, out parsed)) return parsed;
-            }
-            return fallback;
-        }
-
-        private static bool ResolveEnvBool(string envName, bool fallback)
-        {
-            try
-            {
-                string raw = Environment.GetEnvironmentVariable(envName);
-                bool parsed;
-                return TryParseBoolText(raw, out parsed) ? parsed : fallback;
-            }
-            catch { return fallback; }
-        }
-
-        private static bool TryParseBoolText(string raw, out bool value)
-        {
-            value = false;
-            if (string.IsNullOrEmpty(raw)) return false;
-            switch (raw.Trim().ToLowerInvariant())
-            {
-                case "0":
-                case "false":
-                case "off":
-                case "no":
-                case "disable":
-                case "disabled":
-                    value = false;
-                    return true;
-                case "1":
-                case "true":
-                case "on":
-                case "yes":
-                case "enable":
-                case "enabled":
-                    value = true;
-                    return true;
-                default:
-                    return false;
-            }
-        }
-
-        private static string StripLineComments(string text)
-        {
-            if (string.IsNullOrEmpty(text)) return text;
-            var sb = new StringBuilder(text.Length);
-            bool inString = false;
-            bool escaped = false;
-            for (int i = 0; i < text.Length; i++)
-            {
-                char c = text[i];
-                if (inString)
-                {
-                    sb.Append(c);
-                    if (escaped) escaped = false;
-                    else if (c == '\\') escaped = true;
-                    else if (c == '"') inString = false;
-                    continue;
-                }
-                if (c == '"')
-                {
-                    inString = true;
-                    sb.Append(c);
-                    continue;
-                }
-                if (c == '/' && i + 1 < text.Length && text[i + 1] == '/')
-                {
-                    while (i < text.Length && text[i] != '\n' && text[i] != '\r') i++;
-                    if (i < text.Length) sb.Append(text[i]);
-                    continue;
-                }
-                sb.Append(c);
-            }
-            return sb.ToString();
-        }
+        private static void EnsureConfigResolved() { }
     }
 }

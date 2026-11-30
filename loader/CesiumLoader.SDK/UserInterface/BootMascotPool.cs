@@ -1,0 +1,639 @@
+using System;
+using System.Collections.Generic;
+using System.Text;
+using System.Threading;
+using CesiumLoader.SDK.Cameras;
+using CesiumLoader.SDK.Configuration;
+using CesiumLoader.SDK.Engine;
+using CesiumLoader.SDK.Internals;
+using CesiumLoader.SDK.Logging;
+using CesiumLoader.SDK.Manifests;
+using CesiumLoader.SDK.Runtime;
+
+namespace CesiumLoader.SDK.UserInterface
+{
+    /// <summary>
+    /// 加载界面走路小人的「角色 × 皮肤」候选池与抽签。
+    ///
+    /// 数据来源与口径(2026-11 实测):
+    ///   - <c>Skin.bin</c> 的每个皮肤行有一个字段 13 存着角色资源基名, 形如
+    ///     <c>Hero107</c> / <c>Hero107_04</c> / <c>Hero107_Max</c>(<c>_sfw</c> 变体存的是同名的另一个字段);
+    ///   - 走路动画是**独立的 Addressable key**: <c>&lt;基名&gt;_Walk_PC</c>(移动端 <c>_Walk_Mobile</c>);
+    ///   - 实测本机 PC catalog: 140 个皮肤基名 → 139 个走路 key, 唯一缺的是 <c>Hero307</c>(怪物);
+    ///     反向也成立(catalog 里的 139 个走路 key 全部来自 Skin.bin)。
+    /// 所以候选池 = 皮肤基名 ∩ 真实存在的走路 key, 不做任何猜测拼名。
+    ///
+    /// 池子的来源有两级:
+    ///   1. 优先读游戏配表(StaticConfigure.Skin / Character), 主线程一次;
+    ///   2. 配表未就绪时后台解析 Addressables 的 catalog 缓存(不碰 Unity API, 可在线程池里跑),
+    ///      成功后写入 <c>&lt;加载器目录&gt;\boot-mascot-pool.json</c> 缓存, 下次启动直接用。
+    /// </summary>
+    internal static class BootMascotPool
+    {
+        internal const string PoolCacheFileName = "boot-mascot-pool.json";
+
+        /// <summary>官方默认角色(雪地精灵·恋 的走路动画), 也是所有抽签失败时的兜底。</summary>
+        internal const string DefaultMascotKey = "Hero107_04_Walk_PC";
+
+        internal sealed class Candidate
+        {
+            public string Key;
+            public int HeroId;
+            public string SkinName;
+        }
+
+        private static readonly object _sync = new object();
+        private static List<Candidate> _pool;
+        private static int _resolving;
+        private static int _warnedResolveFailure;
+
+        /// <summary>当前池子(可能为空, 也可能仍在后台解析)。</summary>
+        internal static List<Candidate> Current
+        {
+            get { lock (_sync) { return _pool; } }
+        }
+
+        /// <summary>池子的玩家可读描述(日志/诊断用)。</summary>
+        internal static string Describe()
+        {
+            lock (_sync)
+            {
+                return _pool == null ? "未就绪" : (_pool.Count + " 项");
+            }
+        }
+
+        /// <summary>
+        /// 启动一次池子解析(幂等)。配表可用时在主线程同步解析完成;
+        /// 否则先读缓存文件, 再在后台解析 catalog。任何失败都只记一次 Warn, 绝不影响启动。
+        /// </summary>
+        internal static void Ensure()
+        {
+            lock (_sync)
+            {
+                if (_pool != null || _resolving != 0) return;
+                _resolving = 1;
+            }
+
+            bool done = false;
+            try { done = TryResolveFromConfigTables(); }
+            catch { }
+
+            if (done)
+            {
+                lock (_sync) { _resolving = 0; }
+                return;
+            }
+
+            List<Candidate> cached = null;
+            try { cached = TryReadCache(); }
+            catch { }
+
+            if (cached != null && cached.Count > 0)
+            {
+                lock (_sync) { _pool = cached; _resolving = 0; }
+                return;
+            }
+
+            try
+            {
+                var worker = new Thread(ResolveInBackground);
+                worker.IsBackground = true;
+                worker.Name = "CesiumBootMascotPool";
+                worker.Start();
+            }
+            catch (Exception e)
+            {
+                lock (_sync) { _resolving = 0; }
+                WarnOnce("角色动画候选池解析启动失败: " + e.Message);
+            }
+        }
+
+        [ThreadStatic]
+        private static System.Random _rng;
+
+        /// <summary>
+        /// 取一个 [0, maxExclusive) 的随机数。
+        /// 不用 <c>UnityEngine.Random</c>: 它是 ECall, 在离线单测/非 Unity 宿主里会抛
+        /// <c>SecurityException</c>, 而且我们这里也不需要 Unity 的全局种子控制。
+        /// </summary>
+        internal static int NextIndex(int maxExclusive)
+        {
+            if (maxExclusive <= 1) return 0;
+
+            System.Random rng = _rng;
+            if (rng == null)
+            {
+                rng = new System.Random(unchecked(Environment.TickCount * 397 ^ Guid.NewGuid().GetHashCode()));
+                _rng = rng;
+            }
+            return rng.Next(maxExclusive);
+        }
+
+        /// <summary>
+        /// 抽一个候选。avoidCount &gt; 0 时避开最近抽到过的角色(最多重抽 8 次)。
+        /// 池子为空时返回 <see cref="DefaultMascotKey"/>。
+        /// </summary>
+        internal static string Pick(string avoidRecentSerialized, int avoidCount)
+        {
+            List<Candidate> pool = Current;
+            if (pool == null || pool.Count == 0) return DefaultMascotKey;
+
+            var recent = ParseRecent(avoidRecentSerialized);
+            for (int attempt = 0; attempt < 8; attempt++)
+            {
+                int index = NextIndex(pool.Count);
+                Candidate picked = pool[index];
+                if (picked == null || string.IsNullOrEmpty(picked.Key)) continue;
+                if (avoidCount <= 0 || recent.Count == 0) return picked.Key;
+
+                bool blocked = false;
+                int limit = Math.Min(avoidCount, recent.Count);
+                for (int i = recent.Count - limit; i < recent.Count; i++)
+                {
+                    if (string.Equals(recent[i], picked.Key, StringComparison.Ordinal)) { blocked = true; break; }
+                }
+                if (!blocked) return picked.Key;
+            }
+
+            int fallback = NextIndex(pool.Count);
+            return pool[fallback] != null ? pool[fallback].Key : DefaultMascotKey;
+        }
+
+        /// <summary>按角色号取一个固定候选(配置里只写了角色号时的便利入口)。</summary>
+        internal static string PickForHero(int heroId)
+        {
+            List<Candidate> pool = Current;
+            if (pool == null) return null;
+            for (int i = 0; i < pool.Count; i++)
+            {
+                if (pool[i] != null && pool[i].HeroId == heroId) return pool[i].Key;
+            }
+            return null;
+        }
+
+        internal static List<string> ParseRecent(string serialized)
+        {
+            var result = new List<string>();
+            if (string.IsNullOrEmpty(serialized)) return result;
+            string[] parts = serialized.Split('|');
+            for (int i = 0; i < parts.Length; i++)
+            {
+                string key = parts[i] == null ? null : parts[i].Trim();
+                if (!string.IsNullOrEmpty(key)) result.Add(key);
+            }
+            return result;
+        }
+
+        internal static string SerializeRecent(List<string> recent)
+        {
+            if (recent == null || recent.Count == 0) return null;
+            var sb = new StringBuilder();
+            for (int i = 0; i < recent.Count; i++)
+            {
+                if (string.IsNullOrEmpty(recent[i])) continue;
+                if (sb.Length > 0) sb.Append('|');
+                sb.Append(recent[i]);
+            }
+            return sb.Length > 0 ? sb.ToString() : null;
+        }
+
+        /// <summary>测试钩子: 直接注入池子(跳过磁盘与配表)。</summary>
+        internal static void SetPoolForTesting(List<string> walkKeys)
+        {
+            var pool = new List<Candidate>();
+            if (walkKeys != null)
+            {
+                for (int i = 0; i < walkKeys.Count; i++)
+                {
+                    string key = walkKeys[i];
+                    if (string.IsNullOrEmpty(key)) continue;
+                    pool.Add(new Candidate { Key = key, HeroId = ParseHeroId(key), SkinName = key });
+                }
+            }
+            lock (_sync)
+            {
+                _pool = pool;
+                _resolving = 0;
+            }
+        }
+
+        internal static void ResetForTesting()
+        {
+            lock (_sync)
+            {
+                _pool = null;
+                _resolving = 0;
+                _warnedResolveFailure = 0;
+            }
+        }
+
+        // =====================================================================
+        // 解析: 配表
+        // =====================================================================
+
+        private static bool TryResolveFromConfigTables()
+        {
+            // 只读游戏已建好的配置单例, 绝不触发懒构造(启动早期会造出游戏不认识的半成品)
+            Type staticConfigure = FindType("StaticConfigure");
+            if (staticConfigure == null) return false;
+
+            object skin = ReadStaticMember(staticConfigure, "Skin");
+            object character = ReadStaticMember(staticConfigure, "Character");
+            if (skin == null || character == null) return false;
+
+            var standAlone = new Dictionary<string, Candidate>(StringComparer.OrdinalIgnoreCase);
+            object standingDict = ReadMember(skin, "StandingPaintingDict");
+            var groups = standingDict as System.Collections.IEnumerable;
+            if (groups == null) return false;
+
+            foreach (object pair in groups)
+            {
+                object group = ReadMember(pair, "Value");
+                var groupId = ReadMember(pair, "Key") as int?;
+                object items = ReadMember(group, "SkinStandingPaintingConfigureItems");
+                var list = items as System.Collections.IEnumerable;
+                if (list == null) continue;
+
+                foreach (object item in list)
+                {
+                    string baseName = ReadMember(item, "Character") as string;
+                    if (string.IsNullOrEmpty(baseName)) continue;
+
+                    var candidate = new Candidate
+                    {
+                        Key = baseName + WalkSuffix,
+                        SkinName = baseName
+                    };
+                    candidate.HeroId = ParseHeroId(baseName);
+                    standAlone[baseName] = candidate;
+                }
+            }
+
+            if (standAlone.Count == 0) return false;
+
+            List<Candidate> cached = TryReadCache();
+            var verified = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            if (cached != null)
+            {
+                for (int i = 0; i < cached.Count; i++)
+                {
+                    if (cached[i] != null && !string.IsNullOrEmpty(cached[i].Key)) verified.Add(cached[i].Key);
+                }
+            }
+
+            var pool = new List<Candidate>();
+            foreach (var pair in standAlone)
+            {
+                Candidate candidate = pair.Value;
+                if (verified.Count > 0 && !verified.Contains(candidate.Key)) continue;
+                pool.Add(candidate);
+            }
+
+            if (pool.Count == 0) return false;
+
+            pool.Sort((a, b) => string.CompareOrdinal(a.Key, b.Key));
+            lock (_sync) { _pool = pool; }
+
+            if (verified.Count == 0)
+            {
+                // 还没被 catalog 校验过: 后台补一次校验(失败也只是不写缓存)
+                try
+                {
+                    var worker = new Thread(() =>
+                    {
+                        try { VerifyAgainstCatalog(pool); }
+                        catch { }
+                    });
+                    worker.IsBackground = true;
+                    worker.Name = "CesiumBootMascotVerify";
+                    worker.Start();
+                }
+                catch { }
+            }
+            return true;
+        }
+
+        private static string WalkSuffix
+        {
+            get { return MobilePlatform.IsMobile ? "_Walk_Mobile" : "_Walk_PC"; }
+        }
+
+        private static Type FindType(string fullName)
+        {
+            try
+            {
+                return RuntimeAssemblyService.FindType(fullName);
+            }
+            catch { return null; }
+        }
+
+        private static object ReadStaticMember(Type type, string name)
+        {
+            try
+            {
+                var prop = RuntimeAssemblyService.FindProperty(type, name);
+                if (prop != null && prop.GetIndexParameters().Length == 0) return prop.GetValue(null, null);
+                var field = type.GetField(name, System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static);
+                return field != null ? field.GetValue(null) : null;
+            }
+            catch { return null; }
+        }
+
+        private static object ReadMember(object target, string name)
+        {
+            if (target == null) return null;
+            try
+            {
+                var prop = RuntimeAssemblyService.FindProperty(target.GetType(), name);
+                if (prop != null) return prop.GetValue(target, null);
+                var field = target.GetType().GetField(name,
+                    System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance);
+                return field != null ? field.GetValue(target) : null;
+            }
+            catch { return null; }
+        }
+
+        // =====================================================================
+        // 解析: catalog 缓存(后台线程, 不触碰 Unity API)
+        // =====================================================================
+
+        private static void ResolveInBackground()
+        {
+            try
+            {
+                string catalogPath = ResolveCatalogPath();
+                if (string.IsNullOrEmpty(catalogPath))
+                {
+                    lock (_sync) { _resolving = 0; }
+                    WarnOnce("未找到 Addressables catalog 缓存, 角色动画池不可用");
+                    return;
+                }
+
+                List<Candidate> pool = ParseCatalogFile(catalogPath);
+                if (pool == null || pool.Count == 0)
+                {
+                    lock (_sync) { _resolving = 0; }
+                    WarnOnce("Addressables catalog 里没有可用的角色走路动画, 角色动画池不可用");
+                    return;
+                }
+
+                lock (_sync) { _pool = pool; _resolving = 0; }
+                WriteCache(pool);
+            }
+            catch (Exception e)
+            {
+                lock (_sync) { _resolving = 0; }
+                WarnOnce("角色动画候选池解析失败: " + e.Message);
+            }
+        }
+
+        private static void VerifyAgainstCatalog(List<Candidate> pool)
+        {
+            string catalogPath = ResolveCatalogPath();
+            if (string.IsNullOrEmpty(catalogPath)) return;
+
+            var available = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            List<Candidate> parsed = ParseCatalogFile(catalogPath);
+            if (parsed != null)
+            {
+                for (int i = 0; i < parsed.Count; i++)
+                {
+                    if (parsed[i] != null && !string.IsNullOrEmpty(parsed[i].Key)) available.Add(parsed[i].Key);
+                }
+            }
+            if (available.Count == 0) return;
+
+            var kept = new List<Candidate>();
+            for (int i = 0; i < pool.Count; i++)
+            {
+                if (pool[i] != null && available.Contains(pool[i].Key)) kept.Add(pool[i]);
+            }
+            if (kept.Count == 0) return;
+
+            lock (_sync) { _pool = kept; }
+            WriteCache(kept);
+        }
+
+        /// <summary>
+        /// 找到 Addressables 的 catalog JSON。桌面端在 LocalLow 的 com.unity.addressables,
+        /// 移动端在 Application.persistentDataPath 下。
+        /// </summary>
+        private static string ResolveCatalogPath()
+        {
+            var roots = new List<string>();
+
+            try
+            {
+                string appData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+                if (!string.IsNullOrEmpty(appData))
+                {
+                    string localLow = System.IO.Path.Combine(
+                        System.IO.Path.GetDirectoryName(appData.TrimEnd('\\', '/')) ?? appData, "LocalLow");
+                    if (System.IO.Directory.Exists(localLow))
+                    {
+                        foreach (string productDir in SafeDirectories(localLow))
+                        {
+                            string companyOrProduct = System.IO.Path.GetFileName(productDir);
+                            if (companyOrProduct.IndexOf("Astral", StringComparison.OrdinalIgnoreCase) < 0) continue;
+                            CollectCatalogCandidates(productDir, roots);
+                            foreach (string companyDir in SafeDirectories(productDir))
+                            {
+                                CollectCatalogCandidates(companyDir, roots);
+                                foreach (string product in SafeDirectories(companyDir))
+                                {
+                                    CollectCatalogCandidates(product, roots);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            catch { }
+
+            try
+            {
+                string dataPath = UnityCall.PersistentDataPath();
+                if (!string.IsNullOrEmpty(dataPath))
+                {
+                    CollectCatalogCandidates(dataPath, roots);
+                    foreach (string child in SafeDirectories(dataPath))
+                    {
+                        CollectCatalogCandidates(child, roots);
+                    }
+                }
+            }
+            catch { }            if (roots.Count == 0) return null;
+            roots.Sort(StringComparer.Ordinal);
+            return roots[roots.Count - 1];
+        }
+
+        private static IEnumerable<string> SafeDirectories(string path)
+        {
+            try { return System.IO.Directory.GetDirectories(path); }
+            catch { return new string[0]; }
+        }
+
+        private static void CollectCatalogCandidates(string root, List<string> results)
+        {
+            try
+            {
+                string dir = System.IO.Path.Combine(root, "com.unity.addressables");
+                if (!System.IO.Directory.Exists(dir)) return;
+                foreach (string file in System.IO.Directory.GetFiles(dir, "catalog_*.json"))
+                {
+                    results.Add(file);
+                }
+            }
+            catch { }
+        }
+
+        /// <summary>解析 catalog: m_KeyDataString 是 base64(UTF-8, \0 分隔) 的完整 key 表。</summary>
+        internal static List<Candidate> ParseCatalogFile(string path)
+        {
+            string json;
+            try { json = System.IO.File.ReadAllText(path); }
+            catch { return null; }
+
+            string encoded = ExtractJsonString(json, "m_KeyDataString");
+            if (string.IsNullOrEmpty(encoded)) return null;
+
+            byte[] bytes;
+            try { bytes = Convert.FromBase64String(encoded); }
+            catch { return null; }
+
+            string text = Encoding.UTF8.GetString(bytes);
+            string[] keys = text.Split('\0');
+
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var pool = new List<Candidate>();
+            string suffix = MobilePlatform.IsMobile ? "_Walk_Mobile" : "_Walk_PC";
+
+            for (int i = 0; i < keys.Length; i++)
+            {
+                string key = keys[i];
+                if (string.IsNullOrEmpty(key) || key.Length <= suffix.Length) continue;
+                if (!key.EndsWith(suffix, StringComparison.Ordinal)) continue;
+                if (!key.StartsWith("Hero", StringComparison.Ordinal)) continue;
+                if (!seen.Add(key)) continue;
+
+                pool.Add(new Candidate
+                {
+                    Key = key,
+                    HeroId = ParseHeroId(key),
+                    SkinName = key.Substring(0, key.Length - suffix.Length)
+                });
+            }
+
+            pool.Sort((a, b) => string.CompareOrdinal(a.Key, b.Key));
+            return pool;
+        }
+
+        private static string ExtractJsonString(string json, string key)
+        {
+            int index = json.IndexOf("\"" + key + "\"", StringComparison.Ordinal);
+            if (index < 0) return null;
+
+            int colon = json.IndexOf(':', index);
+            if (colon < 0) return null;
+
+            int start = json.IndexOf('"', colon);
+            if (start < 0) return null;
+
+            int end = start + 1;
+            while (end < json.Length)
+            {
+                char c = json[end];
+                if (c == '\\') { end += 2; continue; }
+                if (c == '"') break;
+                end++;
+            }
+            if (end >= json.Length) return null;
+            return json.Substring(start + 1, end - start - 1);
+        }
+
+        private static int ParseHeroId(string key)
+        {
+            if (string.IsNullOrEmpty(key)) return 0;
+            int index = key.IndexOf('_');
+            string numeric = index > 0 ? key.Substring(0, index) : key;
+            if (numeric.StartsWith("Hero", StringComparison.Ordinal)) numeric = numeric.Substring(4);
+
+            int value;
+            if (int.TryParse(numeric, out value)) return value;
+            return 0;
+        }
+
+        // =====================================================================
+        // 池子缓存
+        // =====================================================================
+
+        private static List<Candidate> TryReadCache()
+        {
+            try
+            {
+                string path = CachePath();
+                if (string.IsNullOrEmpty(path) || !System.IO.File.Exists(path)) return null;
+
+                string json = System.IO.File.ReadAllText(path);
+                var map = CesiumJson.Deserialize(json) as IDictionary<string, object>;
+                if (map == null) return null;
+
+                var list = CesiumJson.GetList<object>(map, "keys");
+                var pool = new List<Candidate>();
+                for (int i = 0; i < list.Count; i++)
+                {
+                    string key = list[i] as string;
+                    if (string.IsNullOrEmpty(key)) continue;
+                    pool.Add(new Candidate { Key = key, HeroId = ParseHeroId(key), SkinName = key });
+                }
+                return pool.Count > 0 ? pool : null;
+            }
+            catch { return null; }
+        }
+
+        private static void WriteCache(List<Candidate> pool)
+        {
+            try
+            {
+                string path = CachePath();
+                if (string.IsNullOrEmpty(path) || pool == null || pool.Count == 0) return;
+
+                var keys = new List<object>(pool.Count);
+                for (int i = 0; i < pool.Count; i++) keys.Add(pool[i].Key);
+
+                var map = new Dictionary<string, object>
+                {
+                    ["version"] = 1,
+                    ["suffix"] = WalkSuffix,
+                    ["keys"] = keys
+                };
+
+                string dir = System.IO.Path.GetDirectoryName(path);
+                if (!string.IsNullOrEmpty(dir)) System.IO.Directory.CreateDirectory(dir);
+
+                string tmp = path + ".tmp";
+                System.IO.File.WriteAllText(tmp, CesiumJson.Serialize(map));
+                if (System.IO.File.Exists(path)) System.IO.File.Delete(path);
+                System.IO.File.Move(tmp, path);
+            }
+            catch { }
+        }
+
+        private static string CachePath()
+        {
+            try
+            {
+                string dir = CesiumLoader.SDK.IO.Path.LoaderDirectory;
+                if (string.IsNullOrEmpty(dir)) return null;
+                return System.IO.Path.Combine(dir, PoolCacheFileName);
+            }
+            catch { return null; }
+        }
+
+        private static void WarnOnce(string message)
+        {
+            if (Interlocked.CompareExchange(ref _warnedResolveFailure, 1, 0) != 0) return;
+            try { SdkLog.Warn("BOOTUI", message); } catch { }
+        }
+    }
+}
