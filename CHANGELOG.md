@@ -2,15 +2,15 @@
 
 欢迎您使用 **CesiumLoader** 模组加载器，衷心感谢您的信任与支持！如果您在游戏或模组加载过程中遇到任何异常、兼容问题或有改进建议，非常欢迎前往 [GitHub Issues](https://github.com/higashitaniyume/CesiumLoader/issues) 反馈，也可以加入企鹅群 **1078464597**（[点击加群](https://qm.qq.com/cgi-bin/qm/qr?k=tYrqev4U2Xr2PPAA4EkILA0NKmP3zgeU&jump_from=webapi&authKey=jHiIqsg0jEV53dBtQ9V3qXohKKHwLDGmfWprcrg7gueM9pU9iz+ST/QHR6d1j3wa)）或 [Discord 频道](https://discord.gg/SZaYSwGX94) 与我们联系交流，我们会认真倾听并尽力协助处理。
 
-## [未发布]
+## [4.1.10] - 2026-11-30
 
 ### 加载器
 
-- 新增**加载界面配置** `AstralParty_ModLoader/boot-overlay.json`（首次启动自动生成，带中文注释）：可调背景不透明度、背景 / 进度条 / 横幅 / 强调色、时间轴行数与行距、横幅高度、按钮文案与确认快捷键、完成后自动进入的停留时长、小人显示高度与播放速度等。背景不透明度只影响背景色块，文字与时间轴不受影响，调到 `0` 即完全透出游戏画面。
-- 加载界面参数改为**保存即生效**：不透明度、开关、自动进入、小人显示与高度每帧读取配置文件，改完切回游戏即可看到（布局类如横幅高度仍需重启）。
+- 新增**加载界面配置** `AstralParty_ModLoader/boot-overlay.json`（首次启动自动生成，带中文注释）：可调背景不透明度、背景 / 进度条 / 横幅 / 强调色、时间轴行数与行距、横幅高度、按钮文案与确认快捷键、完成后自动进入的停留时长、角色显示高度与播放速度等。背景不透明度只影响背景色块，文字与时间轴不受影响，调到 `0` 即完全透出游戏画面。默认**加载完成自动进入游戏**（不再等待点击），背景不透明度默认 `95%`。
+- 加载界面参数**保存即生效**：不透明度、配色、开关、自动进入、角色显示与高度每帧读取配置文件，改完切回游戏即可看到（布局类如横幅高度仍需重启）。
 - 兼容旧配置：`doorstop_config.json` 里的 `bootOverlayEnabled` / `bootOverlayWaitForClick` 继续生效，环境变量 `CESIUM_BOOT_OVERLAY` / `CESIUM_BOOT_OVERLAY_WAIT_CLICK` 优先级最高。
-- 加载界面进度条上的走路小人改为**从所有角色皮肤里随机抽一个**：候选池取游戏皮肤配表的角色资源名并校验 Addressables 里真实存在的走路动画，抽签结果记在 `boot-mascot.json` 并避开最近若干次；加载失败会依次换候选，全部失败回退官方默认角色。抽签模式支持 `random` / `fixed` / `off`。
-- 小人与加载界面的日志只在失败时输出一条警告（不再打印每次加载的细节）。
+- 加载界面进度条上的角色走路动画改为**从所有角色皮肤里随机抽一个**：候选池取游戏皮肤配表的角色资源名（`CharacterLabel`）并校验 Addressables 里真实存在的走路动画，抽签结果记在 `boot-mascot.json` 并避开最近若干次；加载失败会依次换候选，全部失败回退官方默认角色。抽签模式支持 `random` / `fixed` / `off`。catalog 缓存缺失时改用游戏自身的地址解析器兜底。
+- 加载界面与小人的日志只在失败或回退时输出一条警告，正常加载不再刷日志。
 
 ### 模组
 
