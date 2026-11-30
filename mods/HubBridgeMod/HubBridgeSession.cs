@@ -454,6 +454,10 @@ namespace HubBridgeMod
                     BattlePlayerData pd = battlePlayers[i];
                     if (pd == null || pd.player == null) continue;
 
+                    // PlayerDatas 里同时有英雄和 PVE 刷出来的怪物（RoomInfo.Monsters 也进这个列表），
+                    // 不过滤会把每波怪物都当成"玩家"上报，结算页就变成 4 名玩家 + 十几只怪。
+                    if (pd.characterType != CharacterType.Hero) continue;
+
                     long pid = pd.player.Id;
                     int rank;
                     if (model.Rank != null && model.Rank.TryGetValue(pid, out int serverRank))

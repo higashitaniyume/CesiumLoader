@@ -6,6 +6,7 @@
 
 ### 模组
 
+- `HubBridgeMod` 升级到 `1.0.1`：对局结束后上报的战报只包含真实玩家，不再把 PVE 怪物算进去；昵称自动清除彩色、渐变等富文本标签。
 - 恢复内置模组 `CharacterSkinMod 0.2.7`（角色皮肤）：按角色方案替换立绘、头像、角色卡、战斗逐帧动画与角色文案，未覆盖的资源保留官方版本。方案与皮肤包分别放在 `AstralParty_ModLoader/character-skin-schemes/<ID>/` 与 `AstralParty_ModLoader/character-skins/<ID>/`，在 Toys「自定义 → 角色皮肤」里制作。
 
 ## [4.1.9] - 2026-11-29
