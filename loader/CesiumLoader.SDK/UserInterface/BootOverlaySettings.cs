@@ -38,8 +38,8 @@ namespace CesiumLoader.SDK.UserInterface
 
         // ---------- 开关 ----------
 
-        /// <summary>是否启用全屏加载界面(关闭时完全不覆盖画面, 模组照常加载)。</summary>
-        public bool Enabled = true;
+        /// <summary>是否启用全屏加载界面(当前在代码中硬编码为 false, 忽略配置文件与环境变量)。</summary>
+        public bool Enabled = false;
 
         /// <summary>加载完成后是否停留并等待玩家点击「进入游戏」; 默认 false = 自动进入。</summary>
         public bool WaitForClick = false;
@@ -485,9 +485,10 @@ namespace CesiumLoader.SDK.UserInterface
             if (TryParseBoolText(raw, out parsed)) WaitForClick = parsed;
         }
 
-        /// <summary>越界值夹紧到安全范围, 非法颜色回退默认色。</summary>
+        /// <summary>越界值夹紧到安全范围, 非法颜色回退默认色; 加载界面总开关硬编码禁用。</summary>
         internal void Normalize()
         {
+            Enabled = false;
             AutoEnterHoldSeconds = Clamp(AutoEnterHoldSeconds, 0f, 5f);
             BackgroundOpacity = Clamp(BackgroundOpacity, 0f, 1f);
             TimelineRows = Math.Max(3, Math.Min(14, TimelineRows));

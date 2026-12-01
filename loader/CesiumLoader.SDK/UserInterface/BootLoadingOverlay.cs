@@ -74,7 +74,6 @@ namespace CesiumLoader.SDK.UserInterface
         }
 
         private static readonly object _stateLock = new object();
-        private static int _installed;
         private static bool _blockingInput;
         private static bool _finished;
         private static bool _warnedUnavailable;
@@ -149,18 +148,11 @@ namespace CesiumLoader.SDK.UserInterface
             get { lock (_stateLock) { return _waitingUserClick; } }
         }
 
-        /// <summary>挂载每帧更新驱动(线程安全、幂等、不阻塞调用线程)。</summary>
+        /// <summary>挂载每帧更新驱动(当前已硬编码禁用全屏加载界面, 调用直接返回)。</summary>
         public static void EnsureInstalled()
         {
-            if (Interlocked.CompareExchange(ref _installed, 1, 0) != 0) return;
-
-            lock (_stateLock)
-            {
-                if (_finished) return;
-                _subscription = UpdateService.SubscribeUpdate(Tick, null, "BootLoadingOverlay.Tick");
-            }
-
-            EnsureMainThreadPumpSafely();
+            // 硬编码禁用加载界面: 不订阅 UpdateService, 也不构建或显示全屏遮罩。
+            return;
         }
 
         /// <summary>手动确认进入游戏(可由按钮点击、快捷键或外部调用触发)。</summary>
@@ -227,7 +219,7 @@ namespace CesiumLoader.SDK.UserInterface
                         checkShortcuts = _waitingUserClick && !_exiting;
                     }
                 }
-                else if (!snap.ShouldShowOverlay)
+                else if (!BootCoordinator.OverlayEnabled || !snap.ShouldShowOverlay)
                 {
                     SetBlockingLocked(false);
                 }
@@ -264,7 +256,6 @@ namespace CesiumLoader.SDK.UserInterface
                 _visuals = null;
                 _mascot = null;
                 ResetHandlesLocked();
-                _installed = 0;
                 _blockingInput = false;
                 _finished = false;
                 _warnedUnavailable = false;

@@ -41,7 +41,7 @@ namespace CesiumLoader.SDK.Tests
             var settings = new BootOverlaySettings();
             settings.Normalize();
 
-            Assert.True(settings.Enabled);
+            Assert.False(settings.Enabled);
             // 默认自动进入游戏(不等点击), 背景不透明度默认 0.95
             Assert.False(settings.WaitForClick);
             Assert.Equal(0.95f, settings.BackgroundOpacity, 3);
@@ -61,7 +61,7 @@ namespace CesiumLoader.SDK.Tests
             var parsed = BootOverlaySettings.Parse(text, "inline");
 
             Assert.NotNull(parsed);
-            Assert.True(parsed.Enabled);
+            Assert.False(parsed.Enabled);
             Assert.False(parsed.WaitForClick);
             Assert.Equal(0.95f, parsed.BackgroundOpacity, 3);
             Assert.Equal("Enter,Space", parsed.EnterKeys);
@@ -152,12 +152,13 @@ namespace CesiumLoader.SDK.Tests
         }
 
         [Fact]
-        public void EnvironmentVariables_OverrideFileValues()
+        public void EnvironmentVariables_OverrideFileValues_WhileEnabledStaysHardcodedOff()
         {
             try
             {
-                // 默认已经是自动进入(false), 这里反过来用 "1" 才验得出优先级
-                Environment.SetEnvironmentVariable(BootOverlaySettings.EnabledEnvName, "0");
+                // 默认已经是自动进入(false), 这里反过来用 "1" 才验得出优先级;
+                // Enabled 已在代码中硬编码禁用, 即使环境变量与配置文件均为 true 也必须保持 false。
+                Environment.SetEnvironmentVariable(BootOverlaySettings.EnabledEnvName, "1");
                 Environment.SetEnvironmentVariable(BootOverlaySettings.WaitForClickEnvName, "1");
 
                 var settings = BootOverlaySettings.Parse("{ \"enabled\": true, \"waitForClick\": false }", "inline");

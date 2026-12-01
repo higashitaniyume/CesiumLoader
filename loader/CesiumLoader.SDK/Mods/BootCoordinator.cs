@@ -255,9 +255,7 @@ namespace CesiumLoader.SDK.Mods
         private static int _barrierTimeoutMs = DefaultBarrierTimeoutMs;
 
         private static int _enabled = 1;
-        private static int _overlayEnabled = 1;
         private static int _waitForClickEnabled = 1;
-        private static int _overlayOverrideSet;
         private static int _waitForClickOverrideSet;
         private static int _overlayHookRequested;
         private static int _taskSeq;
@@ -272,20 +270,11 @@ namespace CesiumLoader.SDK.Mods
             set { _enabled = value ? 1 : 0; }
         }
 
-        /// <summary>是否允许显示全屏加载界面(默认 true, 由 boot-overlay.json 的 enabled 控制)。</summary>
+        /// <summary>是否允许显示全屏加载界面(在代码中硬编码禁用, 恒返回 false)。</summary>
         public static bool OverlayEnabled
         {
-            get
-            {
-                if (_overlayOverrideSet != 0) return _overlayEnabled != 0;
-                try { return BootOverlaySettings.Current.Enabled; }
-                catch { return true; }
-            }
-            set
-            {
-                _overlayEnabled = value ? 1 : 0;
-                _overlayOverrideSet = 1;
-            }
+            get { return false; }
+            set { }
         }
 
         /// <summary>加载完成后是否停留并等待用户点击「进入游戏」按钮(默认 true)。</summary>
@@ -750,9 +739,7 @@ namespace CesiumLoader.SDK.Mods
                 _playerNick = null;
                 _barrierTimeoutMs = DefaultBarrierTimeoutMs;
                 _enabled = 1;
-                _overlayEnabled = 1;
                 _waitForClickEnabled = 1;
-                _overlayOverrideSet = 0;
                 _waitForClickOverrideSet = 0;
                 _overlayHookRequested = 0;
                 _taskSeq = 0;

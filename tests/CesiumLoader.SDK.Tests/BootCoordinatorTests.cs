@@ -38,10 +38,11 @@ namespace CesiumLoader.SDK.Tests
             Assert.False(waitSnap.ShouldShowOverlay);
             Assert.Equal(2, waitSnap.TotalMods);
 
-            // 切入可玩场景后立刻允许展示加载页面
+            // 加载界面已在代码中硬编码禁用: 即使切入可玩场景也不展示遮罩
             BootCoordinator.NotifyGameTransitioning();
             var transSnap = BootCoordinator.GetSnapshot();
-            Assert.True(transSnap.ShouldShowOverlay);
+            Assert.False(BootCoordinator.OverlayEnabled);
+            Assert.False(transSnap.ShouldShowOverlay);
             Assert.True(transSnap.GameTransitionStarted);
 
             BootCoordinator.NotifySettling();
@@ -82,7 +83,7 @@ namespace CesiumLoader.SDK.Tests
             var prepSnap = BootCoordinator.GetSnapshot();
             Assert.Equal(BootPhase.PreparingAssets, prepSnap.Phase);
             Assert.True(prepSnap.IsActive);
-            Assert.True(prepSnap.ShouldShowOverlay);
+            Assert.False(prepSnap.ShouldShowOverlay);
             Assert.Equal(1, prepSnap.TotalTasks);
             Assert.Equal(0, prepSnap.CompletedTasks);
 
