@@ -2,6 +2,16 @@
 
 欢迎您使用 **CesiumLoader** 模组加载器，衷心感谢您的信任与支持！如果您在游戏或模组加载过程中遇到任何异常、兼容问题或有改进建议，非常欢迎前往 [GitHub Issues](https://github.com/higashitaniyume/CesiumLoader/issues) 反馈，也可以加入企鹅群 **1078464597**（[点击加群](https://qm.qq.com/cgi-bin/qm/qr?k=tYrqev4U2Xr2PPAA4EkILA0NKmP3zgeU&jump_from=webapi&authKey=jHiIqsg0jEV53dBtQ9V3qXohKKHwLDGmfWprcrg7gueM9pU9iz+ST/QHR6d1j3wa)）或 [Discord 频道](https://discord.gg/SZaYSwGX94) 与我们联系交流，我们会认真倾听并尽力协助处理。
 
+## [4.1.11] - 2026-12-01
+
+### 加载器
+
+- 禁用全屏启动加载界面：模组照常加载并直接进入游戏，不再覆盖游戏画面（`boot-overlay.json` 中的 `enabled` 与环境变量 `CESIUM_BOOT_OVERLAY` 暂不生效）。
+
+### 模组
+
+- `CharacterSkinMod`：恢复随发布包正常构建与分发。
+
 ## [4.1.10] - 2026-11-30
 
 ### 加载器
