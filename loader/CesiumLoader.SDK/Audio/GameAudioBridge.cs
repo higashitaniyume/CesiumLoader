@@ -28,9 +28,12 @@ namespace CesiumLoader.SDK.Audio
         private static MethodInfo _getVoiceVol;
         private static MethodInfo _setRtpcValue;
         private static MethodInfo _isBgmPlayingMethod;
+        private static MethodInfo _onPlayUISoundMethod;
         private static FieldInfo _audioManagerInstField;
         private static PropertyInfo _audioManagerInstProp;
         private static PropertyInfo _audioManagerHasInstanceProp;
+        private static Action<int> _cachedGameOriginalPlaySound;
+        private static object _cachedGameOriginalAudioManager;
 
         // 背景音乐配表(惰性解析, 只在读取成功后缓存)
         private static readonly object _bgmTableLock = new object();
@@ -71,6 +74,12 @@ namespace CesiumLoader.SDK.Audio
                 {
                     _setRtpcValue = audioMgrType.GetMethod("SetRTPCValue", new Type[] { typeof(string), typeof(float) });
                     _isBgmPlayingMethod = audioMgrType.GetMethod("IsBGMPlaying", new Type[] { typeof(int) });
+                    _onPlayUISoundMethod = audioMgrType.GetMethod(
+                        "OnPlayUISound",
+                        BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.Instance,
+                        null,
+                        new Type[] { typeof(int) },
+                        null);
 
                     // AudioManager 的基类就是已经实例化好的 Tools.SimpleSingletonProvider<AudioManager>，
                     // 直接用它比 MakeGenericType 稳（HybridCLR 下泛型实例化可能不可用）。
@@ -162,6 +171,62 @@ namespace CesiumLoader.SDK.Audio
                 return true;
             }
             catch { return false; }
+        }
+
+        internal static bool IsGameOriginalPlaySoundCallback(Action<int> callback)
+        {
+            if (callback == null) return false;
+            EnsureInit();
+
+            try
+            {
+                MethodInfo method = callback.Method;
+                if (method == null) return false;
+                if (_onPlayUISoundMethod != null && method == _onPlayUISoundMethod) return true;
+
+                return string.Equals(method.DeclaringType?.FullName, "Core.AudioManager", StringComparison.Ordinal)
+                    && string.Equals(method.Name, "OnPlayUISound", StringComparison.Ordinal);
+            }
+            catch { return false; }
+        }
+
+        internal static Action<int> TryGetGameOriginalPlaySoundCallback()
+        {
+            EnsureInit();
+            if (_onPlayUISoundMethod == null) return null;
+
+            object audioManager = GetAudioManagerInstance();
+            if (audioManager == null) return null;
+
+            if (_cachedGameOriginalPlaySound != null && ReferenceEquals(_cachedGameOriginalAudioManager, audioManager))
+            {
+                return _cachedGameOriginalPlaySound;
+            }
+
+            Action<int> callback = null;
+            try
+            {
+                callback = Delegate.CreateDelegate(typeof(Action<int>), audioManager, _onPlayUISoundMethod) as Action<int>;
+            }
+            catch
+            {
+                callback = null;
+            }
+
+            if (callback == null)
+            {
+                MethodInfo method = _onPlayUISoundMethod;
+                object target = audioManager;
+                callback = eventConfigId =>
+                {
+                    try { method.Invoke(target, new object[] { eventConfigId }); }
+                    catch { }
+                };
+            }
+
+            _cachedGameOriginalAudioManager = audioManager;
+            _cachedGameOriginalPlaySound = callback;
+            return callback;
         }
 
         private static readonly System.Collections.Concurrent.ConcurrentDictionary<int, Tuple<string, uint>> _eventInfoCache =

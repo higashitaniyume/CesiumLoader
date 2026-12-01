@@ -29,8 +29,29 @@ namespace CesiumLoader.SDK.Audio
         /// <summary>连续多少个 tick 没看到任何 BGM 播放，才认为「BGM 已停止」（避免换曲瞬间的抖动）。</summary>
         private const int BgmMissingTicksBeforeRelease = 2;
 
+        /// <summary>单次音效派发允许的最大嵌套重入深度，防止极端循环调用栈溢出。</summary>
+        private const int MaxSoundReentryDepth = 4;
+
+        private static readonly Action<int> WrappedPlaySoundDelegate = OnWrappedPlaySound;
+
+        internal sealed class PlaySoundHookHost
+        {
+            public Func<object> GetStage { get; set; }
+            public Func<object, Action<int>> GetCallback { get; set; }
+            public Func<object, Action<int>, bool> SetCallback { get; set; }
+            public Func<Action<int>, bool> IsGameOriginalCallback { get; set; }
+            public Func<Action<int>> TryGetGameOriginalCallback { get; set; }
+        }
+
+        private static PlaySoundHookHost _hookHostOverride;
         private static Action<int> _myWrappedPlaySound;
         private static Action<int> _originalPlaySound;
+        private static Action<int> _gameOriginalPlaySound;
+        private static object _hookedStage;
+        private static bool _externalTakeoverLogged;
+        private static bool _cycleBreakLogged;
+        [ThreadStatic] private static bool _inOriginalPlaySoundInvoke;
+        [ThreadStatic] private static int _soundCallbackDepth;
         private static bool _autoHookStarted;
         private static int _interceptedCount;
         private static int _replacedCount;
@@ -163,43 +184,165 @@ namespace CesiumLoader.SDK.Audio
 
         /// <summary>
         /// 检查并安装 Stage.inst.playSoundCallback 的挂钩包装。
-        /// 幂等且安全：若 Stage 尚未初始化则静默跳过，待自动循环下一秒重试。
+        /// 幂等且安全：若 Stage 尚未初始化则静默跳过，待自动循环下一秒重试；
+        /// 若发现其他模组接管了回调，则礼让不再反包，避免互包成环。
         /// </summary>
         public static void EnsureHooked()
         {
             try
             {
-                object stage = GameAudioBridge.GetStageInstance();
+                object stage = GetStageInstance();
                 if (stage == null) return;
 
-                var cur = GameAudioBridge.GetStagePlaySoundCallback(stage);
-                if (cur == null || ReferenceEquals(cur, _myWrappedPlaySound)) return;
-
-                _originalPlaySound = cur;
-                Action<int> wrapped = (eventConfigId) =>
+                if (_hookedStage != null && !ReferenceEquals(stage, _hookedStage))
                 {
-                    try
+                    _myWrappedPlaySound = null;
+                    _originalPlaySound = null;
+                    _hookedStage = null;
+                    _externalTakeoverLogged = false;
+                    _cycleBreakLogged = false;
+                }
+
+                Action<int> cur = GetStagePlaySoundCallback(stage);
+                if (cur == null || IsMyWrappedCallback(cur)) return;
+
+                bool curIsGameOriginal = IsGameOriginalCallback(cur);
+                if (curIsGameOriginal)
+                {
+                    _gameOriginalPlaySound = cur;
+                }
+                else if (_gameOriginalPlaySound == null)
+                {
+                    _gameOriginalPlaySound = TryGetGameOriginalCallback();
+                }
+
+                // 若当前已有生效包装且并非游戏原版重置，说明外部模组把我们包在内层或接管了回调。
+                // 此时不能再次反包回去，否则会与定时重挂的第三方模组形成死循环。
+                if (_myWrappedPlaySound != null && !curIsGameOriginal)
+                {
+                    if (AreSameCallback(cur, _originalPlaySound))
                     {
-                        if (ProcessSoundEvent(eventConfigId, _originalPlaySound))
+                        Action<int> fallback = ResolveGameOriginalFallback();
+                        if (IsMyWrappedCallback(fallback) || AreSameCallback(fallback, cur))
                         {
-                            return; // 已被取消或替换
+                            fallback = null;
+                        }
+                        _originalPlaySound = fallback;
+
+                        if (!_externalTakeoverLogged)
+                        {
+                            _externalTakeoverLogged = true;
+                            SdkLog.Warn("AUDIO",
+                                "检测到外部音效回调接管 (" + DescribeCallback(cur) + ")，已让出外层挂钩并切换回退至游戏原版以避免递归循环。");
                         }
                     }
-                    catch (Exception ex)
+                    else if (!_externalTakeoverLogged)
                     {
-                        SdkLog.Error("AUDIO", "音频拦截处理异常: " + ex);
+                        _externalTakeoverLogged = true;
+                        SdkLog.Warn("AUDIO",
+                            "检测到 Stage.inst.playSoundCallback 已被外部回调接管 (" + DescribeCallback(cur) + ")，保持当前链不重复挂钩。");
                     }
+                    return;
+                }
 
-                    _originalPlaySound?.Invoke(eventConfigId);
-                };
+                Action<int> previousOriginal = _originalPlaySound;
+                _originalPlaySound = cur;
 
-                if (GameAudioBridge.SetStagePlaySoundCallback(stage, wrapped))
+                if (SetStagePlaySoundCallback(stage, WrappedPlaySoundDelegate))
                 {
-                    _myWrappedPlaySound = wrapped;
+                    _myWrappedPlaySound = WrappedPlaySoundDelegate;
+                    _hookedStage = stage;
+                    _externalTakeoverLogged = false;
                     SdkLog.Write("AUDIO", "[挂钩] Stage.inst.playSoundCallback");
+                }
+                else
+                {
+                    _originalPlaySound = previousOriginal;
                 }
             }
             catch { }
+        }
+
+        private static void OnWrappedPlaySound(int eventConfigId)
+        {
+            if (_inOriginalPlaySoundInvoke)
+            {
+                Action<int> cyclicTarget = _originalPlaySound;
+                Action<int> fallback = ResolveGameOriginalFallback();
+                if (IsMyWrappedCallback(fallback) || AreSameCallback(fallback, cyclicTarget))
+                {
+                    fallback = null;
+                }
+
+                _originalPlaySound = fallback;
+
+                if (!_cycleBreakLogged)
+                {
+                    _cycleBreakLogged = true;
+                    SdkLog.Warn("AUDIO",
+                        "检测到音效回调递归环 (" + DescribeCallback(cyclicTarget) + ")，已断开循环并回退至游戏原版回调。");
+                }
+
+                if (fallback != null && _soundCallbackDepth < MaxSoundReentryDepth)
+                {
+                    _soundCallbackDepth++;
+                    try { fallback(eventConfigId); }
+                    catch (Exception ex) { SdkLog.Error("AUDIO", "音频回退原版处理异常: " + ex); }
+                    finally { _soundCallbackDepth--; }
+                }
+                return;
+            }
+
+            if (_myWrappedPlaySound == null)
+            {
+                InvokeOriginalPlaySoundGuarded(eventConfigId);
+                return;
+            }
+
+            if (_soundCallbackDepth >= MaxSoundReentryDepth)
+            {
+                return;
+            }
+
+            _soundCallbackDepth++;
+            try
+            {
+                try
+                {
+                    if (ProcessSoundEvent(eventConfigId, InvokeOriginalPlaySoundGuarded))
+                    {
+                        return; // 已被取消、替换或重定向
+                    }
+                }
+                catch (Exception ex)
+                {
+                    SdkLog.Error("AUDIO", "音频拦截处理异常: " + ex);
+                    if (ex is StackOverflowException) return;
+                }
+
+                InvokeOriginalPlaySoundGuarded(eventConfigId);
+            }
+            finally
+            {
+                _soundCallbackDepth--;
+            }
+        }
+
+        private static void InvokeOriginalPlaySoundGuarded(int eventConfigId)
+        {
+            Action<int> target = _originalPlaySound;
+            if (target == null || IsMyWrappedCallback(target)) return;
+
+            bool prev = _inOriginalPlaySoundInvoke;
+            _inOriginalPlaySoundInvoke = true;
+            try
+            {
+                target(eventConfigId);
+            }
+            finally
+            {
+                _inOriginalPlaySoundInvoke = prev;
+            }
         }
 
         /// <summary>
@@ -209,14 +352,98 @@ namespace CesiumLoader.SDK.Audio
         {
             try
             {
-                object stage = GameAudioBridge.GetStageInstance();
-                if (stage != null && ReferenceEquals(GameAudioBridge.GetStagePlaySoundCallback(stage), _myWrappedPlaySound))
+                object stage = GetStageInstance();
+                if (stage != null && IsMyWrappedCallback(GetStagePlaySoundCallback(stage)))
                 {
-                    GameAudioBridge.SetStagePlaySoundCallback(stage, _originalPlaySound);
+                    SetStagePlaySoundCallback(stage, _originalPlaySound);
+                    _originalPlaySound = null;
+                }
+                else
+                {
+                    Action<int> fallback = ResolveGameOriginalFallback();
+                    if (fallback != null && !IsMyWrappedCallback(fallback))
+                    {
+                        _originalPlaySound = fallback;
+                    }
                 }
             }
             catch { }
             _myWrappedPlaySound = null;
+            _hookedStage = null;
+            _externalTakeoverLogged = false;
+            _cycleBreakLogged = false;
+        }
+
+        private static object GetStageInstance()
+        {
+            return _hookHostOverride?.GetStage != null
+                ? _hookHostOverride.GetStage()
+                : GameAudioBridge.GetStageInstance();
+        }
+
+        private static Action<int> GetStagePlaySoundCallback(object stage)
+        {
+            return _hookHostOverride?.GetCallback != null
+                ? _hookHostOverride.GetCallback(stage)
+                : GameAudioBridge.GetStagePlaySoundCallback(stage);
+        }
+
+        private static bool SetStagePlaySoundCallback(object stage, Action<int> callback)
+        {
+            return _hookHostOverride?.SetCallback != null
+                ? _hookHostOverride.SetCallback(stage, callback)
+                : GameAudioBridge.SetStagePlaySoundCallback(stage, callback);
+        }
+
+        private static bool IsGameOriginalCallback(Action<int> callback)
+        {
+            if (callback == null) return false;
+            return _hookHostOverride?.IsGameOriginalCallback != null
+                ? _hookHostOverride.IsGameOriginalCallback(callback)
+                : GameAudioBridge.IsGameOriginalPlaySoundCallback(callback);
+        }
+
+        private static Action<int> TryGetGameOriginalCallback()
+        {
+            return _hookHostOverride?.TryGetGameOriginalCallback != null
+                ? _hookHostOverride.TryGetGameOriginalCallback()
+                : GameAudioBridge.TryGetGameOriginalPlaySoundCallback();
+        }
+
+        private static Action<int> ResolveGameOriginalFallback()
+        {
+            if (_gameOriginalPlaySound != null && !IsMyWrappedCallback(_gameOriginalPlaySound))
+            {
+                return _gameOriginalPlaySound;
+            }
+
+            Action<int> resolved = TryGetGameOriginalCallback();
+            if (resolved != null && !IsMyWrappedCallback(resolved))
+            {
+                _gameOriginalPlaySound = resolved;
+                return resolved;
+            }
+            return null;
+        }
+
+        private static bool IsMyWrappedCallback(Action<int> callback)
+        {
+            if (callback == null) return false;
+            return ReferenceEquals(callback, WrappedPlaySoundDelegate) || WrappedPlaySoundDelegate.Equals(callback);
+        }
+
+        private static bool AreSameCallback(Action<int> a, Action<int> b)
+        {
+            if (a == null || b == null) return false;
+            if (ReferenceEquals(a, b) || a.Equals(b)) return true;
+            return a.Method != null && b.Method != null && a.Method == b.Method;
+        }
+
+        private static string DescribeCallback(Action<int> callback)
+        {
+            if (callback?.Method == null) return "<unknown>";
+            string typeName = callback.Method.DeclaringType?.FullName ?? "<global>";
+            return typeName + "." + callback.Method.Name;
         }
 
         /// <summary>
@@ -529,6 +756,24 @@ namespace CesiumLoader.SDK.Audio
             _bgmMissingTicks = 0;
             _currentBgmEventConfigId = 0;
             _currentBgmEventName = string.Empty;
+        }
+
+        internal static void SetHookHostForTesting(PlaySoundHookHost host)
+        {
+            _hookHostOverride = host;
+        }
+
+        internal static void ResetHookStateForTesting()
+        {
+            _hookHostOverride = null;
+            _myWrappedPlaySound = null;
+            _originalPlaySound = null;
+            _gameOriginalPlaySound = null;
+            _hookedStage = null;
+            _externalTakeoverLogged = false;
+            _cycleBreakLogged = false;
+            _inOriginalPlaySoundInvoke = false;
+            _soundCallbackDepth = 0;
         }
     }
 }

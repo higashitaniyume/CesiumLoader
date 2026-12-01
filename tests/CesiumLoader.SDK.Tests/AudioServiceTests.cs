@@ -6,6 +6,7 @@ using Xunit;
 
 namespace CesiumLoader.SDK.Tests
 {
+    [Collection("Audio")]
     public class AudioServiceTests
     {
         private readonly FakeAudioBackend _backend;

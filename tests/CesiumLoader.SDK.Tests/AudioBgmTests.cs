@@ -11,6 +11,7 @@ namespace CesiumLoader.SDK.Tests
     /// 不经过 Stage.playSoundCallback，因此 SDK 用「当前在播哪首 BGM」重新判定规则，
     /// 命中后用循环 BGM 覆盖并静音原版 Wwise 音乐。这里的测试直接投递识别到的 BGM 事件。
     /// </summary>
+    [Collection("Audio")]
     public class AudioBgmTests
     {
         private readonly FakeAudioBackend _backend;
