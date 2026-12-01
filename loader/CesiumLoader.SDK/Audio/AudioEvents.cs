@@ -59,9 +59,22 @@ namespace CesiumLoader.SDK.Audio
 
         // ---- BGM 监视状态 ----
 
+        private sealed class SuspendedBgmEntry
+        {
+            public int BankId;
+            public int EventConfigId;
+            public object Clip;
+        }
+
         private static EventHandler<BgmPlayEventArgs> _beforeBgmPlay;
         private static int _bgmAppliedEventConfigId;
+        private static int _bgmAppliedBankId;
         private static bool _bgmAppliedSuppress;
+        private static bool _bgmAppliedMuteOnly;
+        private static object _bgmAppliedClip;
+        private static readonly System.Collections.Generic.List<SuspendedBgmEntry> _suspendedBgmOverrides =
+            new System.Collections.Generic.List<SuspendedBgmEntry>();
+        internal static Func<int, bool> IsBgmBankSuspendedOverrideForTesting;
         private static volatile bool _bgmForceReevaluate;
         private static int _bgmMissingTicks;
         private static int _currentBgmEventConfigId;
@@ -554,10 +567,15 @@ namespace CesiumLoader.SDK.Audio
 
                 if (!hasRules && !hasSubscribers)
                 {
-                    // 没有人再关心 BGM：如果之前是本循环接管的，把原版音乐放回来。
+                    // 没有人再关心 BGM：如果之前是本循环接管的，把原版音乐放回来并清掉挂起曲目。
+                    _suspendedBgmOverrides.Clear();
                     if (_bgmAppliedSuppress) AudioService.ClearBgmOverride();
+                    else AudioService.ClearSuspendedBgm();
                     _bgmAppliedEventConfigId = 0;
+                    _bgmAppliedBankId = 0;
                     _bgmAppliedSuppress = false;
+                    _bgmAppliedMuteOnly = false;
+                    _bgmAppliedClip = null;
                     _bgmMissingTicks = 0;
                     return;
                 }
@@ -570,15 +588,31 @@ namespace CesiumLoader.SDK.Audio
                     _bgmMissingTicks++;
                     if (_bgmMissingTicks < BgmMissingTicksBeforeRelease) return;
 
-                    if (_bgmAppliedSuppress) AudioService.ClearBgmOverride();
+                    if (_bgmAppliedSuppress && !_bgmAppliedMuteOnly && _bgmAppliedClip != null
+                        && _bgmAppliedBankId != 0 && IsBgmBankSuspended(_bgmAppliedBankId))
+                    {
+                        UpsertSuspendedBgmOverride(_bgmAppliedBankId, _bgmAppliedEventConfigId, _bgmAppliedClip);
+                        AudioService.SuspendBgmOverride();
+                    }
+                    else
+                    {
+                        _suspendedBgmOverrides.Clear();
+                        if (_bgmAppliedSuppress) AudioService.ClearBgmOverride();
+                        else AudioService.ClearSuspendedBgm();
+                    }
+
                     _bgmAppliedEventConfigId = 0;
+                    _bgmAppliedBankId = 0;
                     _bgmAppliedSuppress = false;
+                    _bgmAppliedMuteOnly = false;
+                    _bgmAppliedClip = null;
                     _currentBgmEventConfigId = 0;
                     _currentBgmEventName = string.Empty;
                     return;
                 }
 
                 _bgmMissingTicks = 0;
+                PruneReleasedSuspendedBgmOverrides(current.BankId);
 
                 bool needEvaluate = force
                     || _bgmAppliedEventConfigId != current.PlayEventConfigId
@@ -663,31 +697,153 @@ namespace CesiumLoader.SDK.Audio
             _currentBgmEventConfigId = args.EventConfigId;
             _currentBgmEventName = args.EventName;
 
-            // 3. 应用
+            // 3. 应用（识别游戏原版 BGM 是否处于 Suspended 挂起态，决定暂停保留还是停止销毁）
+            bool previousIsSuspended = _bgmAppliedSuppress
+                && !_bgmAppliedMuteOnly
+                && _bgmAppliedClip != null
+                && _bgmAppliedBankId != 0
+                && _bgmAppliedBankId != info.BankId
+                && IsBgmBankSuspended(_bgmAppliedBankId);
+
+            if (previousIsSuspended)
+            {
+                UpsertSuspendedBgmOverride(_bgmAppliedBankId, _bgmAppliedEventConfigId, _bgmAppliedClip);
+            }
+
+            SuspendedBgmEntry suspendedMatch = TakeSuspendedBgmOverride(info.BankId, args.EventConfigId);
+
             bool suppressed;
             if (args.Cancel)
             {
                 if (args.CustomClip != null)
                 {
                     _bgmReplacedCount++;
-                    AudioService.SetBgmOverride(args.CustomClip, args.Loop, args.CustomVolume);
+                    if (suspendedMatch != null && AreSameClip(suspendedMatch.Clip, args.CustomClip))
+                    {
+                        AudioService.ResumeOrSetBgmOverride(args.CustomClip, args.Loop, args.CustomVolume);
+                    }
+                    else
+                    {
+                        if (suspendedMatch != null)
+                        {
+                            AudioService.DropSuspendedBgm(suspendedMatch.Clip);
+                        }
+                        AudioService.SetBgmOverride(
+                            args.CustomClip,
+                            args.Loop,
+                            args.CustomVolume,
+                            suspendCurrent: previousIsSuspended);
+                    }
                 }
                 else
                 {
+                    if (suspendedMatch != null)
+                    {
+                        AudioService.DropSuspendedBgm(suspendedMatch.Clip);
+                    }
                     _bgmMutedCount++;
-                    AudioService.MuteGameBgm();
+                    AudioService.MuteGameBgm(suspendCurrent: previousIsSuspended);
                 }
                 suppressed = true;
             }
             else
             {
-                if (_bgmAppliedSuppress) AudioService.ClearBgmOverride();
+                if (suspendedMatch != null)
+                {
+                    AudioService.DropSuspendedBgm(suspendedMatch.Clip);
+                }
+
+                if (previousIsSuspended)
+                {
+                    AudioService.SuspendBgmOverride();
+                }
+                else if (_bgmAppliedSuppress)
+                {
+                    AudioService.ClearBgmOverride();
+                }
                 suppressed = false;
             }
 
+            _bgmAppliedBankId = info.BankId;
             _bgmAppliedEventConfigId = args.EventConfigId;
             _bgmAppliedSuppress = suppressed;
+            _bgmAppliedMuteOnly = suppressed && args.CustomClip == null;
+            _bgmAppliedClip = suppressed ? args.CustomClip : null;
+
+            PruneReleasedSuspendedBgmOverrides(info.BankId);
             return suppressed;
+        }
+
+        private static bool IsBgmBankSuspended(int bankId)
+        {
+            if (bankId == 0) return false;
+            if (IsBgmBankSuspendedOverrideForTesting != null)
+            {
+                return IsBgmBankSuspendedOverrideForTesting(bankId);
+            }
+            return GameAudioBridge.IsBgmBankSuspended(bankId);
+        }
+
+        private static void UpsertSuspendedBgmOverride(int bankId, int eventConfigId, object clip)
+        {
+            if (bankId == 0 || clip == null) return;
+            for (int i = 0; i < _suspendedBgmOverrides.Count; i++)
+            {
+                if (_suspendedBgmOverrides[i].BankId == bankId)
+                {
+                    _suspendedBgmOverrides[i].EventConfigId = eventConfigId;
+                    _suspendedBgmOverrides[i].Clip = clip;
+                    return;
+                }
+            }
+            _suspendedBgmOverrides.Add(new SuspendedBgmEntry
+            {
+                BankId = bankId,
+                EventConfigId = eventConfigId,
+                Clip = clip
+            });
+        }
+
+        private static SuspendedBgmEntry TakeSuspendedBgmOverride(int bankId, int eventConfigId)
+        {
+            for (int i = _suspendedBgmOverrides.Count - 1; i >= 0; i--)
+            {
+                var item = _suspendedBgmOverrides[i];
+                if ((bankId != 0 && item.BankId == bankId) ||
+                    (bankId == 0 && eventConfigId != 0 && item.EventConfigId == eventConfigId))
+                {
+                    _suspendedBgmOverrides.RemoveAt(i);
+                    return item;
+                }
+            }
+            return null;
+        }
+
+        private static void PruneReleasedSuspendedBgmOverrides(int activeBankId)
+        {
+            for (int i = _suspendedBgmOverrides.Count - 1; i >= 0; i--)
+            {
+                var item = _suspendedBgmOverrides[i];
+                if (item.BankId != activeBankId && !IsBgmBankSuspended(item.BankId))
+                {
+                    _suspendedBgmOverrides.RemoveAt(i);
+                    AudioService.DropSuspendedBgm(item.Clip);
+                }
+            }
+        }
+
+        private static bool AreSameClip(object a, object b)
+        {
+            if (ReferenceEquals(a, b)) return true;
+            if (a is AudioClipHandle ha && b is AudioClipHandle hb)
+            {
+                if (!string.IsNullOrEmpty(ha.SourcePath) && !string.IsNullOrEmpty(hb.SourcePath))
+                {
+                    return string.Equals(ha.SourcePath, hb.SourcePath, StringComparison.OrdinalIgnoreCase);
+                }
+                return ha.RawClip != null && ReferenceEquals(ha.RawClip, hb.RawClip);
+            }
+            return false;
         }
 
         private static void TriggerAfterSoundPlay(int configId, string name = null)
@@ -751,7 +907,12 @@ namespace CesiumLoader.SDK.Audio
             _bgmReplacedCount = 0;
             _bgmMutedCount = 0;
             _bgmAppliedEventConfigId = 0;
+            _bgmAppliedBankId = 0;
             _bgmAppliedSuppress = false;
+            _bgmAppliedMuteOnly = false;
+            _bgmAppliedClip = null;
+            _suspendedBgmOverrides.Clear();
+            IsBgmBankSuspendedOverrideForTesting = null;
             _bgmForceReevaluate = false;
             _bgmMissingTicks = 0;
             _currentBgmEventConfigId = 0;

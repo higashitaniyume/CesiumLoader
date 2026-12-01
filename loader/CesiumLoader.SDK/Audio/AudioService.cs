@@ -498,13 +498,45 @@ namespace CesiumLoader.SDK.Audio
         /// </summary>
         public static void SetBgmOverride(object clip, bool loop = true, float volume = 1.0f, float fadeTime = 0.5f)
         {
+            SetBgmOverride(clip, loop, volume, suspendCurrent: false, fadeTime: fadeTime);
+        }
+
+        internal static void SetBgmOverride(object clip, bool loop, float volume, bool suspendCurrent, float fadeTime = 0.5f)
+        {
             if (clip == null) return;
 
             MuteGameWwiseBgm();
             _bgmOverrideActive = true;
             _bgmMuteOnly = false;
-            PlayBgm(clip, loop, volume, fadeTime);
+            if (suspendCurrent && Backend is ISuspendableBgmBackend stackBackend)
+            {
+                float vol = ComputeEffectiveVolume(AudioChannel.Bgm, volume);
+                stackBackend.PushBgm(clip, loop, vol, fadeTime);
+            }
+            else
+            {
+                PlayBgm(clip, loop, volume, fadeTime);
+            }
             SdkLog.Info("AUDIO", "已启用自定义 BGM 覆盖。");
+        }
+
+        internal static void ResumeOrSetBgmOverride(object clip, bool loop, float volume, float fadeTime = 0.5f)
+        {
+            if (clip == null) return;
+
+            MuteGameWwiseBgm();
+            _bgmOverrideActive = true;
+            _bgmMuteOnly = false;
+            if (Backend is ISuspendableBgmBackend stackBackend)
+            {
+                float vol = ComputeEffectiveVolume(AudioChannel.Bgm, volume);
+                stackBackend.ResumeOrPlayBgm(clip, loop, vol, fadeTime);
+            }
+            else
+            {
+                PlayBgm(clip, loop, volume, fadeTime);
+            }
+            SdkLog.Info("AUDIO", "已恢复自定义 BGM 覆盖。");
         }
 
         /// <summary>
@@ -525,11 +557,48 @@ namespace CesiumLoader.SDK.Audio
         /// </summary>
         public static void MuteGameBgm(float fadeTime = 0.2f)
         {
+            MuteGameBgm(suspendCurrent: false, fadeTime: fadeTime);
+        }
+
+        internal static void MuteGameBgm(bool suspendCurrent, float fadeTime = 0.2f)
+        {
             MuteGameWwiseBgm();
+            if (suspendCurrent && _bgmOverrideActive && !_bgmMuteOnly)
+            {
+                PauseBgm();
+            }
+            else
+            {
+                StopBgm(fadeTime);
+            }
             _bgmOverrideActive = true;
             _bgmMuteOnly = true;
-            StopBgm(fadeTime);
             SdkLog.Info("AUDIO", "已静音游戏原版 BGM。");
+        }
+
+        internal static void SuspendBgmOverride()
+        {
+            if (!_bgmOverrideActive) return;
+
+            if (!_bgmMuteOnly)
+            {
+                PauseBgm();
+            }
+            RestoreGameWwiseBgm();
+            _bgmOverrideActive = false;
+            _bgmMuteOnly = false;
+            SdkLog.Info("AUDIO", "已暂停自定义 BGM 覆盖并临时交还游戏音乐。");
+        }
+
+        internal static void DropSuspendedBgm(object clip)
+        {
+            if (clip == null) return;
+            (Backend as ISuspendableBgmBackend)?.DropSuspendedBgm(clip);
+        }
+
+        internal static void ClearSuspendedBgm()
+        {
+            (Backend as ISuspendableBgmBackend)?.ClearSuspendedBgm();
         }
 
         /// <summary>
@@ -550,9 +619,14 @@ namespace CesiumLoader.SDK.Audio
         /// </summary>
         public static void ClearBgmOverride(float fadeTime = 0.5f)
         {
-            if (!_bgmOverrideActive) return;
+            if (!_bgmOverrideActive)
+            {
+                ClearSuspendedBgm();
+                return;
+            }
 
             StopBgm(fadeTime);
+            ClearSuspendedBgm();
             RestoreGameWwiseBgm();
             _bgmOverrideActive = false;
             _bgmMuteOnly = false;

@@ -14,7 +14,7 @@ namespace CesiumLoader.SDK.Audio
     /// 采用全反射实现，不强制 SDK 编译期硬依赖 UnityEngine.AudioModule.dll，
     /// 从而完全避免在缺少该程序集的独立测试环境抛出 TypeLoadException。
     /// </summary>
-    public sealed class UnityAudioBackend : IAudioBackend
+    public sealed class UnityAudioBackend : IAudioBackend, ISuspendableBgmBackend
     {
         private readonly object _lock = new object();
         private bool _initialized;
@@ -43,8 +43,12 @@ namespace CesiumLoader.SDK.Audio
 
         private GameObject _hostObject;
         private Component _bgmSource;
+        private Component _suspendedBgmSource;
         private Component _sfxSource;
         private Component _voiceSource;
+        private object _activeBgmClip;
+        private object _suspendedBgmClip;
+        private bool _isBgmPaused;
         private readonly List<Component> _sfxPool = new List<Component>();
 
         private float _masterVolume = 1.0f;
@@ -372,6 +376,19 @@ namespace CesiumLoader.SDK.Audio
             else MainThread.Post(Execute);
         }
 
+        private Component EnsureSuspendedBgmSource()
+        {
+            if (_suspendedBgmSource != null) return _suspendedBgmSource;
+            if (_hostObject == null || _audioSourceType == null) return null;
+
+            _suspendedBgmSource = _hostObject.AddComponent(_audioSourceType);
+            if (_suspendedBgmSource != null && _sourceSpatialBlendProp != null)
+            {
+                _sourceSpatialBlendProp.SetValue(_suspendedBgmSource, 0f, null);
+            }
+            return _suspendedBgmSource;
+        }
+
         public void PlayBgm(object clip, bool loop, float volume, float fadeTime)
         {
             clip = UnwrapClip(clip);
@@ -389,6 +406,8 @@ namespace CesiumLoader.SDK.Audio
                     _sourceLoopProp?.SetValue(_bgmSource, loop, null);
                     _sourceVolumeProp?.SetValue(_bgmSource, effectiveVolume, null);
                     InvokePlay(_bgmSource);
+                    _activeBgmClip = clip;
+                    _isBgmPaused = false;
                 }
                 catch (Exception e)
                 {
@@ -398,6 +417,141 @@ namespace CesiumLoader.SDK.Audio
 
             if (MainThread.IsMainThread) Execute();
             else MainThread.Post(Execute);
+        }
+
+        public void PushBgm(object clip, bool loop, float volume, float fadeTime)
+        {
+            clip = UnwrapClip(clip);
+            if (clip == null) return;
+            EnsureHost();
+            if (_bgmSource == null || _sourcePlayMethod == null) return;
+
+            float effectiveVolume = Mathf.Clamp01(volume * _bgmVolume * _masterVolume);
+
+            void Execute()
+            {
+                try
+                {
+                    if (_activeBgmClip != null && ReferenceEquals(_activeBgmClip, clip))
+                    {
+                        _sourceLoopProp?.SetValue(_bgmSource, loop, null);
+                        _sourceVolumeProp?.SetValue(_bgmSource, effectiveVolume, null);
+                        if (_isBgmPaused)
+                        {
+                            _sourceUnPauseMethod?.Invoke(_bgmSource, null);
+                            _isBgmPaused = false;
+                        }
+                        return;
+                    }
+
+                    Component suspended = EnsureSuspendedBgmSource();
+                    if (suspended != null && _activeBgmClip != null)
+                    {
+                        try { _sourceStopMethod?.Invoke(suspended, null); } catch { }
+                        _sourcePauseMethod?.Invoke(_bgmSource, null);
+                        Component oldActive = _bgmSource;
+                        _bgmSource = suspended;
+                        _suspendedBgmSource = oldActive;
+                        _suspendedBgmClip = _activeBgmClip;
+                    }
+
+                    _sourceClipProp?.SetValue(_bgmSource, clip, null);
+                    _sourceLoopProp?.SetValue(_bgmSource, loop, null);
+                    _sourceVolumeProp?.SetValue(_bgmSource, effectiveVolume, null);
+                    InvokePlay(_bgmSource);
+                    _activeBgmClip = clip;
+                    _isBgmPaused = false;
+                }
+                catch (Exception e)
+                {
+                    SdkLog.Error("AUDIO", "PushBgm 播放异常: " + e.Message);
+                }
+            }
+
+            if (MainThread.IsMainThread) Execute();
+            else MainThread.Post(Execute);
+        }
+
+        public void ResumeOrPlayBgm(object clip, bool loop, float volume, float fadeTime)
+        {
+            clip = UnwrapClip(clip);
+            if (clip == null) return;
+            EnsureHost();
+            if (_bgmSource == null || _sourcePlayMethod == null) return;
+
+            float effectiveVolume = Mathf.Clamp01(volume * _bgmVolume * _masterVolume);
+
+            void Execute()
+            {
+                try
+                {
+                    if (_isBgmPaused && ReferenceEquals(_activeBgmClip, clip) && _sourceUnPauseMethod != null)
+                    {
+                        _sourceLoopProp?.SetValue(_bgmSource, loop, null);
+                        _sourceVolumeProp?.SetValue(_bgmSource, effectiveVolume, null);
+                        _sourceUnPauseMethod.Invoke(_bgmSource, null);
+                        _isBgmPaused = false;
+                        return;
+                    }
+
+                    if (_suspendedBgmSource != null && ReferenceEquals(_suspendedBgmClip, clip) && _sourceUnPauseMethod != null)
+                    {
+                        try { _sourceStopMethod?.Invoke(_bgmSource, null); } catch { }
+                        Component prevActive = _bgmSource;
+                        _bgmSource = _suspendedBgmSource;
+                        _suspendedBgmSource = prevActive;
+                        _activeBgmClip = _suspendedBgmClip;
+                        _suspendedBgmClip = null;
+
+                        _sourceLoopProp?.SetValue(_bgmSource, loop, null);
+                        _sourceVolumeProp?.SetValue(_bgmSource, effectiveVolume, null);
+                        _sourceUnPauseMethod.Invoke(_bgmSource, null);
+                        _isBgmPaused = false;
+                        return;
+                    }
+
+                    _sourceClipProp?.SetValue(_bgmSource, clip, null);
+                    _sourceLoopProp?.SetValue(_bgmSource, loop, null);
+                    _sourceVolumeProp?.SetValue(_bgmSource, effectiveVolume, null);
+                    InvokePlay(_bgmSource);
+                    _activeBgmClip = clip;
+                    _isBgmPaused = false;
+                }
+                catch (Exception e)
+                {
+                    SdkLog.Error("AUDIO", "ResumeOrPlayBgm 恢复异常: " + e.Message);
+                }
+            }
+
+            if (MainThread.IsMainThread) Execute();
+            else MainThread.Post(Execute);
+        }
+
+        public void DropSuspendedBgm(object clip)
+        {
+            object unwrapped = UnwrapClip(clip);
+            EnsureHost();
+
+            void Execute()
+            {
+                try
+                {
+                    if (_suspendedBgmSource != null && (unwrapped == null || ReferenceEquals(_suspendedBgmClip, unwrapped)))
+                    {
+                        _sourceStopMethod?.Invoke(_suspendedBgmSource, null);
+                        _suspendedBgmClip = null;
+                    }
+                }
+                catch { }
+            }
+
+            if (MainThread.IsMainThread) Execute();
+            else MainThread.Post(Execute);
+        }
+
+        public void ClearSuspendedBgm()
+        {
+            DropSuspendedBgm(null);
         }
 
         public void StopBgm(float fadeTime)
@@ -410,6 +564,13 @@ namespace CesiumLoader.SDK.Audio
                 try
                 {
                     _sourceStopMethod.Invoke(_bgmSource, null);
+                    _activeBgmClip = null;
+                    _isBgmPaused = false;
+                    if (_suspendedBgmSource != null)
+                    {
+                        _sourceStopMethod.Invoke(_suspendedBgmSource, null);
+                        _suspendedBgmClip = null;
+                    }
                 }
                 catch (Exception e)
                 {
@@ -428,7 +589,11 @@ namespace CesiumLoader.SDK.Audio
 
             void Execute()
             {
-                try { _sourcePauseMethod.Invoke(_bgmSource, null); }
+                try
+                {
+                    _sourcePauseMethod.Invoke(_bgmSource, null);
+                    _isBgmPaused = true;
+                }
                 catch { }
             }
 
@@ -443,7 +608,11 @@ namespace CesiumLoader.SDK.Audio
 
             void Execute()
             {
-                try { _sourceUnPauseMethod.Invoke(_bgmSource, null); }
+                try
+                {
+                    _sourceUnPauseMethod.Invoke(_bgmSource, null);
+                    _isBgmPaused = false;
+                }
                 catch { }
             }
 

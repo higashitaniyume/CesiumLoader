@@ -32,6 +32,12 @@ namespace CesiumLoader.SDK.Audio
         private static FieldInfo _audioManagerInstField;
         private static PropertyInfo _audioManagerInstProp;
         private static PropertyInfo _audioManagerHasInstanceProp;
+        private static FieldInfo _bgmModuleField;
+        private static FieldInfo _bgmPlaybacksField;
+        private static FieldInfo _playbackStatusField;
+        private static FieldInfo _playbackIsReleasedField;
+        private static FieldInfo _playbackReleaseRequestedField;
+        private static FieldInfo _playbackEventEndedField;
         private static Action<int> _cachedGameOriginalPlaySound;
         private static object _cachedGameOriginalAudioManager;
 
@@ -102,6 +108,8 @@ namespace CesiumLoader.SDK.Audio
                         _audioManagerInstProp = singletonType.GetProperty("inst", BindingFlags.Public | BindingFlags.Static);
                         _audioManagerHasInstanceProp = singletonType.GetProperty("hasInstance", BindingFlags.Public | BindingFlags.Static);
                     }
+
+                    _bgmModuleField = audioMgrType.GetField("_bgmModule", BindingFlags.NonPublic | BindingFlags.Instance);
                 }
             }
             catch { }
@@ -530,6 +538,51 @@ namespace CesiumLoader.SDK.Audio
             if (audioManager == null) return false;
 
             try { return (bool)_isBgmPlayingMethod.Invoke(audioManager, new object[] { bankId }); }
+            catch { return false; }
+        }
+
+        /// <summary>
+        /// 某个 BGM 银行当前是否处于游戏自身的「挂起暂停（Suspended）」态（例如进战斗时被临时压栈，战斗结束后会续播）。
+        /// </summary>
+        internal static bool IsBgmBankSuspended(int bankId)
+        {
+            if (bankId == 0) return false;
+            EnsureInit();
+            if (_bgmModuleField == null) return false;
+
+            object audioManager = GetAudioManagerInstance();
+            if (audioManager == null) return false;
+
+            try
+            {
+                object bgmModule = _bgmModuleField.GetValue(audioManager);
+                if (bgmModule == null) return false;
+
+                if (_bgmPlaybacksField == null)
+                {
+                    _bgmPlaybacksField = bgmModule.GetType().GetField("_playbacks", BindingFlags.NonPublic | BindingFlags.Instance);
+                }
+
+                var dict = _bgmPlaybacksField?.GetValue(bgmModule) as System.Collections.IDictionary;
+                if (dict == null || !dict.Contains(bankId)) return false;
+
+                object playback = dict[bankId];
+                if (playback == null) return false;
+
+                Type playbackType = playback.GetType();
+                const BindingFlags flags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance;
+                if (_playbackStatusField == null) _playbackStatusField = playbackType.GetField("Status", flags);
+                if (_playbackIsReleasedField == null) _playbackIsReleasedField = playbackType.GetField("IsReleased", flags);
+                if (_playbackReleaseRequestedField == null) _playbackReleaseRequestedField = playbackType.GetField("ReleaseRequested", flags);
+                if (_playbackEventEndedField == null) _playbackEventEndedField = playbackType.GetField("EventEnded", flags);
+
+                if (_playbackIsReleasedField != null && (_playbackIsReleasedField.GetValue(playback) as bool? == true)) return false;
+                if (_playbackReleaseRequestedField != null && (_playbackReleaseRequestedField.GetValue(playback) as bool? == true)) return false;
+                if (_playbackEventEndedField != null && (_playbackEventEndedField.GetValue(playback) as bool? == true)) return false;
+
+                object status = _playbackStatusField?.GetValue(playback);
+                return status != null && string.Equals(status.ToString(), "Suspended", StringComparison.Ordinal);
+            }
             catch { return false; }
         }
 

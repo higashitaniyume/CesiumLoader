@@ -17,11 +17,12 @@ namespace CesiumLoader.SDK.Audio
     /// 采用 UDP 本地环回套接字（127.0.0.1）作为亚毫秒级低延迟主通道，
     /// 并辅以 request.txt 文件通道作为灾备，实现零依赖、高并发的音效与背景音乐播放。
     /// </summary>
-    public sealed class NativeAudioBackend : IAudioBackend
+    public sealed class NativeAudioBackend : IAudioBackend, ISuspendableBgmBackend
     {
         private readonly object _lock = new object();
         private bool _initialized;
         private bool _isAvailable;
+        private bool _supportsBgmStack;
         private Socket _socket;
         private EndPoint _endPoint;
         private string _channelDir;
@@ -33,6 +34,8 @@ namespace CesiumLoader.SDK.Audio
         private float _customVolume = 1.0f;
 
         private bool _isBgmPlaying;
+        private bool _isBgmPaused;
+        private string _activeBgmPath;
         private bool _isVoicePlaying;
 
         public bool IsAvailable
@@ -76,6 +79,7 @@ namespace CesiumLoader.SDK.Audio
                             _socket = new Socket(AddressFamily.InterNetwork, SocketType.Dgram, ProtocolType.Udp);
                             _endPoint = new IPEndPoint(IPAddress.Loopback, port);
                             _isAvailable = true;
+                            _supportsBgmStack = DetectBgmStackSupport();
                             SdkLog.Info("AUDIO", $"NativeAudioBackend 就绪，绑定原生 UDP 端口: 127.0.0.1:{port}");
                             return;
                         }
@@ -93,6 +97,7 @@ namespace CesiumLoader.SDK.Audio
                     {
                         _channelDir = dir;
                         _isAvailable = true;
+                        _supportsBgmStack = DetectBgmStackSupport();
                         SdkLog.Info("AUDIO", "NativeAudioBackend 仅文件通道就绪: " + dir);
                         return;
                     }
@@ -106,6 +111,36 @@ namespace CesiumLoader.SDK.Audio
                     _isAvailable = false;
                 }
             }
+        }
+
+        private static bool DetectBgmStackSupport()
+        {
+            try
+            {
+                string caps = Environment.GetEnvironmentVariable("CESIUM_AUDIO_CAPS");
+                if (!string.IsNullOrEmpty(caps) &&
+                    caps.IndexOf("bgmstack", StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    return true;
+                }
+
+                string dir = ResolveAudioDir();
+                if (!string.IsNullOrEmpty(dir))
+                {
+                    string stateFile = Path.Combine(dir, "state.txt");
+                    if (File.Exists(stateFile))
+                    {
+                        string content = File.ReadAllText(stateFile);
+                        if (!string.IsNullOrEmpty(content) &&
+                            content.IndexOf("bgmstack", StringComparison.OrdinalIgnoreCase) >= 0)
+                        {
+                            return true;
+                        }
+                    }
+                }
+            }
+            catch { }
+            return false;
         }
 
         private static int ResolveAudioPort()
@@ -233,27 +268,108 @@ namespace CesiumLoader.SDK.Audio
             string path = ResolveClipPath(clip);
             if (string.IsNullOrEmpty(path)) return;
 
-            float effectiveVolume = Mathf.Clamp01(volume * _bgmVolume * _masterVolume);
-            int mciVol = Mathf.Clamp(Mathf.RoundToInt(effectiveVolume * 1000f), 0, 1000);
-
+            int mciVol = ComputeBgmMciVolume(volume);
             SendCommand($"BGM_PLAY|{mciVol}|{(loop ? "1" : "0")}|{path}");
+            _activeBgmPath = path;
             _isBgmPlaying = true;
+            _isBgmPaused = false;
+        }
+
+        public void PushBgm(object clip, bool loop, float volume, float fadeTime)
+        {
+            string path = ResolveClipPath(clip);
+            if (string.IsNullOrEmpty(path)) return;
+
+            EnsureInitialized();
+            if (!_supportsBgmStack)
+            {
+                PlayBgm(clip, loop, volume, fadeTime);
+                return;
+            }
+
+            int mciVol = ComputeBgmMciVolume(volume);
+            SendCommand($"BGM_PUSH|{mciVol}|{(loop ? "1" : "0")}|{path}");
+            _activeBgmPath = path;
+            _isBgmPlaying = true;
+            _isBgmPaused = false;
+        }
+
+        public void ResumeOrPlayBgm(object clip, bool loop, float volume, float fadeTime)
+        {
+            string path = ResolveClipPath(clip);
+            if (string.IsNullOrEmpty(path)) return;
+
+            EnsureInitialized();
+            int mciVol = ComputeBgmMciVolume(volume);
+            if (_supportsBgmStack)
+            {
+                SendCommand($"BGM_RESUME_PATH|{mciVol}|{(loop ? "1" : "0")}|{path}");
+            }
+            else if (_isBgmPaused && string.Equals(_activeBgmPath, path, StringComparison.OrdinalIgnoreCase))
+            {
+                SendCommand($"BGM_VOL|{mciVol}");
+                SendCommand("BGM_RESUME");
+            }
+            else
+            {
+                SendCommand($"BGM_PLAY|{mciVol}|{(loop ? "1" : "0")}|{path}");
+            }
+
+            _activeBgmPath = path;
+            _isBgmPlaying = true;
+            _isBgmPaused = false;
+        }
+
+        public void DropSuspendedBgm(object clip)
+        {
+            string path = ResolveClipPath(clip);
+            if (string.IsNullOrEmpty(path)) return;
+
+            EnsureInitialized();
+            if (_supportsBgmStack)
+            {
+                SendCommand($"BGM_DROP|{path}");
+            }
+        }
+
+        public void ClearSuspendedBgm()
+        {
+            EnsureInitialized();
+            if (_supportsBgmStack)
+            {
+                SendCommand("BGM_DROP_SUSPENDED");
+            }
         }
 
         public void StopBgm(float fadeTime)
         {
             SendCommand("BGM_STOP");
+            _activeBgmPath = null;
             _isBgmPlaying = false;
+            _isBgmPaused = false;
         }
 
         public void PauseBgm()
         {
             SendCommand("BGM_PAUSE");
+            _isBgmPlaying = false;
+            if (!string.IsNullOrEmpty(_activeBgmPath)) _isBgmPaused = true;
         }
 
         public void ResumeBgm()
         {
             SendCommand("BGM_RESUME");
+            if (!string.IsNullOrEmpty(_activeBgmPath))
+            {
+                _isBgmPlaying = true;
+                _isBgmPaused = false;
+            }
+        }
+
+        private int ComputeBgmMciVolume(float volume)
+        {
+            float effectiveVolume = Mathf.Clamp01(volume * _bgmVolume * _masterVolume);
+            return Mathf.Clamp(Mathf.RoundToInt(effectiveVolume * 1000f), 0, 1000);
         }
 
         public void PlayVoice(object clip, float volume)

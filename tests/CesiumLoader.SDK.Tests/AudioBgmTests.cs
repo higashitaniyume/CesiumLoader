@@ -18,12 +18,12 @@ namespace CesiumLoader.SDK.Tests
 
         public AudioBgmTests()
         {
-            _backend = new FakeAudioBackend();
-            AudioService.Backend = _backend;
-            AudioService.SyncWithGameSettings = false;
             AudioService.ClearBgmOverride();
             AudioService.ClearReplacements();
             AudioEvents.ResetStatsForTesting();
+            _backend = new FakeAudioBackend();
+            AudioService.Backend = _backend;
+            AudioService.SyncWithGameSettings = false;
         }
 
         [Fact]
@@ -176,6 +176,164 @@ namespace CesiumLoader.SDK.Tests
             // BGM 必须是循环覆盖，不能像音效那样走 PlayOneShot。
             Assert.Empty(_backend.PlayedSounds);
             Assert.Same(clip, _backend.CurrentBgmClip);
+        }
+
+        [Fact]
+        public void MapBgm_InterruptedByVanillaBattle_PausesAndResumesWithoutRestart()
+        {
+            var mapClip = new object();
+            AudioService.RegisterReplacement(20031, mapClip, 0.8f);
+
+            var suspendedBanks = new System.Collections.Generic.HashSet<int>();
+            AudioEvents.IsBgmBankSuspendedOverrideForTesting = bankId => suspendedBanks.Contains(bankId);
+
+            // 1. 地图 BGM 开始播放
+            AudioEvents.DispatchBgmForTesting(20031, "BGM_Map_Phoenix", bankId: 2003);
+            Assert.Equal(1, _backend.PlayBgmCount);
+
+            // 2. 进战斗切原版战斗曲，同时原版地图 bank 被置为 Suspended
+            suspendedBanks.Add(2003);
+            bool battleSuppressed = AudioEvents.DispatchBgmForTesting(30011, "BGM_Battle", bankId: 3001);
+            Assert.False(battleSuppressed);
+            Assert.False(AudioService.IsBgmOverrideActive);
+            Assert.Equal(1, _backend.PauseBgmCount);
+            Assert.Equal(0, _backend.StopBgmCount);
+            Assert.True(_backend.IsBgmPaused);
+
+            // 3. 战斗结束恢复地图 BGM：必须从暂停位置续播，而不是 Stop+Play 重头开始
+            suspendedBanks.Remove(2003);
+            bool mapResumed = AudioEvents.DispatchBgmForTesting(20031, "BGM_Map_Phoenix", bankId: 2003);
+            Assert.True(mapResumed);
+            Assert.True(AudioService.IsBgmOverrideActive);
+            Assert.True(_backend.IsBgmPlaying);
+            Assert.False(_backend.IsBgmPaused);
+            Assert.Equal(1, _backend.PlayBgmCount);
+            Assert.Equal(1, _backend.ResumedFromSuspendedCount);
+        }
+
+        [Fact]
+        public void MapBgm_InterruptedByReplacedBattle_PushesAndResumesMapWithoutRestart()
+        {
+            var mapClip = new object();
+            var battleClip = new object();
+            AudioService.RegisterReplacement(20031, mapClip, 0.8f);
+            AudioService.RegisterReplacement(30011, battleClip, 0.9f);
+
+            var suspendedBanks = new System.Collections.Generic.HashSet<int>();
+            AudioEvents.IsBgmBankSuspendedOverrideForTesting = bankId => suspendedBanks.Contains(bankId);
+
+            AudioEvents.DispatchBgmForTesting(20031, "BGM_Map_Phoenix", bankId: 2003);
+            Assert.Equal(1, _backend.PlayBgmCount);
+
+            // 进战斗：地图曲目入挂起槽位，播放战斗自定义曲目
+            suspendedBanks.Add(2003);
+            AudioEvents.DispatchBgmForTesting(30011, "BGM_Battle", bankId: 3001);
+            Assert.Equal(1, _backend.PushBgmCount);
+            Assert.Same(battleClip, _backend.CurrentBgmClip);
+            Assert.Single(_backend.SuspendedBgmClips);
+            Assert.Same(mapClip, _backend.SuspendedBgmClips[0]);
+
+            // 战斗结束回到地图：从挂起槽位恢复地图曲目，而非重新 PlayBgm
+            suspendedBanks.Remove(2003);
+            AudioEvents.DispatchBgmForTesting(20031, "BGM_Map_Phoenix", bankId: 2003);
+            Assert.Same(mapClip, _backend.CurrentBgmClip);
+            Assert.True(_backend.IsBgmPlaying);
+            Assert.Empty(_backend.SuspendedBgmClips);
+            Assert.Equal(1, _backend.PlayBgmCount);
+            Assert.Equal(1, _backend.ResumedFromSuspendedCount);
+        }
+
+        [Fact]
+        public void MapBgm_InterruptedByMutedBattle_PausesAndResumesWithoutRestart()
+        {
+            var mapClip = new object();
+            AudioService.RegisterReplacement(20031, mapClip, 0.8f);
+            AudioService.RegisterReplacement(AudioReplacementRule.Mute(30011));
+
+            var suspendedBanks = new System.Collections.Generic.HashSet<int>();
+            AudioEvents.IsBgmBankSuspendedOverrideForTesting = bankId => suspendedBanks.Contains(bankId);
+
+            AudioEvents.DispatchBgmForTesting(20031, "BGM_Map_Phoenix", bankId: 2003);
+
+            suspendedBanks.Add(2003);
+            AudioEvents.DispatchBgmForTesting(30011, "BGM_Battle", bankId: 3001);
+            Assert.True(AudioService.IsBgmMuteOnly);
+            Assert.Equal(1, _backend.PauseBgmCount);
+            Assert.Equal(0, _backend.StopBgmCount);
+
+            suspendedBanks.Remove(2003);
+            AudioEvents.DispatchBgmForTesting(20031, "BGM_Map_Phoenix", bankId: 2003);
+            Assert.False(AudioService.IsBgmMuteOnly);
+            Assert.Same(mapClip, _backend.CurrentBgmClip);
+            Assert.True(_backend.IsBgmPlaying);
+            Assert.Equal(1, _backend.PlayBgmCount);
+            Assert.Equal(1, _backend.ResumedFromSuspendedCount);
+        }
+
+        [Fact]
+        public void MapBgm_NotSuspendedWhenSwitched_RestartsFromBeginning()
+        {
+            var mapClip = new object();
+            AudioService.RegisterReplacement(20031, mapClip, 0.8f);
+
+            // 游戏自身未挂起上一首（正常换曲/回大厅后重新进图）
+            AudioEvents.IsBgmBankSuspendedOverrideForTesting = _ => false;
+
+            AudioEvents.DispatchBgmForTesting(20031, "BGM_Map_Phoenix", bankId: 2003);
+            AudioEvents.DispatchBgmForTesting(10021, "BGM_Home", bankId: 1002);
+            Assert.Equal(1, _backend.StopBgmCount);
+            Assert.Equal(0, _backend.PauseBgmCount);
+
+            AudioEvents.DispatchBgmForTesting(20031, "BGM_Map_Phoenix", bankId: 2003);
+            Assert.Equal(2, _backend.PlayBgmCount);
+            Assert.Equal(0, _backend.ResumedFromSuspendedCount);
+        }
+
+        [Fact]
+        public void MapBgm_RuleChangedWhileSuspended_PlaysNewClipFromBeginning()
+        {
+            var oldClip = new object();
+            var newClip = new object();
+            AudioService.RegisterReplacement(20031, oldClip, 0.8f);
+
+            var suspendedBanks = new System.Collections.Generic.HashSet<int>();
+            AudioEvents.IsBgmBankSuspendedOverrideForTesting = bankId => suspendedBanks.Contains(bankId);
+
+            AudioEvents.DispatchBgmForTesting(20031, "BGM_Map_Phoenix", bankId: 2003);
+            suspendedBanks.Add(2003);
+            AudioEvents.DispatchBgmForTesting(30011, "BGM_Battle", bankId: 3001);
+
+            // 暂停期间热切了替换曲目
+            AudioService.RegisterReplacement(20031, newClip, 0.8f);
+
+            suspendedBanks.Remove(2003);
+            AudioEvents.DispatchBgmForTesting(20031, "BGM_Map_Phoenix", bankId: 2003);
+
+            Assert.Same(newClip, _backend.CurrentBgmClip);
+            Assert.Equal(2, _backend.PlayBgmCount);
+            Assert.Equal(0, _backend.ResumedFromSuspendedCount);
+        }
+
+        [Fact]
+        public void MapBgm_StaleSuspendedEntryPrunedWhenBankReleased()
+        {
+            var mapClip = new object();
+            var battleClip = new object();
+            AudioService.RegisterReplacement(20031, mapClip, 0.8f);
+            AudioService.RegisterReplacement(30011, battleClip, 0.9f);
+
+            var suspendedBanks = new System.Collections.Generic.HashSet<int>();
+            AudioEvents.IsBgmBankSuspendedOverrideForTesting = bankId => suspendedBanks.Contains(bankId);
+
+            AudioEvents.DispatchBgmForTesting(20031, "BGM_Map_Phoenix", bankId: 2003);
+            suspendedBanks.Add(2003);
+            AudioEvents.DispatchBgmForTesting(30011, "BGM_Battle", bankId: 3001);
+            Assert.Single(_backend.SuspendedBgmClips);
+
+            // 游戏释放了原先挂起的地图 bank（如对局中途退回大厅），切到大厅曲目时应清理掉旧挂起槽位
+            suspendedBanks.Clear();
+            AudioEvents.DispatchBgmForTesting(10021, "BGM_Home", bankId: 1002);
+            Assert.Empty(_backend.SuspendedBgmClips);
         }
     }
 }

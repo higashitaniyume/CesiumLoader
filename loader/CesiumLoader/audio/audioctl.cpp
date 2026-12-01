@@ -14,6 +14,7 @@
 #include <sstream>
 #include <cwchar>
 #include <cstring>
+#include <algorithm>
 #include <atomic>
 
 #pragma comment(lib, "ws2_32.lib")
@@ -48,6 +49,21 @@ struct SfxSlot
 SfxSlot g_sfx_slots[kSfxSlotCount];
 std::wstring g_voice_path;
 int g_voice_vol = -1;
+
+const int kBgmSlotCount = 4;
+
+struct BgmSlot
+{
+    std::wstring path;
+    bool open = false;
+    bool paused = false;
+    bool loop = true;
+    int last_vol = -1;
+};
+
+BgmSlot g_bgm_slots[kBgmSlotCount];
+int g_active_bgm_slot = -1;
+std::vector<int> g_suspended_bgm_order;
 
 HANDLE g_stop_event = NULL;
 WSAEVENT g_socket_event = WSA_INVALID_EVENT;
@@ -162,7 +178,7 @@ void write_state_and_port(int port)
     state += "version="; state += cesium::config::LoaderConfig::loaderVersion; state += "\r\n";
     state += "available=1\r\n";
     state += "port=" + std::to_string(port) + "\r\n";
-    state += "audio=mci,wav,mp3\r\n";
+    state += "audio=mci,wav,mp3,bgmstack\r\n";
 
     std::string port_str = std::to_string(port) + "\r\n";
 
@@ -204,6 +220,112 @@ MCIERROR open_mci_alias(const std::wstring& wide_path, const std::wstring& alias
     return mciSendStringW(open_cmd.c_str(), NULL, 0, NULL);
 }
 
+std::wstring bgm_alias(int slot)
+{
+    return L"CesiumBgm" + std::to_wstring(slot);
+}
+
+void remove_suspended_slot(int slot)
+{
+    g_suspended_bgm_order.erase(
+        std::remove(g_suspended_bgm_order.begin(), g_suspended_bgm_order.end(), slot),
+        g_suspended_bgm_order.end());
+}
+
+void close_bgm_slot(int slot)
+{
+    if (slot < 0 || slot >= kBgmSlotCount) return;
+
+    if (g_bgm_slots[slot].open)
+    {
+        std::wstring alias = bgm_alias(slot);
+        mciSendStringW((L"stop " + alias).c_str(), NULL, 0, NULL);
+        mciSendStringW((L"close " + alias).c_str(), NULL, 0, NULL);
+    }
+
+    g_bgm_slots[slot].path.clear();
+    g_bgm_slots[slot].open = false;
+    g_bgm_slots[slot].paused = false;
+    g_bgm_slots[slot].loop = true;
+    g_bgm_slots[slot].last_vol = -1;
+
+    if (g_active_bgm_slot == slot) g_active_bgm_slot = -1;
+    remove_suspended_slot(slot);
+}
+
+int find_suspended_bgm_slot(const std::wstring& wide_path)
+{
+    for (int i = static_cast<int>(g_suspended_bgm_order.size()) - 1; i >= 0; i--)
+    {
+        int slot = g_suspended_bgm_order[static_cast<size_t>(i)];
+        if (slot >= 0 && slot < kBgmSlotCount && g_bgm_slots[slot].open && g_bgm_slots[slot].path == wide_path)
+        {
+            return slot;
+        }
+    }
+    return -1;
+}
+
+int allocate_bgm_slot()
+{
+    for (int i = 0; i < kBgmSlotCount; i++)
+    {
+        if (!g_bgm_slots[i].open) return i;
+    }
+
+    if (!g_suspended_bgm_order.empty())
+    {
+        int oldest = g_suspended_bgm_order.front();
+        close_bgm_slot(oldest);
+        return oldest;
+    }
+
+    close_bgm_slot(0);
+    return 0;
+}
+
+bool open_and_play_bgm_slot(int slot, const std::wstring& wide_path, int vol, bool loop)
+{
+    if (slot < 0 || slot >= kBgmSlotCount) return false;
+
+    close_bgm_slot(slot);
+    std::wstring alias = bgm_alias(slot);
+
+    MCIERROR err = open_mci_alias(wide_path, alias);
+    if (err != 0)
+    {
+        log_mci_error(L"BGM open failed", err, wide_path);
+        return false;
+    }
+
+    if (vol >= 0 && vol <= 1000)
+    {
+        std::wstring vol_cmd = L"setaudio " + alias + L" volume to " + std::to_wstring(vol);
+        mciSendStringW(vol_cmd.c_str(), NULL, 0, NULL);
+    }
+
+    std::wstring play_cmd = loop ? (L"play " + alias + L" repeat") : (L"play " + alias + L" from 0");
+    err = mciSendStringW(play_cmd.c_str(), NULL, 0, NULL);
+    if (err != 0 && loop)
+    {
+        // 若回退到不支持 repeat 的驱动，至少单次起播而不是静默
+        err = mciSendStringW((L"play " + alias + L" from 0").c_str(), NULL, 0, NULL);
+    }
+    if (err != 0)
+    {
+        log_mci_error(L"BGM play failed", err, wide_path);
+        mciSendStringW((L"close " + alias).c_str(), NULL, 0, NULL);
+        return false;
+    }
+
+    g_bgm_slots[slot].path = wide_path;
+    g_bgm_slots[slot].open = true;
+    g_bgm_slots[slot].paused = false;
+    g_bgm_slots[slot].loop = loop;
+    g_bgm_slots[slot].last_vol = vol;
+    return true;
+}
+
 void close_all_mci_aliases()
 {
     for (int i = 0; i < kSfxSlotCount; i++)
@@ -217,7 +339,12 @@ void close_all_mci_aliases()
     g_voice_path.clear();
     g_voice_vol = -1;
 
-    mciSendStringW(L"close CesiumBgm", NULL, 0, NULL);
+    for (int i = 0; i < kBgmSlotCount; i++)
+    {
+        close_bgm_slot(i);
+    }
+    g_active_bgm_slot = -1;
+    g_suspended_bgm_order.clear();
 }
 
 void execute_sfx(const std::wstring& wide_path, int vol)
@@ -318,60 +445,175 @@ void execute_voice(const std::wstring& wide_path, int vol)
     mciSendStringW(play_cmd.c_str(), NULL, 0, NULL);
 }
 
+void set_bgm_slot_volume(int slot, int vol)
+{
+    if (slot < 0 || slot >= kBgmSlotCount || !g_bgm_slots[slot].open) return;
+    if (vol < 0 || vol > 1000) return;
+
+    if (vol != g_bgm_slots[slot].last_vol)
+    {
+        std::wstring vol_cmd = L"setaudio " + bgm_alias(slot) + L" volume to " + std::to_wstring(vol);
+        mciSendStringW(vol_cmd.c_str(), NULL, 0, NULL);
+        g_bgm_slots[slot].last_vol = vol;
+    }
+}
+
 void execute_bgm_play(const std::wstring& wide_path, int vol, bool loop)
 {
-    std::wstring alias = L"CesiumBgm";
-    mciSendStringW((L"close " + alias).c_str(), NULL, 0, NULL);
-
-    MCIERROR err = open_mci_alias(wide_path, alias);
-    if (err != 0)
+    if (g_active_bgm_slot >= 0)
     {
-        log_mci_error(L"BGM open failed", err, wide_path);
+        close_bgm_slot(g_active_bgm_slot);
+    }
+
+    int slot = allocate_bgm_slot();
+    if (open_and_play_bgm_slot(slot, wide_path, vol, loop))
+    {
+        g_active_bgm_slot = slot;
+    }
+}
+
+void execute_bgm_push(const std::wstring& wide_path, int vol, bool loop)
+{
+    if (g_active_bgm_slot >= 0 && g_bgm_slots[g_active_bgm_slot].open)
+    {
+        if (g_bgm_slots[g_active_bgm_slot].path == wide_path)
+        {
+            set_bgm_slot_volume(g_active_bgm_slot, vol);
+            if (g_bgm_slots[g_active_bgm_slot].paused)
+            {
+                std::wstring alias = bgm_alias(g_active_bgm_slot);
+                MCIERROR err = mciSendStringW((L"resume " + alias).c_str(), NULL, 0, NULL);
+                if (err != 0)
+                {
+                    if (!open_and_play_bgm_slot(g_active_bgm_slot, wide_path, vol, loop)) return;
+                }
+                g_bgm_slots[g_active_bgm_slot].paused = false;
+            }
+            return;
+        }
+
+        int prev = g_active_bgm_slot;
+        mciSendStringW((L"pause " + bgm_alias(prev)).c_str(), NULL, 0, NULL);
+        g_bgm_slots[prev].paused = true;
+        remove_suspended_slot(prev);
+        g_suspended_bgm_order.push_back(prev);
+        g_active_bgm_slot = -1;
+    }
+
+    int existing = find_suspended_bgm_slot(wide_path);
+    if (existing >= 0)
+    {
+        remove_suspended_slot(existing);
+        set_bgm_slot_volume(existing, vol);
+        MCIERROR err = mciSendStringW((L"resume " + bgm_alias(existing)).c_str(), NULL, 0, NULL);
+        if (err != 0)
+        {
+            if (!open_and_play_bgm_slot(existing, wide_path, vol, loop)) return;
+        }
+        g_bgm_slots[existing].paused = false;
+        g_active_bgm_slot = existing;
         return;
     }
 
-    if (vol >= 0 && vol <= 1000)
+    int slot = allocate_bgm_slot();
+    if (open_and_play_bgm_slot(slot, wide_path, vol, loop))
     {
-        std::wstring vol_cmd = L"setaudio " + alias + L" volume to " + std::to_wstring(vol);
-        mciSendStringW(vol_cmd.c_str(), NULL, 0, NULL);
+        g_active_bgm_slot = slot;
+    }
+}
+
+void execute_bgm_resume_path(const std::wstring& wide_path, int vol, bool loop)
+{
+    if (g_active_bgm_slot >= 0 && g_bgm_slots[g_active_bgm_slot].open && g_bgm_slots[g_active_bgm_slot].path == wide_path)
+    {
+        set_bgm_slot_volume(g_active_bgm_slot, vol);
+        if (g_bgm_slots[g_active_bgm_slot].paused)
+        {
+            MCIERROR err = mciSendStringW((L"resume " + bgm_alias(g_active_bgm_slot)).c_str(), NULL, 0, NULL);
+            if (err != 0)
+            {
+                if (!open_and_play_bgm_slot(g_active_bgm_slot, wide_path, vol, loop)) return;
+            }
+            g_bgm_slots[g_active_bgm_slot].paused = false;
+        }
+        return;
     }
 
-    std::wstring play_cmd = loop ? (L"play " + alias + L" repeat") : (L"play " + alias + L" from 0");
-    err = mciSendStringW(play_cmd.c_str(), NULL, 0, NULL);
-    if (err != 0 && loop)
+    if (g_active_bgm_slot >= 0)
     {
-        // 若回退到不支持 repeat 的驱动，至少单次起播而不是静默
-        err = mciSendStringW((L"play " + alias + L" from 0").c_str(), NULL, 0, NULL);
+        close_bgm_slot(g_active_bgm_slot);
     }
-    if (err != 0)
+
+    int slot = find_suspended_bgm_slot(wide_path);
+    if (slot >= 0)
     {
-        log_mci_error(L"BGM play failed", err, wide_path);
+        remove_suspended_slot(slot);
+        set_bgm_slot_volume(slot, vol);
+        MCIERROR err = mciSendStringW((L"resume " + bgm_alias(slot)).c_str(), NULL, 0, NULL);
+        if (err != 0)
+        {
+            if (!open_and_play_bgm_slot(slot, wide_path, vol, loop)) return;
+        }
+        g_bgm_slots[slot].paused = false;
+        g_active_bgm_slot = slot;
+        return;
+    }
+
+    int fresh = allocate_bgm_slot();
+    if (open_and_play_bgm_slot(fresh, wide_path, vol, loop))
+    {
+        g_active_bgm_slot = fresh;
     }
 }
 
 void execute_bgm_stop()
 {
-    mciSendStringW(L"stop CesiumBgm", NULL, 0, NULL);
-    mciSendStringW(L"close CesiumBgm", NULL, 0, NULL);
+    for (int i = 0; i < kBgmSlotCount; i++)
+    {
+        close_bgm_slot(i);
+    }
+    g_active_bgm_slot = -1;
+    g_suspended_bgm_order.clear();
 }
 
 void execute_bgm_pause()
 {
-    mciSendStringW(L"pause CesiumBgm", NULL, 0, NULL);
+    if (g_active_bgm_slot < 0 || !g_bgm_slots[g_active_bgm_slot].open) return;
+    mciSendStringW((L"pause " + bgm_alias(g_active_bgm_slot)).c_str(), NULL, 0, NULL);
+    g_bgm_slots[g_active_bgm_slot].paused = true;
 }
 
-void execute_bgm_resume()
+void execute_bgm_resume(int vol = -1)
 {
-    mciSendStringW(L"resume CesiumBgm", NULL, 0, NULL);
+    if (g_active_bgm_slot < 0 || !g_bgm_slots[g_active_bgm_slot].open) return;
+    set_bgm_slot_volume(g_active_bgm_slot, vol);
+    mciSendStringW((L"resume " + bgm_alias(g_active_bgm_slot)).c_str(), NULL, 0, NULL);
+    g_bgm_slots[g_active_bgm_slot].paused = false;
 }
 
 void execute_bgm_volume(int vol)
 {
-    if (vol >= 0 && vol <= 1000)
+    set_bgm_slot_volume(g_active_bgm_slot, vol);
+}
+
+void execute_bgm_drop(const std::wstring& wide_path)
+{
+    int slot = find_suspended_bgm_slot(wide_path);
+    while (slot >= 0)
     {
-        std::wstring vol_cmd = L"setaudio CesiumBgm volume to " + std::to_wstring(vol);
-        mciSendStringW(vol_cmd.c_str(), NULL, 0, NULL);
+        close_bgm_slot(slot);
+        slot = find_suspended_bgm_slot(wide_path);
     }
+}
+
+void execute_bgm_drop_suspended()
+{
+    std::vector<int> copy = g_suspended_bgm_order;
+    for (int slot : copy)
+    {
+        close_bgm_slot(slot);
+    }
+    g_suspended_bgm_order.clear();
 }
 
 void execute_stop(const std::string& channel)
@@ -441,6 +683,31 @@ void handle_command(const std::string& raw)
         std::wstring wide_path = utf8_to_wide(parts[3]);
         execute_bgm_play(wide_path, vol, loop);
     }
+    else if (op == "BGM_PUSH" && parts.size() >= 4)
+    {
+        // BGM_PUSH|<volume 0-1000>|<loop 0/1>|<path>
+        int vol = std::atoi(parts[1].c_str());
+        bool loop = (parts[2] == "1" || parts[2] == "true");
+        std::wstring wide_path = utf8_to_wide(parts[3]);
+        execute_bgm_push(wide_path, vol, loop);
+    }
+    else if (op == "BGM_RESUME_PATH" && parts.size() >= 4)
+    {
+        // BGM_RESUME_PATH|<volume 0-1000>|<loop 0/1>|<path>
+        int vol = std::atoi(parts[1].c_str());
+        bool loop = (parts[2] == "1" || parts[2] == "true");
+        std::wstring wide_path = utf8_to_wide(parts[3]);
+        execute_bgm_resume_path(wide_path, vol, loop);
+    }
+    else if (op == "BGM_DROP" && parts.size() >= 2)
+    {
+        std::wstring wide_path = utf8_to_wide(parts[1]);
+        execute_bgm_drop(wide_path);
+    }
+    else if (op == "BGM_DROP_SUSPENDED")
+    {
+        execute_bgm_drop_suspended();
+    }
     else if (op == "BGM_STOP")
     {
         execute_bgm_stop();
@@ -451,7 +718,8 @@ void handle_command(const std::string& raw)
     }
     else if (op == "BGM_RESUME")
     {
-        execute_bgm_resume();
+        int vol = parts.size() >= 2 ? std::atoi(parts[1].c_str()) : -1;
+        execute_bgm_resume(vol);
     }
     else if (op == "BGM_VOL" && parts.size() >= 2)
     {
@@ -655,12 +923,14 @@ void audioctl_start(const std::wstring& dir)
     if (g_bound_port > 0)
     {
         SetEnvironmentVariableW(L"CESIUM_AUDIO_PORT", std::to_wstring(g_bound_port).c_str());
+        SetEnvironmentVariableW(L"CESIUM_AUDIO_CAPS", L"bgmstack");
         write_state_and_port(g_bound_port);
         log_line(L"[audioctl] Native audio service ready on 127.0.0.1:" + std::to_wstring(g_bound_port) +
                  L"  2 dir(s): " + dir + L"  " + mirror);
     }
     else
     {
+        SetEnvironmentVariableW(L"CESIUM_AUDIO_CAPS", L"bgmstack");
         write_state_and_port(0);
         log_line(L"[audioctl] Native audio service file-only fallback ready  2 dir(s): " + dir + L"  " + mirror);
     }
