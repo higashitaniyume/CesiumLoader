@@ -177,6 +177,49 @@ void write_state_and_port(int port)
 // MCI 播放逻辑
 // -----------------------------------------------------------------------------
 
+void log_mci_error(const wchar_t* stage, MCIERROR err, const std::wstring& detail)
+{
+    wchar_t msg[256] = {};
+    if (mciGetErrorStringW(err, msg, 256) == FALSE)
+    {
+        wcscpy_s(msg, L"unknown MCI error");
+    }
+    log_line(L"[audioctl] " + std::wstring(stage) + L" (err=" + std::to_wstring(err) +
+             L": " + msg + L") " + detail);
+}
+
+MCIERROR open_mci_alias(const std::wstring& wide_path, const std::wstring& alias)
+{
+    // Windows 下默认 open "foo.wav" 会选 waveaudio 驱动，而 waveaudio 不支持
+    // setaudio volume (err=261) 和 play repeat (err=259)；mpegvideo 支持二者。
+    std::wstring open_cmd = L"open \"" + wide_path + L"\" type mpegvideo alias " + alias;
+    MCIERROR err = mciSendStringW(open_cmd.c_str(), NULL, 0, NULL);
+    if (err == 0) return 0;
+
+    open_cmd = L"open \"" + wide_path + L"\" alias " + alias;
+    err = mciSendStringW(open_cmd.c_str(), NULL, 0, NULL);
+    if (err == 0) return 0;
+
+    open_cmd = L"open \"" + wide_path + L"\" type waveaudio alias " + alias;
+    return mciSendStringW(open_cmd.c_str(), NULL, 0, NULL);
+}
+
+void close_all_mci_aliases()
+{
+    for (int i = 0; i < kSfxSlotCount; i++)
+    {
+        std::wstring alias = L"CesiumSfx" + std::to_wstring(i);
+        mciSendStringW((L"close " + alias).c_str(), NULL, 0, NULL);
+        g_sfx_slots[i].path.clear();
+        g_sfx_slots[i].last_vol = -1;
+    }
+    mciSendStringW(L"close CesiumVoice", NULL, 0, NULL);
+    g_voice_path.clear();
+    g_voice_vol = -1;
+
+    mciSendStringW(L"close CesiumBgm", NULL, 0, NULL);
+}
+
 void execute_sfx(const std::wstring& wide_path, int vol)
 {
     // 1. 查找是否已有槽位加载了该文件，若已加载则直接复用槽位 play from 0，避免重复 open 导致卡顿
@@ -212,17 +255,10 @@ void execute_sfx(const std::wstring& wide_path, int vol)
     g_sfx_slots[slot].path.clear();
     g_sfx_slots[slot].last_vol = -1;
 
-    std::wstring open_cmd = L"open \"" + wide_path + L"\" type waveaudio alias " + alias;
-    MCIERROR err = mciSendStringW(open_cmd.c_str(), NULL, 0, NULL);
+    MCIERROR err = open_mci_alias(wide_path, alias);
     if (err != 0)
     {
-        // 尝试让 MCI 自动识别格式（例如 MP3）
-        open_cmd = L"open \"" + wide_path + L"\" alias " + alias;
-        err = mciSendStringW(open_cmd.c_str(), NULL, 0, NULL);
-    }
-
-    if (err != 0)
-    {
+        log_mci_error(L"SFX open failed, fallback PlaySoundW", err, wide_path);
         // MCI 解码失败兜底：使用底层 PlaySoundW 异步播放
         PlaySoundW(wide_path.c_str(), NULL, SND_FILENAME | SND_ASYNC | SND_NODEFAULT);
         return;
@@ -261,16 +297,10 @@ void execute_voice(const std::wstring& wide_path, int vol)
     g_voice_path.clear();
     g_voice_vol = -1;
 
-    std::wstring open_cmd = L"open \"" + wide_path + L"\" type waveaudio alias " + alias;
-    MCIERROR err = mciSendStringW(open_cmd.c_str(), NULL, 0, NULL);
+    MCIERROR err = open_mci_alias(wide_path, alias);
     if (err != 0)
     {
-        open_cmd = L"open \"" + wide_path + L"\" alias " + alias;
-        err = mciSendStringW(open_cmd.c_str(), NULL, 0, NULL);
-    }
-
-    if (err != 0)
-    {
+        log_mci_error(L"Voice open failed, fallback PlaySoundW", err, wide_path);
         PlaySoundW(wide_path.c_str(), NULL, SND_FILENAME | SND_ASYNC | SND_NODEFAULT);
         return;
     }
@@ -293,15 +323,12 @@ void execute_bgm_play(const std::wstring& wide_path, int vol, bool loop)
     std::wstring alias = L"CesiumBgm";
     mciSendStringW((L"close " + alias).c_str(), NULL, 0, NULL);
 
-    std::wstring open_cmd = L"open \"" + wide_path + L"\" alias " + alias;
-    MCIERROR err = mciSendStringW(open_cmd.c_str(), NULL, 0, NULL);
+    MCIERROR err = open_mci_alias(wide_path, alias);
     if (err != 0)
     {
-        open_cmd = L"open \"" + wide_path + L"\" type waveaudio alias " + alias;
-        err = mciSendStringW(open_cmd.c_str(), NULL, 0, NULL);
+        log_mci_error(L"BGM open failed", err, wide_path);
+        return;
     }
-
-    if (err != 0) return;
 
     if (vol >= 0 && vol <= 1000)
     {
@@ -310,7 +337,16 @@ void execute_bgm_play(const std::wstring& wide_path, int vol, bool loop)
     }
 
     std::wstring play_cmd = loop ? (L"play " + alias + L" repeat") : (L"play " + alias + L" from 0");
-    mciSendStringW(play_cmd.c_str(), NULL, 0, NULL);
+    err = mciSendStringW(play_cmd.c_str(), NULL, 0, NULL);
+    if (err != 0 && loop)
+    {
+        // 若回退到不支持 repeat 的驱动，至少单次起播而不是静默
+        err = mciSendStringW((L"play " + alias + L" from 0").c_str(), NULL, 0, NULL);
+    }
+    if (err != 0)
+    {
+        log_mci_error(L"BGM play failed", err, wide_path);
+    }
 }
 
 void execute_bgm_stop()
@@ -548,6 +584,7 @@ DWORD WINAPI audioctl_worker(LPVOID)
         }
     }
 
+    close_all_mci_aliases();
     return 0;
 }
 
@@ -675,19 +712,8 @@ void audioctl_stop()
         g_stop_event = NULL;
     }
 
-    // 关闭所有 MCI 槽位
-    for (int i = 0; i < kSfxSlotCount; i++)
-    {
-        std::wstring alias = L"CesiumSfx" + std::to_wstring(i);
-        mciSendStringW((L"close " + alias).c_str(), NULL, 0, NULL);
-        g_sfx_slots[i].path.clear();
-        g_sfx_slots[i].last_vol = -1;
-    }
-    mciSendStringW(L"close CesiumVoice", NULL, 0, NULL);
-    g_voice_path.clear();
-    g_voice_vol = -1;
-
-    mciSendStringW(L"close CesiumBgm", NULL, 0, NULL);
+    // 关闭所有 MCI 槽位（工作线程未及时退出时的兜底）
+    close_all_mci_aliases();
 
     WSACleanup();
 }
