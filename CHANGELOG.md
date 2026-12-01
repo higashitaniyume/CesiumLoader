@@ -2,6 +2,12 @@
 
 欢迎您使用 **CesiumLoader** 模组加载器，衷心感谢您的信任与支持！如果您在游戏或模组加载过程中遇到任何异常、兼容问题或有改进建议，非常欢迎前往 [GitHub Issues](https://github.com/higashitaniyume/CesiumLoader/issues) 反馈，也可以加入企鹅群 **1078464597**（[点击加群](https://qm.qq.com/cgi-bin/qm/qr?k=tYrqev4U2Xr2PPAA4EkILA0NKmP3zgeU&jump_from=webapi&authKey=jHiIqsg0jEV53dBtQ9V3qXohKKHwLDGmfWprcrg7gueM9pU9iz+ST/QHR6d1j3wa)）或 [Discord 频道](https://discord.gg/SZaYSwGX94) 与我们联系交流，我们会认真倾听并尽力协助处理。
 
+## [4.1.13] - 2026-12-01
+
+### 加载器 & SDK
+
+- 自定义背景音乐支持断点暂停与续播：局内地图 BGM 被战斗等临时音乐打断时自动暂停保留播放进度，打断音乐结束后从断点接着播放（地图与战斗曲目同时替换时通过多槽位原生音频栈分别保持进度；正常换图或退回大厅则释放并从头播放）。
+
 ## [4.1.12] - 2026-12-01
 
 ### 加载器
