@@ -2,6 +2,12 @@
 
 欢迎您使用 **CesiumLoader** 模组加载器，衷心感谢您的信任与支持！如果您在游戏或模组加载过程中遇到任何异常、兼容问题或有改进建议，非常欢迎前往 [GitHub Issues](https://github.com/higashitaniyume/CesiumLoader/issues) 反馈，也可以加入企鹅群 **1078464597**（[点击加群](https://qm.qq.com/cgi-bin/qm/qr?k=tYrqev4U2Xr2PPAA4EkILA0NKmP3zgeU&jump_from=webapi&authKey=jHiIqsg0jEV53dBtQ9V3qXohKKHwLDGmfWprcrg7gueM9pU9iz+ST/QHR6d1j3wa)）或 [Discord 频道](https://discord.gg/SZaYSwGX94) 与我们联系交流，我们会认真倾听并尽力协助处理。
 
+## [4.1.14] - 2026-12-02
+
+### 加载器
+
+- 新增环境变量 `CESIUM_STEAM_BYPASS` 与 `CESIUM_TAPTAP_BYPASS`（支持 `1`/`true` 或 `0`/`false`，优先级高于配置文件）：可在同一游戏目录多开时按进程分别控制 Steam 与 TapTap 启动门绕过开关（同步作用于对应子开关），无需修改共享的 `doorstop_config.json`。
+
 ## [4.1.13] - 2026-12-01
 
 ### 加载器 & SDK
