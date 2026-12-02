@@ -54,12 +54,31 @@ namespace PinnedRelicsMod.Tests
 
                 var settings = Settings.Load(config);
                 Assert.False(settings.Enabled, "enabled reached Settings.Load wrongly");
+                Assert.True(settings.GrayInactive, "upgrading from 1.2.x should turn grayInactive on");
                 Assert.Equal(44f, settings.Size);
                 Assert.Equal(7f, settings.Gap);
                 Assert.Equal(-12f, settings.X);
                 Assert.Equal(9f, settings.Y);
                 Assert.True(settings.Selection.Length == 2 && settings.UnknownNames.Length == 0,
                     "migrated relic list did not resolve");
+            }
+            finally
+            {
+                ModConfig.ClearCache();
+                try { Directory.Delete(directory, true); } catch { }
+            }
+        }
+
+        [Fact]
+        public void GrayInactiveCanBeTurnedOff()
+        {
+            string directory;
+            var config = CreateConfig(out directory);
+            try
+            {
+                Settings.Defaults(config);
+                config.Set("grayInactive", false);
+                Assert.False(Settings.Load(config).GrayInactive);
             }
             finally
             {
@@ -79,6 +98,8 @@ namespace PinnedRelicsMod.Tests
 
                 var settings = Settings.Load(config);
                 Assert.True(settings.Enabled);
+                Assert.True(settings.GrayInactive, "grayInactive should default to on");
+                Assert.True(config.Has("grayInactive"), "Defaults did not add grayInactive");
                 Assert.Equal(30f, settings.Size);
                 Assert.Equal(3f, settings.Gap);
                 Assert.Equal(0f, settings.X);
