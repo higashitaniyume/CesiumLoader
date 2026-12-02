@@ -530,6 +530,104 @@ void check_sidecar_case(const std::string& name, const std::string& text,
     if (actual != expected)
         fail(name, "差异字段不符\n           预期: [" + join(expected) + "]\n           实际: [" + join(actual) + "]" + detail);
 }
+
+struct ScopedEnvVar
+{
+    std::wstring name;
+    bool hadOld = false;
+    std::wstring oldVal;
+
+    ScopedEnvVar(const wchar_t* n, const wchar_t* val) : name(n)
+    {
+        wchar_t buf[512] = {};
+        DWORD len = GetEnvironmentVariableW(n, buf, 512);
+        if (len > 0 && len < 512)
+        {
+            hadOld = true;
+            oldVal.assign(buf, len);
+        }
+        SetEnvironmentVariableW(n, val);
+    }
+
+    ~ScopedEnvVar()
+    {
+        SetEnvironmentVariableW(name.c_str(), hadOld ? oldVal.c_str() : nullptr);
+    }
+};
+
+void check_env_override_case(
+    const std::string& name,
+    const std::string& fileText,
+    const wchar_t* profileEnv,
+    const wchar_t* steamEnv,
+    const wchar_t* tapTapEnv,
+    const std::string& expectedProfile,
+    bool expectedSteam,
+    bool expectedTapTap)
+{
+    ++g_total;
+    ScopedEnvVar eProfile(L"CESIUM_PROFILE", profileEnv);
+    ScopedEnvVar eSteam(L"CESIUM_STEAM_BYPASS", steamEnv);
+    ScopedEnvVar eTapTap(L"CESIUM_TAPTAP_BYPASS", tapTapEnv);
+
+    if (fileText.empty())
+    {
+        DeleteFileW(g_tmpPath.c_str());
+    }
+    else
+    {
+        std::ofstream out(g_tmpPath, std::ios::binary | std::ios::trunc);
+        out.write(fileText.data(), static_cast<std::streamsize>(fileText.size()));
+    }
+
+    const LoaderConfig cfg = load_config(g_tmpPath);
+    if (cfg.profile != expectedProfile ||
+        cfg.steamBypassEnabled != expectedSteam ||
+        cfg.steamBypassMatchmaking != expectedSteam ||
+        cfg.steamBypassLobbyQuery != expectedSteam ||
+        cfg.tapTapBypassEnabled != expectedTapTap ||
+        cfg.tapTapBypassRestartCheck != expectedTapTap)
+    {
+        std::ostringstream oss;
+        oss << "环境变量覆盖结果不符: profile=" << cfg.profile
+            << " steam=(" << cfg.steamBypassEnabled << "," << cfg.steamBypassMatchmaking << "," << cfg.steamBypassLobbyQuery << ")"
+            << " taptap=(" << cfg.tapTapBypassEnabled << "," << cfg.tapTapBypassRestartCheck << ")";
+        fail(name, oss.str());
+    }
+}
+
+void run_env_override_tests()
+{
+    const std::string allFalseJson = R"({
+        "profile": "",
+        "steamBypassEnabled": false,
+        "steamBypassMatchmaking": false,
+        "steamBypassLobbyQuery": false,
+        "tapTapBypassEnabled": false,
+        "tapTapBypassRestartCheck": false
+    })";
+    const std::string allTrueJson = R"({
+        "profile": "Main",
+        "steamBypassEnabled": true,
+        "steamBypassMatchmaking": true,
+        "steamBypassLobbyQuery": true,
+        "tapTapBypassEnabled": true,
+        "tapTapBypassRestartCheck": true
+    })";
+
+    check_env_override_case("env_steam_bypass_1_over_false", allFalseJson,
+                            L"P2", L"1", L"0", "P2", true, false);
+    check_env_override_case("env_steam_bypass_true_over_false", allFalseJson,
+                            L"P2", L" true ", L"false", "P2", true, false);
+    check_env_override_case("env_taptap_bypass_1_over_true_steam", allTrueJson,
+                            L"P3", L"0", L"1", "P3", false, true);
+    check_env_override_case("env_invalid_ignored_keeps_file", allFalseJson,
+                            nullptr, L"maybe", L"invalid", "", false, false);
+    check_env_override_case("env_missing_file_still_applies", "",
+                            L"P4", L"1", L"0", "P4", true, false);
+    check_env_override_case("env_malformed_file_still_applies", "{ bad json",
+                            L"P5", L"1", L"0", "P5", true, false);
+}
 } // namespace
 
 int main(int argc, char** argv)
@@ -555,6 +653,7 @@ int main(int argc, char** argv)
         check_config_case(c.name, c.text, c.expectDiff, c.malformed);
     for (const auto& c : g_sidecarCases)
         check_sidecar_case(c.name, c.text, c.expectDiff, c.malformed);
+    run_env_override_tests();
 
     DeleteFileW(g_tmpPath.c_str());
     std::cout << "  用例: " << g_total << "  失败: " << g_fail << "\n";

@@ -47,14 +47,10 @@ double read_speed(const jsonc::Json& j, const char* key, double def)
     return v;
 }
 
-// CESIUM_PROFILE: 启动脚本/快捷方式用它指定本次启动的 profile, 优先于配置文件里的字段。
-// 未设置或为空 = 用配置文件的值(空 = 不启用 profile)。
-// 为什么走环境变量而不是命令行参数: UnityPlayer 对无法识别的参数会弹
-// "Bad command line arguments" 对话框。
-std::string profile_from_env()
+std::string read_env_utf8(const wchar_t* name)
 {
     wchar_t buf[512] = {};
-    const DWORD n = GetEnvironmentVariableW(L"CESIUM_PROFILE", buf, 512);
+    const DWORD n = GetEnvironmentVariableW(name, buf, 512);
     if (n == 0 || n >= 512) return "";
 
     const int len = WideCharToMultiByte(CP_UTF8, 0, buf, (int)n, nullptr, 0, nullptr, nullptr);
@@ -62,6 +58,69 @@ std::string profile_from_env()
     std::string s((size_t)len, '\0');
     WideCharToMultiByte(CP_UTF8, 0, buf, (int)n, s.data(), len, nullptr, nullptr);
     return s;
+}
+
+// 解析可选的布尔环境变量("1"/"true" -> true, "0"/"false" -> false; 未设置/空/非法返回 false 并保持 out 不变)。
+bool read_env_bool_override(const wchar_t* name, const char* narrowName, bool& out)
+{
+    const std::string raw = read_env_utf8(name);
+    if (raw.empty()) return false;
+
+    std::string trimmed;
+    trimmed.reserve(raw.size());
+    for (char c : raw)
+    {
+        if (!std::isspace(static_cast<unsigned char>(c)))
+            trimmed.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(c))));
+    }
+    if (trimmed.empty()) return false;
+
+    if (trimmed == "1" || trimmed == "true")
+    {
+        out = true;
+        return true;
+    }
+    if (trimmed == "0" || trimmed == "false")
+    {
+        out = false;
+        return true;
+    }
+
+    log_line(std::string("[config] warning: ") + narrowName + "=\"" + raw +
+             "\" is not one of 1/0/true/false; ignoring");
+    return false;
+}
+
+// 环境变量优先于配置文件: 同一个安装目录可以按进程传不同 profile / 绕过开关, 不必修改共享配置。
+// 为什么走环境变量而不是命令行参数: UnityPlayer 对无法识别的参数会弹
+// "Bad command line arguments" 对话框。
+void apply_env_overrides(LoaderConfig& cfg)
+{
+    const std::string env_profile = read_env_utf8(L"CESIUM_PROFILE");
+    if (!env_profile.empty())
+    {
+        cfg.profile = env_profile;
+        log_line("[config] profile=" + cfg.profile + " (from CESIUM_PROFILE)");
+    }
+
+    bool steamBypass = false;
+    if (read_env_bool_override(L"CESIUM_STEAM_BYPASS", "CESIUM_STEAM_BYPASS", steamBypass))
+    {
+        cfg.steamBypassEnabled = steamBypass;
+        cfg.steamBypassMatchmaking = steamBypass;
+        cfg.steamBypassLobbyQuery = steamBypass;
+        log_line(std::string("[config] steamBypass=") + (steamBypass ? "true" : "false") +
+                 " (from CESIUM_STEAM_BYPASS)");
+    }
+
+    bool tapTapBypass = false;
+    if (read_env_bool_override(L"CESIUM_TAPTAP_BYPASS", "CESIUM_TAPTAP_BYPASS", tapTapBypass))
+    {
+        cfg.tapTapBypassEnabled = tapTapBypass;
+        cfg.tapTapBypassRestartCheck = tapTapBypass;
+        log_line(std::string("[config] tapTapBypass=") + (tapTapBypass ? "true" : "false") +
+                 " (from CESIUM_TAPTAP_BYPASS)");
+    }
 }
 
 // 日志级别: 大小写不敏感地归一到规范写法; 非法值退回 "inherit" 并记一条 ——
@@ -88,12 +147,11 @@ std::string normalize_log_level(const std::string& raw)
 LoaderConfig load_config(const std::wstring& config_path)
 {
     LoaderConfig cfg;
-    const std::string env_profile = profile_from_env();
 
     const std::string text = read_file(config_path);
     if (text.empty())   // 无配置文件 = 全默认(加载器启用)
     {
-        cfg.profile = env_profile;
+        apply_env_overrides(cfg);
         return cfg;
     }
 
@@ -106,7 +164,7 @@ LoaderConfig load_config(const std::wstring& config_path)
         // 新实现一旦语法不合法就整体用默认值。等价性测试里对此有专门的用例(见 tests\native)。
         log_line("[config] warning: failed to parse doorstop_config.json, using ALL defaults; "
                  "check JSON syntax (// comments are allowed; trailing commas, single quotes and unbalanced quotes fail)");
-        cfg.profile = env_profile;
+        apply_env_overrides(cfg);
         return cfg;
     }
 
@@ -186,12 +244,7 @@ LoaderConfig load_config(const std::wstring& config_path)
     cfg.profile = jsonc::str(j, "profile", cfg.profile);
     // 多 profile: 是否在游戏窗口标题后追加 profile 名。缺失/损坏走默认(开启)。
     cfg.profileWindowTitle = jsonc::boolean(j, "profileWindowTitle", cfg.profileWindowTitle);
-    if (!env_profile.empty())
-    {
-        // 环境变量优先: 同一个安装目录可以用不同启动脚本开不同 profile, 不用改配置。
-        cfg.profile = env_profile;
-        log_line("[config] profile=" + cfg.profile + " (from CESIUM_PROFILE)");
-    }
+    apply_env_overrides(cfg);
 
     // 记录加载到的配置, 便于排查
     log_line("[config] enabled=" + std::string(cfg.enabled ? "true" : "false"));

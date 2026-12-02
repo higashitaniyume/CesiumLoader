@@ -129,10 +129,14 @@ struct LoaderConfig
 
     // Steam 自杀门绕过(见 steamhack.h)。默认**关** —— 正常由 Steam 启动时用不到;
     // 需要"不开 Steam 也能进游戏"时再手动打开。
+    // 环境变量 CESIUM_STEAM_BYPASS ("1"/"true" 或 "0"/"false") 优先于本字段及
+    // steamBypassMatchmaking / steamBypassLobbyQuery (多开按实例隔离用, 不必改配置文件)。
     bool steamBypassEnabled = false;
 
     // TapTap 版(测试版)绕过(见 taptaphack.h)。默认**关** —— TapTap 是托管 async 链,
     // 只做 IsLaunchedFromTapTapPC + Restart 两个 hook, 在 Steam 版上自然不命中, 不影响原行为。
+    // 环境变量 CESIUM_TAPTAP_BYPASS ("1"/"true" 或 "0"/"false") 优先于本字段及
+    // tapTapBypassRestartCheck (多开按实例隔离用, 不必改配置文件)。
     bool tapTapBypassEnabled = false;
 
     // TapTap 附加保险(默认关): 让 taptap_api.dll 的 TapSDK_RestartAppIfNecessary 恒返回 0。
