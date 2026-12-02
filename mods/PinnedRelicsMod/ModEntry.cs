@@ -14,11 +14,11 @@ namespace PinnedRelicsMod
     {
         private volatile Settings _settings;
         private RelicOverlay _overlay;
-        private float _nextRefresh, _nextWarning;
+        private float _nextRefresh, _nextWarning, _nextHover;
         private bool _reset, _reportedDetail;
 
         public override string Name => "关键筹码置顶";
-        public override string Version => "1.2.2";
+        public override string Version => "1.3.0";
         public override string Author => "Aperfish";
         public override string Description => "在左侧对应玩家的星币下方横排显示指定筹码图标。";
 
@@ -30,7 +30,7 @@ namespace PinnedRelicsMod
             _overlay.OnShown = message => Log.Info(message);
             _overlay.OnProblem = message => Log.Warn(message);
             _overlay.OnDiag = message => Log.Info(message);
-            Log.Info("关键筹码置顶 1.2.2：使用游戏原生筹码图案和品质 UI，无外置图片；保留原有大小和位置配置。");
+            Log.Info("关键筹码置顶 1.3.0：使用游戏原生筹码图案和品质 UI；条件型筹码未生效时显示灰色，悬停显示筹码名称。");
         }
 
         public override void OnConfigChanged() { LoadSettings(); }
@@ -54,6 +54,12 @@ namespace PinnedRelicsMod
         {
             if (_overlay == null || _settings == null) return;
             float now = UnityTime.RealtimeSinceStartup;
+            if (now >= _nextHover)
+            {
+                _nextHover = now + 0.05f;
+                try { _overlay.Hover(now, _settings.Enabled); }
+                catch { _overlay.HideTooltip(); }
+            }
             if (now < _nextRefresh) return;
             _nextRefresh = now + 0.2f;
             try

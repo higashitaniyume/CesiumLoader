@@ -12,13 +12,17 @@ namespace PinnedRelicsMod
     internal sealed class GameRelicIcon : IDisposable
     {
         internal readonly GComponent View;
+        internal readonly string Name;
         private readonly UICom_Relic_Quality _quality;
         private readonly TextureLoader _picture;
         private float _lastSize;
+        private bool _gray;
+        internal bool IsGray => _gray;
         internal bool IsLoaded => _picture.texture != null && !_picture.texture.disposed;
 
-        internal GameRelicIcon(int relicId)
+        internal GameRelicIcon(int relicId, string name)
         {
+            Name = name;
             var config = relicId.GetRelicInfoConfigure();
             if (config == null || string.IsNullOrEmpty(config.Icon))
                 throw new InvalidOperationException("游戏没有筹码图标配置：" + relicId);
@@ -67,6 +71,17 @@ namespace PinnedRelicsMod
             float inset = size * 26 / 300;
             _picture.SetXY(inset, inset);
             _picture.SetSize(size - inset * 2, size - inset * 2);
+        }
+
+        /// <summary>Original colours when the effect is in force, FairyGUI's grey filter otherwise.</summary>
+        internal void SetActive(bool active)
+        {
+            bool gray = !active;
+            if (gray == _gray) return;
+            _gray = gray;
+            View.grayed = gray;
+            _quality.grayed = gray;
+            _picture.grayed = gray;
         }
 
         public void Dispose()
