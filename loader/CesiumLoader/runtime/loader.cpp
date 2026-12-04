@@ -29,6 +29,7 @@
 #include "window/windowctl.h"
 #include "window/windowtitle.h"
 #include "audio/audioctl.h"
+#include "assets/assethooks.h"
 #include "mods/modmeta.h"
 #include "logging/logging.h"
 #include "runtime/crashdump.h"
@@ -607,6 +608,10 @@ static DWORD WINAPI boot_thread(LPVOID)
             log_line("[loader] SDK " + name + " load failed: " + (it == last_error.end() ? std::string("unknown") : it->second));
         }
     }
+
+    // 安装 Windows 原生 AOT 资源拦截钩子(必须在 SDK 加载完成后、mods 入口前安装)。
+    // 失败或游戏未含对应模块时只记日志, 绝不阻断后续 mod 加载。
+    cesium::assets::install(boot::safe_il2cpp());
 
     if (!fs::exists(mods))
     {

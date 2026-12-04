@@ -1,0 +1,396 @@
+using System;
+using System.Collections.Generic;
+using CesiumLoader.ContentPatcher;
+using CesiumLoader.SDK.Assets;
+using CesiumLoader.SDK.Logging;
+using Cysharp.Threading.Tasks;
+using FairyGUI;
+using Tools;
+using UI;
+using UnityEngine;
+
+namespace ContentPatcherMod
+{
+    /// <summary>
+    /// 负责处理 Texture / Card 类型的 Load（整图替换）与 EditImage（局部像素拼贴/覆盖）。
+    /// 双端协同：通过 AssetGateway 拦截异步加载，同时维护 TextureManager._cachedTextureDict 以兼容 Windows 无 IL 织入场景。
+    /// </summary>
+    internal sealed class TextureApplier : IDisposable
+    {
+        private sealed class LoadRule
+        {
+            public string AssetKey;
+            public PlannedPatch Patch;
+            public NTexture CachedTexture;
+        }
+
+        private sealed class EditRule
+        {
+            public string AssetKey;
+            public PlannedPatch Patch;
+        }
+
+        private readonly Dictionary<string, LoadRule> _loads = new Dictionary<string, LoadRule>(StringComparer.Ordinal);
+        private readonly Dictionary<string, List<EditRule>> _edits = new Dictionary<string, List<EditRule>>(StringComparer.Ordinal);
+        private readonly Dictionary<string, NTexture> _composited = new Dictionary<string, NTexture>(StringComparer.Ordinal);
+        private readonly HashSet<string> _editingInFlight = new HashSet<string>(StringComparer.Ordinal);
+        private readonly List<NTexture> _ownedTextures = new List<NTexture>();
+        private readonly List<Texture2D> _ownedUnityTextures = new List<Texture2D>();
+        private readonly ModLogger _log;
+
+        private IDisposable _subPre;
+        private IDisposable _subPost;
+
+        public TextureApplier(ModLogger log)
+        {
+            _log = log;
+        }
+
+        public void Install(IList<PlannedPatch> plan)
+        {
+            Dispose();
+
+            for (int i = 0; i < plan.Count; i++)
+            {
+                var p = plan[i];
+                if (!TryResolveTextureTarget(p.Target, out string assetKey)) continue;
+
+                if (string.Equals(p.Action, "Load", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (string.IsNullOrEmpty(p.FromFile)) continue;
+                    _loads[assetKey] = new LoadRule { AssetKey = assetKey, Patch = p };
+                }
+                else if (string.Equals(p.Action, "EditImage", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (string.IsNullOrEmpty(p.FromFile)) continue;
+                    if (!_edits.TryGetValue(assetKey, out var list))
+                    {
+                        list = new List<EditRule>();
+                        _edits[assetKey] = list;
+                    }
+                    list.Add(new EditRule { AssetKey = assetKey, Patch = p });
+                }
+            }
+
+            if (_loads.Count == 0 && _edits.Count == 0) return;
+
+            _subPre = AssetGateway.AddTextureInterceptor(OnBeforeTextureLoad);
+            _subPost = AssetGateway.AddTexturePostProcessor(OnAfterTextureLoaded);
+
+            // 预注入 Load 纹理（保证 Windows 端 TextureManager.AsyncLoad 直接命中缓存）
+            SyncCache();
+            // 预触发 EditImage 纹理合成（仅针对配置了局部修改的少数键）
+            foreach (var key in _edits.Keys)
+            {
+                if (_loads.ContainsKey(key)) continue;
+                EnsureEditCompositedAsync(key).Forget();
+            }
+
+            _log.Info($"TextureApplier 就绪: {_loads.Count} 项 Load, {_edits.Count} 项 EditImage");
+        }
+
+        /// <summary>在 TextureManager 被游戏清空（如切场景）后，按需重新把自定义纹理挂回缓存。</summary>
+        public void SyncCache()
+        {
+            var cache = AssetGateway.GetTextureCache();
+            if (cache == null) return;
+
+            bool refreshedAny = false;
+            foreach (var kv in _loads)
+            {
+                var nTex = GetOrBuildLoadTexture(kv.Value);
+                if (nTex == null) continue;
+                if (cache.TryGetValue(kv.Key, out var existing) && ReferenceEquals(existing, nTex))
+                    continue;
+                if (AssetGateway.InjectTextureCache(kv.Key, nTex))
+                    refreshedAny = true;
+            }
+
+            foreach (var kv in _composited)
+            {
+                if (kv.Value == null || kv.Value.disposed) continue;
+                if (!cache.TryGetValue(kv.Key, out var existing) || existing != kv.Value)
+                {
+                    if (AssetGateway.InjectTextureCache(kv.Key, kv.Value))
+                        refreshedAny = true;
+                }
+            }
+
+            if (refreshedAny)
+                AssetGateway.RefreshVisibleLoaders();
+        }
+
+        private bool OnBeforeTextureLoad(TextureAssetContext ctx)
+        {
+            if (ctx == null || string.IsNullOrEmpty(ctx.Url)) return false;
+
+            if (_composited.TryGetValue(ctx.Url, out var comp) && comp != null && !comp.disposed)
+            {
+                ctx.ResultNTexture = comp;
+                ctx.Handled = true;
+                return true;
+            }
+
+            if (_loads.TryGetValue(ctx.Url, out var rule))
+            {
+                var nTex = GetOrBuildLoadTexture(rule);
+                if (nTex != null)
+                {
+                    ctx.ResultNTexture = nTex;
+                    ctx.Handled = true;
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        private void OnAfterTextureLoaded(TextureLoadedContext ctx)
+        {
+            if (ctx == null || string.IsNullOrEmpty(ctx.Url) || !(ctx.NTexture is NTexture nTex)) return;
+            if (!_edits.TryGetValue(ctx.Url, out var editRules) || editRules.Count == 0) return;
+
+            NTexture result = ApplyEdits(ctx.Url, nTex.nativeTexture, editRules);
+            if (result != null)
+            {
+                ctx.NTexture = result;
+                ctx.Modified = true;
+            }
+        }
+
+        private async UniTaskVoid EnsureEditCompositedAsync(string assetKey)
+        {
+            if (_editingInFlight.Contains(assetKey)) return;
+            _editingInFlight.Add(assetKey);
+            try
+            {
+                if (AssetGateway.TryGetCachedTexture(assetKey, out var cached) && cached?.nativeTexture != null)
+                {
+                    if (_edits.TryGetValue(assetKey, out var rules))
+                    {
+                        var edited = ApplyEdits(assetKey, cached.nativeTexture, rules);
+                        if (edited != null)
+                        {
+                            AssetGateway.InjectTextureCache(assetKey, edited);
+                            AssetGateway.RefreshVisibleLoaders(assetKey);
+                        }
+                    }
+                    return;
+                }
+
+                var handle = await AddressableHelper.LoadAssetAsync<Texture>(assetKey);
+                if (handle.IsValid() && handle.Result != null && _edits.TryGetValue(assetKey, out var list))
+                {
+                    var edited = ApplyEdits(assetKey, handle.Result, list);
+                    if (edited != null)
+                    {
+                        AssetGateway.InjectTextureCache(assetKey, edited);
+                        AssetGateway.RefreshVisibleLoaders(assetKey);
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                _log.Debug($"EditImage 预合成跳过 ({assetKey}): {ex.Message}");
+            }
+            finally
+            {
+                _editingInFlight.Remove(assetKey);
+            }
+        }
+
+        private NTexture GetOrBuildLoadTexture(LoadRule rule)
+        {
+            if (rule.CachedTexture != null && !rule.CachedTexture.disposed)
+                return rule.CachedTexture;
+
+            try
+            {
+                byte[] bytes = rule.Patch.Pack.Source.ReadBytes(rule.Patch.FromFile);
+                bool hasEdits = _edits.ContainsKey(rule.AssetKey);
+                NTexture nTex = AssetGateway.CreateNTexture(bytes, rule.AssetKey, readable: hasEdits);
+                if (nTex == null) return null;
+
+                _ownedTextures.Add(nTex);
+                if (nTex.nativeTexture is Texture2D t2d) _ownedUnityTextures.Add(t2d);
+
+                if (hasEdits && _edits.TryGetValue(rule.AssetKey, out var edits))
+                {
+                    var edited = ApplyEdits(rule.AssetKey, nTex.nativeTexture, edits);
+                    if (edited != null)
+                    {
+                        rule.CachedTexture = edited;
+                        return edited;
+                    }
+                }
+
+                rule.CachedTexture = nTex;
+                return nTex;
+            }
+            catch (Exception ex)
+            {
+                _log.Warn($"读取贴图失败 ({rule.Patch.Pack.Manifest.Id} -> {rule.Patch.FromFile}): {ex.Message}");
+                return null;
+            }
+        }
+
+        private NTexture ApplyEdits(string assetKey, Texture baseTex, List<EditRule> rules)
+        {
+            if (baseTex == null || rules == null || rules.Count == 0) return null;
+            Texture current = baseTex;
+            Texture2D latestGenerated = null;
+
+            for (int i = 0; i < rules.Count; i++)
+            {
+                var p = rules[i].Patch;
+                try
+                {
+                    byte[] overlayBytes = p.Pack.Source.ReadBytes(p.FromFile);
+                    var overlayN = AssetGateway.CreateNTexture(overlayBytes, "overlay_" + assetKey, readable: true);
+                    if (!(overlayN?.nativeTexture is Texture2D overlayTex)) continue;
+
+                    Texture2D croppedOverlay = overlayTex;
+                    bool createdCrop = false;
+                    try
+                    {
+                        if (p.Entry.FromArea != null && p.Entry.FromArea.Width > 0 && p.Entry.FromArea.Height > 0)
+                        {
+                            croppedOverlay = CropTopOrigin(overlayTex, p.Entry.FromArea);
+                            createdCrop = croppedOverlay != null && !ReferenceEquals(croppedOverlay, overlayTex);
+                        }
+
+                        ImagePatchRect? toRect = null;
+                        if (p.Entry.ToArea != null && p.Entry.ToArea.Width > 0 && p.Entry.ToArea.Height > 0)
+                            toRect = new ImagePatchRect(p.Entry.ToArea.X, p.Entry.ToArea.Y, p.Entry.ToArea.Width, p.Entry.ToArea.Height);
+
+                        var mode = string.Equals(p.Entry.PatchMode, "Replace", StringComparison.OrdinalIgnoreCase)
+                            ? ImagePatchMode.Replace
+                            : ImagePatchMode.Overlay;
+
+                        Texture2D next = AssetGateway.CompositeTexture(current, croppedOverlay, toRect, mode, assetKey);
+                        if (next != null)
+                        {
+                            if (latestGenerated != null) UnityEngine.Object.Destroy(latestGenerated);
+                            latestGenerated = next;
+                            current = next;
+                        }
+                    }
+                    finally
+                    {
+                        if (createdCrop && croppedOverlay != null) UnityEngine.Object.Destroy(croppedOverlay);
+                        if (!overlayN.disposed)
+                        {
+                            overlayN.destroyMethod = DestroyMethod.Destroy;
+                            overlayN.Dispose();
+                        }
+                    }
+                }
+                catch (Exception ex)
+                {
+                    _log.Warn($"EditImage 应用失败 ({p.Pack.Manifest.Id} -> {p.FromFile}): {ex.Message}");
+                }
+            }
+
+            if (latestGenerated == null) return null;
+            _ownedUnityTextures.Add(latestGenerated);
+            var finalN = new NTexture(latestGenerated);
+            finalN.destroyMethod = DestroyMethod.None;
+            _ownedTextures.Add(finalN);
+            _composited[assetKey] = finalN;
+            return finalN;
+        }
+
+        private static Texture2D CropTopOrigin(Texture2D src, ContentAreaRect area)
+        {
+            int x = Math.Max(0, Math.Min(src.width - 1, area.X));
+            int w = Math.Max(1, Math.Min(src.width - x, area.Width));
+            int h = Math.Max(1, Math.Min(src.height - Math.Max(0, area.Y), area.Height));
+            int unityY = Math.Max(0, src.height - area.Y - h);
+            var pixels = src.GetPixels(x, unityY, w, h);
+            var dst = new Texture2D(w, h, TextureFormat.RGBA32, false);
+            dst.SetPixels(pixels);
+            dst.Apply(false, false);
+            return dst;
+        }
+
+        private static bool TryResolveTextureTarget(string target, out string assetKey)
+        {
+            assetKey = null;
+            if (string.IsNullOrWhiteSpace(target)) return false;
+
+            if (target.StartsWith("Texture:", StringComparison.OrdinalIgnoreCase))
+            {
+                assetKey = target.Substring("Texture:".Length).Trim();
+                return assetKey.Length > 0;
+            }
+            if (target.StartsWith("Card:", StringComparison.OrdinalIgnoreCase))
+            {
+                string id = target.Substring("Card:".Length).Trim();
+                if (id.Length == 0) return false;
+                assetKey = id.StartsWith("UT_", StringComparison.OrdinalIgnoreCase) ? id : "UT_HandCard_" + id;
+                return true;
+            }
+            if (target.StartsWith("CardSfw:", StringComparison.OrdinalIgnoreCase))
+            {
+                string id = target.Substring("CardSfw:".Length).Trim();
+                if (id.Length == 0) return false;
+                assetKey = "UT_HandCard_" + id + "_sfw";
+                return true;
+            }
+            return false;
+        }
+
+        public void Dispose()
+        {
+            _subPre?.Dispose();
+            _subPre = null;
+            _subPost?.Dispose();
+            _subPost = null;
+
+            var cache = AssetGateway.GetTextureCache();
+            if (cache != null)
+            {
+                foreach (var key in _loads.Keys)
+                {
+                    if (cache.TryGetValue(key, out var cur) && _ownedTextures.Contains(cur))
+                        cache.Remove(key);
+                }
+                foreach (var key in _composited.Keys)
+                {
+                    if (cache.TryGetValue(key, out var cur) && _ownedTextures.Contains(cur))
+                        cache.Remove(key);
+                }
+                AssetGateway.RefreshVisibleLoaders();
+            }
+
+            _loads.Clear();
+            _edits.Clear();
+            _composited.Clear();
+            _editingInFlight.Clear();
+
+            for (int i = 0; i < _ownedTextures.Count; i++)
+            {
+                try
+                {
+                    var nt = _ownedTextures[i];
+                    if (nt != null && !nt.disposed)
+                    {
+                        nt.destroyMethod = DestroyMethod.Destroy;
+                        nt.Dispose();
+                    }
+                }
+                catch { }
+            }
+            _ownedTextures.Clear();
+
+            for (int i = 0; i < _ownedUnityTextures.Count; i++)
+            {
+                try
+                {
+                    if (_ownedUnityTextures[i] != null) UnityEngine.Object.Destroy(_ownedUnityTextures[i]);
+                }
+                catch { }
+            }
+            _ownedUnityTextures.Clear();
+        }
+    }
+}

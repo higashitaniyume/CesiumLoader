@@ -22,6 +22,7 @@
     <Project Path="mods/CrashProbeMod/CrashProbeMod.csproj" />
     <Project Path="mods/CharacterSkinMod/CharacterSkinMod.csproj" />
     <Project Path="mods/CombatOddsMod/CombatOddsMod.csproj" />
+    <Project Path="mods/ContentPatcherMod/ContentPatcherMod.csproj" />
     <Project Path="mods/DiagnosticsMod/DiagnosticsMod.csproj" />
     <Project Path="mods/ExtremeDifficultyMod/ExtremeDifficultyMod.csproj" />
     <Project Path="mods/FacingHighlightMod/FacingHighlightMod.csproj" />
@@ -46,6 +47,7 @@
     <Project Path="tests/CardSkinMod.Tests/CardSkinMod.Tests.csproj" />
     <Project Path="tests/CharacterTransparencyMod.Tests/CharacterTransparencyMod.Tests.csproj" />
     <Project Path="tests/CombatOddsMod.Tests/CombatOddsMod.Tests.csproj" />
+    <Project Path="tests/ContentPatcherMod.Tests/ContentPatcherMod.Tests.csproj" />
     <Project Path="tests/ForkDirectionMod.Tests/ForkDirectionMod.Tests.csproj" />
     <Project Path="tests/FontMod.Tests/FontMod.Tests.csproj" />
     <Project Path="tests/HideHudMod.Tests/HideHudMod.Tests.csproj" />

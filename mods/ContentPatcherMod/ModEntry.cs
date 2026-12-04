@@ -1,0 +1,279 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using CesiumLoader.ContentPatcher;
+using CesiumLoader.SDK;
+using CesiumLoader.SDK.Assets;
+using CesiumLoader.SDK.Configuration;
+using CesiumLoader.SDK.Logging;
+using CesiumLoader.SDK.Manifests;
+using CesiumLoader.SDK.Mods;
+using UnityEngine.SceneManagement;
+
+[assembly: ModManifest(
+    "Content Patcher",
+    "1.0.0",
+    "CesiumLoader",
+    "通用声明式资源补丁引擎：读取内容包目录，统一覆盖 2D 贴图/拼贴、配表文本、音效语音、人物动作图集与 .usm 视频",
+    Permissions = ModPermission.ReadGameState | ModPermission.UI | ModPermission.ModifyGameState | ModPermission.FileWrite,
+    SdkVersion = "4.1.14",
+    Platforms = ModPlatform.Windows | ModPlatform.Android)]
+
+namespace ContentPatcherMod
+{
+    public sealed class ModEntry : ModBase
+    {
+        public override string Name => "ContentPatcher";
+        public override string Version => "1.0.0";
+
+        private TextureApplier _textures;
+        private DataApplier _data;
+        private AudioApplier _audio;
+        private VideoApplier _video;
+        private CharacterAnimApplier _anims;
+        private readonly List<IContentPackSource> _openSources = new List<IContentPackSource>();
+        private ContentPatcherSettings _settings = new ContentPatcherSettings();
+        private bool _initialized;
+        private long _nextCacheCheckTicks;
+
+        public static void Main()
+        {
+            SdkManifest.ExportSidecar();
+            Run(new ModEntry(), tag: "ContentPatcher");
+        }
+
+        public override void OnInitialize()
+        {
+            AssetGateway.EnsureRuntimeHooks();
+            _textures = new TextureApplier(Log);
+            _data = new DataApplier(Log);
+            _audio = new AudioApplier(Log);
+            _video = new VideoApplier(Log);
+            _anims = new CharacterAnimApplier(Log);
+
+            if (Config != null)
+            {
+                if (ContentPatcherConfigDocs.Apply(Config)) Config.SaveIfDirty();
+            }
+
+            ReloadAllPacks();
+            _initialized = true;
+        }
+
+        public override void OnConfigChanged()
+        {
+            if (!_initialized) return;
+            Log.Info("检测到配置变更，正在重新规划并热重载内容包...");
+            ReloadAllPacks();
+        }
+
+        public override void OnSceneLoaded(Scene scene, LoadSceneMode mode)
+        {
+            _textures?.SyncCache();
+            _video?.ScanVisibleCards();
+        }
+
+        public override void OnLateUpdate()
+        {
+            if (!_initialized || !_settings.Enabled) return;
+
+            _anims?.StepFrame();
+
+            long now = DateTime.UtcNow.Ticks;
+            if (now >= _nextCacheCheckTicks)
+            {
+                _nextCacheCheckTicks = now + TimeSpan.TicksPerMillisecond * 500;
+                _textures?.SyncCache();
+                _video?.ScanVisibleCards();
+            }
+        }
+
+        private void ReloadAllPacks()
+        {
+            UnloadAppliersAndSources();
+
+            _settings = LoadSettings();
+            if (!_settings.Enabled)
+            {
+                Log.Info("ContentPatcher 已在 config.json 中禁用。");
+                return;
+            }
+
+            string packsDir = SdkPath.ContentPacksDirectory;
+            if (!Directory.Exists(packsDir))
+            {
+                try { Directory.CreateDirectory(packsDir); } catch { }
+                Log.Info("内容包目录为空: " + packsDir);
+                return;
+            }
+
+            var discovered = DiscoverPacks(packsDir);
+            var sorted = ContentPackPlanner.SortPacks(discovered, out var warnings, out var skipped);
+            for (int i = 0; i < warnings.Count; i++) Log.Warn(warnings[i]);
+            if (skipped.Count > 0) Log.Info($"已跳过 {skipped.Count} 个不满足依赖或重复的内容包");
+
+            var baseTokens = BuildRuntimeTokens();
+            var planWarnings = new List<string>();
+            var plan = ContentPackPlanner.BuildPlan(
+                sorted,
+                baseTokens,
+                json => CesiumJson.Deserialize<ContentPatchDocument>(json),
+                planWarnings);
+            for (int i = 0; i < planWarnings.Count; i++) Log.Warn(planWarnings[i]);
+
+            if (_settings.DebugLogging)
+            {
+                for (int i = 0; i < plan.Count; i++)
+                    Log.Debug($"[Plan #{i}] {plan[i].Pack.Manifest.Id} -> {plan[i].Action} {plan[i].Target} ({plan[i].FromFile})");
+            }
+
+            _data.Install(plan);
+            _textures.Install(plan);
+            _audio.Install(plan);
+            _video.Install(plan, _settings.EnableUsmCardVideos);
+            _anims.Install(plan, _settings.FixCharacterFlicker);
+
+            Log.Info($"ContentPatcher 已加载 {sorted.Count} 个内容包，应用 {plan.Count} 条补丁规则 (ILHooks={AssetGateway.IsIlHooksAttached}, NativeHooks={AssetGateway.IsNativeHooksActive})");
+        }
+
+        private List<LoadedContentPack> DiscoverPacks(string packsDir)
+        {
+            var result = new List<LoadedContentPack>();
+            var disabled = new HashSet<string>(_settings.DisabledPacks ?? new List<string>(), StringComparer.OrdinalIgnoreCase);
+
+            foreach (string dir in Directory.GetDirectories(packsDir))
+            {
+                string folderName = Path.GetFileName(dir);
+                if (string.IsNullOrEmpty(folderName) || folderName.StartsWith(".", StringComparison.Ordinal)) continue;
+                try
+                {
+                    var src = new DirectoryContentPackSource(dir);
+                    if (!TryLoadPackFromSource(src, folderName, disabled, out var loaded))
+                    {
+                        src.Dispose();
+                        continue;
+                    }
+                    _openSources.Add(src);
+                    result.Add(loaded);
+                }
+                catch (Exception ex)
+                {
+                    Log.Warn($"加载目录内容包失败 ({folderName}): {ex.Message}");
+                }
+            }
+
+            foreach (string file in Directory.GetFiles(packsDir))
+            {
+                string ext = Path.GetExtension(file);
+                if (!string.Equals(ext, ".zip", StringComparison.OrdinalIgnoreCase) &&
+                    !string.Equals(ext, ".cskin", StringComparison.OrdinalIgnoreCase))
+                    continue;
+
+                Log.Warn($"跳过未解压的内容包压缩文件 ({Path.GetFileName(file)}): 请解压为子文件夹后放入 content-packs/");
+            }
+
+            return result;
+        }
+
+        private bool TryLoadPackFromSource(
+            IContentPackSource src,
+            string fallbackId,
+            HashSet<string> disabled,
+            out LoadedContentPack loaded)
+        {
+            loaded = null;
+            if (!src.Exists("manifest.json") || !src.Exists("content.json"))
+                return false;
+
+            var manifest = CesiumJson.Deserialize<ContentPackManifest>(src.ReadText("manifest.json"));
+            ContentPackRules.ValidateManifest(manifest, fallbackId);
+            if (disabled.Contains(manifest.Id))
+            {
+                Log.Info($"内容包已停用，跳过: {manifest.Id}");
+                return false;
+            }
+
+            var doc = CesiumJson.Deserialize<ContentPatchDocument>(src.ReadText("content.json"));
+            if (doc == null) return false;
+
+            Dictionary<string, string> userOverrides = null;
+            _settings.PackOptions?.TryGetValue(manifest.Id, out userOverrides);
+            var effective = ContentPackPlanner.ResolvePackConfig(manifest, userOverrides);
+
+            loaded = new LoadedContentPack
+            {
+                Source = src,
+                Manifest = manifest,
+                Document = doc,
+                EffectiveConfig = effective
+            };
+            return true;
+        }
+
+        private ContentPatcherSettings LoadSettings()
+        {
+            if (Config == null) return new ContentPatcherSettings();
+            var settings = new ContentPatcherSettings
+            {
+                Enabled = Config.Get("Enabled", true),
+                FixCharacterFlicker = Config.Get("FixCharacterFlicker", true),
+                EnableUsmCardVideos = Config.Get("EnableUsmCardVideos", true),
+                DebugLogging = Config.Get("DebugLogging", false),
+                DisabledPacks = Config.Get("DisabledPacks", new List<string>()) ?? new List<string>(),
+                PackOptions = Config.Get("PackOptions", new Dictionary<string, Dictionary<string, string>>())
+                    ?? new Dictionary<string, Dictionary<string, string>>()
+            };
+            // 确保默认字段落盘，方便用户在 Toys 或编辑器里直接开关
+            Config.Set("Enabled", settings.Enabled);
+            Config.Set("FixCharacterFlicker", settings.FixCharacterFlicker);
+            Config.Set("EnableUsmCardVideos", settings.EnableUsmCardVideos);
+            Config.Set("DebugLogging", settings.DebugLogging);
+            Config.Set("DisabledPacks", settings.DisabledPacks);
+            Config.Set("PackOptions", settings.PackOptions);
+            Config.SaveIfDirty();
+            return settings;
+        }
+
+        private static ContentTokenContext BuildRuntimeTokens()
+        {
+            var ctx = new ContentTokenContext();
+            string platform = MobilePlatform.IsAndroid ? "Android" : (MobilePlatform.IsIOS ? "iOS" : "Windows");
+            ctx.Set("Platform", platform);
+            ctx.Set("Language", DetectGameLanguage());
+            return ctx;
+        }
+
+        private static string DetectGameLanguage()
+        {
+            try
+            {
+                var langType = CesiumLoader.SDK.Runtime.RuntimeAssemblyService.FindType("Core.GameSettings");
+                var prop = langType?.GetProperty("CurrentLanguage") ?? langType?.GetProperty("Language");
+                object val = prop?.GetValue(null, null);
+                if (val != null) return val.ToString();
+            }
+            catch { }
+            return "Simplified";
+        }
+
+        private void UnloadAppliersAndSources()
+        {
+            _anims?.Dispose();
+            _video?.Dispose();
+            _audio?.Dispose();
+            _textures?.Dispose();
+            _data?.Dispose();
+            for (int i = 0; i < _openSources.Count; i++)
+            {
+                try { _openSources[i].Dispose(); } catch { }
+            }
+            _openSources.Clear();
+        }
+
+        public override void OnUnload()
+        {
+            _initialized = false;
+            UnloadAppliersAndSources();
+        }
+    }
+}

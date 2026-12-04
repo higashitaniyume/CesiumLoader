@@ -160,6 +160,17 @@ namespace CesiumLoader.SDK.IO
             }
         }
 
+        /// <summary>内容包根目录（&lt;加载器目录&gt;\content-packs）。</summary>
+        public static string ContentPacksDirectory
+        {
+            get
+            {
+                string env = EnvOrNull("CESIUM_CONTENT_PACKS_DIR");
+                if (!string.IsNullOrEmpty(env)) return env;
+                return System.IO.Path.Combine(LoaderDirectory, "content-packs");
+            }
+        }
+
         /// <summary>音频子系统通信目录（&lt;加载器目录&gt;\audio）。</summary>
         public static string AudioDirectory
         {
@@ -392,6 +403,20 @@ namespace CesiumLoader.SDK.IO
         public static string GetAudioSchemePath(string schemeId, params string[] subPaths)
         {
             return CombineInternal(GetAudioSchemeDirectory(schemeId), subPaths);
+        }
+
+        /// <summary>获取指定内容包的目录（&lt;ContentPacksDirectory&gt;\{packId}）。</summary>
+        public static string GetContentPackDirectory(string packId)
+        {
+            if (string.IsNullOrEmpty(packId)) return ContentPacksDirectory;
+            string safe = SanitizeFileName(packId);
+            return System.IO.Path.Combine(ContentPacksDirectory, safe);
+        }
+
+        /// <summary>获取指定内容包目录下的子路径。</summary>
+        public static string GetContentPackPath(string packId, params string[] subPaths)
+        {
+            return CombineInternal(GetContentPackDirectory(packId), subPaths);
         }
 
         // =====================================================================

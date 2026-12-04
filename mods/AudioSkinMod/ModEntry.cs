@@ -28,6 +28,8 @@ namespace AudioSkinMod
             internal AudioSchemeManifest Manifest;
         }
 
+        private readonly List<int> _registeredConfigIds = new List<int>();
+        private readonly List<string> _registeredEventNames = new List<string>();
         private volatile PreparedScheme _preparedScheme;
         private AudioSkinSettings _settings;
         private string _loadedScheme = string.Empty;
@@ -117,7 +119,12 @@ namespace AudioSkinMod
             {
                 string active = Config.GetString("activeScheme", _settings.ActiveScheme);
                 bool enabled = Config.GetBool("enabled", _settings.Enabled);
-                if (active != _loadedScheme || enabled != _settings.Enabled)
+                if (!enabled && !_settings.Enabled)
+                    return;
+
+                bool enabledChanged = enabled != _settings.Enabled;
+                bool schemeChanged = enabled && active != _loadedScheme;
+                if (enabledChanged || schemeChanged)
                 {
                     _settings.ActiveScheme = active;
                     _settings.Enabled = enabled;
@@ -127,7 +134,7 @@ namespace AudioSkinMod
                     }
                     else
                     {
-                        AudioService.ClearReplacements();
+                        ClearOwnRules();
                         AudioService.ClearBgmOverride();
                         _loadedScheme = string.Empty;
                         SdkLog.Info("AudioSkin", "AudioSkinMod disabled dynamically.");
@@ -138,8 +145,9 @@ namespace AudioSkinMod
 
         public override void OnUnload()
         {
-            AudioService.ClearReplacements();
-            AudioService.ClearBgmOverride();
+            bool hadRules = _registeredConfigIds.Count > 0 || _registeredEventNames.Count > 0;
+            ClearOwnRules();
+            if (hadRules) AudioService.ClearBgmOverride();
             AudioEvents.AfterSoundPlay -= OnAfterSoundPlay;
             AudioEvents.BeforeBgmPlay -= OnBeforeBgmPlay;
             SdkLog.Info("AudioSkin", "AudioSkinMod unloaded.");
@@ -164,7 +172,7 @@ namespace AudioSkinMod
 
         public void ApplyActiveScheme(string schemeId)
         {
-            AudioService.ClearReplacements();
+            ClearOwnRules();
             AudioService.ClearBgmOverride();
             _loadedScheme = string.Empty;
 
@@ -215,7 +223,7 @@ namespace AudioSkinMod
                         }
                         else if (action == "redirect" && rule.RedirectId > 0 && rule.ConfigId > 0)
                         {
-                            AudioService.RegisterReplacement(AudioReplacementRule.Redirect(rule.ConfigId, rule.RedirectId));
+                            Register(AudioReplacementRule.Redirect(rule.ConfigId, rule.RedirectId), isBgm: false);
                             redirectCount++;
                         }
                         else if (action == "replace" && !string.IsNullOrEmpty(rule.File))
@@ -275,6 +283,21 @@ namespace AudioSkinMod
             }
 
             AudioService.RegisterReplacement(rule);
+            if (rule.TargetConfigId > 0)
+                _registeredConfigIds.Add(rule.TargetConfigId);
+            if (!string.IsNullOrEmpty(rule.TargetEventName))
+                _registeredEventNames.Add(rule.TargetEventName);
+        }
+
+        private void ClearOwnRules()
+        {
+            for (int i = 0; i < _registeredConfigIds.Count; i++)
+                AudioService.UnregisterReplacement(_registeredConfigIds[i]);
+            _registeredConfigIds.Clear();
+
+            for (int i = 0; i < _registeredEventNames.Count; i++)
+                AudioService.UnregisterReplacement(_registeredEventNames[i]);
+            _registeredEventNames.Clear();
         }
 
         private static string ResolveManifestPath(string directory)

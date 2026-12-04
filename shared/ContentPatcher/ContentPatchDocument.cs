@@ -1,0 +1,89 @@
+using System;
+using System.Collections.Generic;
+
+namespace CesiumLoader.ContentPatcher
+{
+    public sealed class ContentPatchDocument
+    {
+        public string Format { get; set; } = "1.0";
+        public List<DynamicTokenEntry> DynamicTokens { get; set; } = new List<DynamicTokenEntry>();
+        public List<ContentPatchEntry> Changes { get; set; } = new List<ContentPatchEntry>();
+    }
+
+    public sealed class DynamicTokenEntry
+    {
+        public string Name { get; set; } = "";
+        public string Value { get; set; } = "";
+        public Dictionary<string, string> When { get; set; } = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+    }
+
+    public sealed class ContentAreaRect
+    {
+        public int X { get; set; }
+        public int Y { get; set; }
+        public int Width { get; set; }
+        public int Height { get; set; }
+    }
+
+    public sealed class ContentPatchEntry
+    {
+        public string LogName { get; set; } = "";
+        /// <summary>Load / EditImage / EditData / Include</summary>
+        public string Action { get; set; } = "";
+        /// <summary>
+        /// Texture:&lt;Key&gt; | Card:&lt;Id&gt; | CardFull:&lt;Id&gt; | Video:&lt;Key&gt; | CardVideo:&lt;Id&gt; |
+        /// CardVideoFull:&lt;Id&gt; | Audio:&lt;IdOrName&gt; | Data:&lt;Table[/Id]&gt; | CharacterAnim:&lt;Hero[:Skin]/Action&gt;
+        /// </summary>
+        public string Target { get; set; } = "";
+        public string FromFile { get; set; } = "";
+        public ContentAreaRect FromArea { get; set; }
+        public ContentAreaRect ToArea { get; set; }
+        /// <summary>Overlay | Replace</summary>
+        public string PatchMode { get; set; } = "Overlay";
+
+        /// <summary>EditData 对单条记录的字段补丁。</summary>
+        public Dictionary<string, object> Fields { get; set; } = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);
+        /// <summary>EditData 对多条记录（Key=ID）的批量字段补丁。</summary>
+        public Dictionary<string, Dictionary<string, object>> Entries { get; set; } = new Dictionary<string, Dictionary<string, object>>(StringComparer.OrdinalIgnoreCase);
+
+        public Dictionary<string, string> When { get; set; } = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        /// <summary>Early | Default | Late，或数字字符串（越小越早）。</summary>
+        public string Priority { get; set; } = "Default";
+        public bool Enabled { get; set; } = true;
+
+        // 音频参数
+        /// <summary>Sfx | Voice | Bgm | Custom</summary>
+        public string Channel { get; set; } = "Sfx";
+        public float Volume { get; set; } = 1.0f;
+
+        // 人物动作 / 图集参数
+        public float Fps { get; set; } = 30f;
+        public bool Loop { get; set; } = true;
+        public List<string> Frames { get; set; } = new List<string>();
+        public string AtlasFile { get; set; } = "";
+        public string AtlasData { get; set; } = "";
+        public int Cols { get; set; }
+        public int Rows { get; set; }
+        public int FrameCount { get; set; }
+        public int CellWidth { get; set; }
+        public int CellHeight { get; set; }
+        public float PivotX { get; set; } = 0.5f;
+        public float PivotY { get; set; } = 0.1f;
+        public float PixelsPerUnit { get; set; } = 100f;
+        public float Scale { get; set; } = 1f;
+        public bool UseOriginalSpriteLayout { get; set; } = true;
+
+        // 视频卡面参数
+        public bool FullCard { get; set; }
+    }
+
+    public sealed class ContentPatcherSettings
+    {
+        public bool Enabled { get; set; } = true;
+        public List<string> DisabledPacks { get; set; } = new List<string>();
+        public Dictionary<string, Dictionary<string, string>> PackOptions { get; set; } = new Dictionary<string, Dictionary<string, string>>(StringComparer.OrdinalIgnoreCase);
+        public bool FixCharacterFlicker { get; set; } = true;
+        public bool EnableUsmCardVideos { get; set; } = true;
+        public bool DebugLogging { get; set; } = false;
+    }
+}

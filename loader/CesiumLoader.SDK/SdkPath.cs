@@ -27,6 +27,7 @@ namespace CesiumLoader.SDK
         public static string ConfigsDirectory { get { return Path.ConfigsDirectory; } }
         public static string LogsDirectory { get { return Path.LogsDirectory; } }
         public static string SkinsDirectory { get { return Path.SkinsDirectory; } }
+        public static string ContentPacksDirectory { get { return Path.ContentPacksDirectory; } }
         public static string AudioDirectory { get { return Path.AudioDirectory; } }
         public static string AudioSchemesDirectory { get { return Path.AudioSchemesDirectory; } }
         public static string SpeedDirectory { get { return Path.SpeedDirectory; } }
@@ -55,6 +56,8 @@ namespace CesiumLoader.SDK
         public static string GetAudioPath(params string[] subPaths) { return Path.GetAudioPath(subPaths); }
         public static string GetAudioSchemeDirectory(string schemeId) { return Path.GetAudioSchemeDirectory(schemeId); }
         public static string GetAudioSchemePath(string schemeId, params string[] subPaths) { return Path.GetAudioSchemePath(schemeId, subPaths); }
+        public static string GetContentPackDirectory(string packId) { return Path.GetContentPackDirectory(packId); }
+        public static string GetContentPackPath(string packId, params string[] subPaths) { return Path.GetContentPackPath(packId, subPaths); }
 
         public static string EnsureDirectoryExists(string directoryPath) { return Path.EnsureDirectoryExists(directoryPath); }
         public static string SanitizeFileName(string fileName, char replacement = '_') { return Path.SanitizeFileName(fileName, replacement); }
