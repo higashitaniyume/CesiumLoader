@@ -2,8 +2,11 @@ using System;
 using System.Collections.Generic;
 using System.Text;
 using AstralParty.Agent;
+using CesiumLoader.SDK.Diagnostics;
 using CesiumLoader.SDK.Gameplay;
+using CesiumLoader.SDK.Mods;
 using CesiumLoader.SDK.Speed;
+using CesiumLoader.SDK.UserInterface;
 using Core.Net;
 using GameLogic;
 using party.model;
@@ -48,16 +51,19 @@ namespace AstralParty.AgentMod.Bridge
         {
             long started = AgentBridgeLayout.NowMs();
 
-            // 只读/急停/演练: 一律不发送
-            if (!_settings.EnableActions)
-                return BridgeResult.Failure(cmd.Id, cmd.Tool, AgentBridgeLayout.Code.Rejected,
-                    "桥接处于只读模式 (mods\\AstralParty.AgentMod\\config.json 里 enableActions=false)");
-            if (_settings.PauseActions)
-                return BridgeResult.Failure(cmd.Id, cmd.Tool, AgentBridgeLayout.Code.Paused,
-                    "急停生效中 (agent\\control.json 的 PauseActions=true); 解除后用 astral_resume");
-            if (_settings.DryRun)
-                return BridgeResult.Failure(cmd.Id, cmd.Tool, AgentBridgeLayout.Code.DryRun,
-                    "演练模式 (DryRun=true): 命令已解析但未发送");
+            // 只读/急停/演练: 对局操作一律不发送；只读开发诊断工具不受操作开关限制
+            if (!AgentBridgeLayout.IsReadOnlyTool(cmd.Tool))
+            {
+                if (!_settings.EnableActions)
+                    return BridgeResult.Failure(cmd.Id, cmd.Tool, AgentBridgeLayout.Code.Rejected,
+                        "桥接处于只读模式 (mods\\AstralParty.AgentMod\\config.json 里 enableActions=false)");
+                if (_settings.PauseActions)
+                    return BridgeResult.Failure(cmd.Id, cmd.Tool, AgentBridgeLayout.Code.Paused,
+                        "急停生效中 (agent\\control.json 的 PauseActions=true); 解除后用 astral_resume");
+                if (_settings.DryRun)
+                    return BridgeResult.Failure(cmd.Id, cmd.Tool, AgentBridgeLayout.Code.DryRun,
+                        "演练模式 (DryRun=true): 命令已解析但未发送");
+            }
 
             try
             {
@@ -154,6 +160,15 @@ namespace AstralParty.AgentMod.Bridge
 
                     case AgentBridgeLayout.Tool.AssistVoteSure:
                         return AssistVoteSure(cmd, started);
+
+                    case AgentBridgeLayout.Tool.DevMods:
+                        return DevMods(cmd, started);
+
+                    case AgentBridgeLayout.Tool.DevDiagnostics:
+                        return DevDiagnostics(cmd, started);
+
+                    case AgentBridgeLayout.Tool.DevInspectUi:
+                        return DevInspectUi(cmd, started);
 
                     default:
                         return BridgeResult.Failure(cmd.Id, cmd.Tool, AgentBridgeLayout.Code.UnknownTool,
@@ -1121,6 +1136,68 @@ namespace AstralParty.AgentMod.Bridge
         private BridgeResult Done(BridgeCommand cmd, long started, string detail)
         {
             return BridgeResult.Success(cmd.Id, cmd.Tool, detail, AgentBridgeLayout.NowMs() - started);
+        }
+
+        // ============================== 开发态只读诊断 ==============================
+
+        private BridgeResult DevMods(BridgeCommand cmd, long started)
+        {
+            var mods = ModRegistry.All;
+            var sb = new StringBuilder(256);
+            sb.Append("{\"count\":").Append(mods.Count).Append(",\"mods\":[");
+            for (int i = 0; i < mods.Count; i++)
+            {
+                if (i > 0) sb.Append(',');
+                var m = mods[i];
+                int cfgCount = 0;
+                try { cfgCount = m.Config != null ? m.Config.Count : 0; } catch { }
+                sb.Append('{');
+                sb.Append("\"id\":").Append(JsonEsc(m.ModId));
+                sb.Append(",\"version\":").Append(JsonEsc(m.Version));
+                sb.Append(",\"state\":").Append(JsonEsc(m.State.ToString()));
+                sb.Append(",\"directory\":").Append(JsonEsc(m.Directory));
+                sb.Append(",\"cleaned\":").Append(m.IsCleaned ? "true" : "false");
+                sb.Append(",\"configKeys\":").Append(cfgCount);
+                sb.Append(",\"lastError\":").Append(m.LastError != null ? JsonEsc(m.LastError.GetType().Name + ": " + m.LastError.Message) : "null");
+                sb.Append('}');
+            }
+            sb.Append("]}");
+            return Done(cmd, started, sb.ToString());
+        }
+
+        private BridgeResult DevDiagnostics(BridgeCommand cmd, long started)
+        {
+            string json = SdkDiagnostics.DumpJson();
+            return Done(cmd, started, json ?? "{}");
+        }
+
+        private BridgeResult DevInspectUi(BridgeCommand cmd, long started)
+        {
+            int maxDepth = cmd.GetInt("maxDepth", 4);
+            int maxNodes = cmd.GetInt("maxNodes", 200);
+            string filter = cmd.GetString("filter", null);
+            var snap = FairyGuiHelper.InspectTree(maxDepth, maxNodes, filter);
+            return Done(cmd, started, snap != null ? snap.ToJson() : "{\"available\":false}");
+        }
+
+        private static string JsonEsc(string s)
+        {
+            if (s == null) return "\"\"";
+            var sb = new StringBuilder(s.Length + 2);
+            sb.Append('"');
+            for (int i = 0; i < s.Length; i++)
+            {
+                char c = s[i];
+                if (c == '"') sb.Append("\\\"");
+                else if (c == '\\') sb.Append("\\\\");
+                else if (c == '\n') sb.Append("\\n");
+                else if (c == '\r') sb.Append("\\r");
+                else if (c == '\t') sb.Append("\\t");
+                else if (c < 0x20) sb.Append(' ');
+                else sb.Append(c);
+            }
+            sb.Append('"');
+            return sb.ToString();
         }
 
         private BridgeResult BadArgs(BridgeCommand cmd, string error)

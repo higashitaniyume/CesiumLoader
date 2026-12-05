@@ -5,6 +5,7 @@
     <Platform Name="x86" />
   </Configurations>
   <Folder Name="/loader/">
+    <Project Path="loader/CesiumLoader.Analyzers/CesiumLoader.Analyzers.csproj" />
     <Project Path="loader/CesiumLoader.Bootstrap/CesiumLoader.Bootstrap.csproj" />
     <Project Path="loader/CesiumLoader.SDK/CesiumLoader.SDK.csproj" />
     <Project Path="loader/CesiumLoader/CesiumLoader.vcxproj" Id="a7b3e5d1-9c2f-4e8b-8d4a-1f3c9b7e5a22" />
@@ -42,6 +43,8 @@
     <Project Path="mods/TurnFocusMod/TurnFocusMod.csproj" />
   </Folder>
   <Folder Name="/tests/">
+    <Project Path="tests/CesiumCli.Tests/CesiumCli.Tests.csproj" />
+    <Project Path="tests/CesiumLoader.SDK.Testing.Tests/CesiumLoader.SDK.Testing.Tests.csproj" />
     <Project Path="tests/AstralParty.AgentMod.Tests/AstralParty.AgentMod.Tests.csproj" />
     <Project Path="tests/AstralParty.Mcp.Tests/AstralParty.Mcp.Tests.csproj" />
     <Project Path="tests/CardSkinMod.Tests/CardSkinMod.Tests.csproj" />

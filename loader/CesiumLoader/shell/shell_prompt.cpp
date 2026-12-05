@@ -99,8 +99,33 @@ void raw_write_locked(const std::wstring& text)
     console_unlock();
 }
 
+namespace
+{
+thread_local std::vector<std::string>* g_capture_sink = nullptr;
+}
+
+void begin_capture(std::vector<std::string>* sink)
+{
+    g_capture_sink = sink;
+}
+
+void end_capture()
+{
+    g_capture_sink = nullptr;
+}
+
+bool is_capturing()
+{
+    return g_capture_sink != nullptr;
+}
+
 void print(const std::string& line, WORD color)
 {
+    if (g_capture_sink != nullptr)
+    {
+        g_capture_sink->push_back(line);
+        return;
+    }
     console_set_color(color);
     console_write(line.c_str());
     console_set_color(LOG_DEFAULT);

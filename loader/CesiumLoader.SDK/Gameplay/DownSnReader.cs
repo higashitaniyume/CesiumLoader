@@ -10,18 +10,44 @@ namespace CesiumLoader.SDK.Gameplay
     {
         /// <summary>1002 动作广播(<c>PredictActionS2C</c>)。</summary>
         public const int PredictAction = 1002;
+        /// <summary>1007 战斗快照(<c>BattleS2C</c>)。</summary>
+        public const int Battle = 1007;
+        /// <summary>1016 对局结算(<c>GameFinishS2C</c>)。</summary>
+        public const int GameFinish = 1016;
         /// <summary>1040 属性更新(<c>UpdateHeroAttrS2C</c>, 血量与筹码刷新次数都在这里)。</summary>
         public const int UpdateHeroAttr = 1040;
         /// <summary>1077 击杀消息(<c>KillMessageS2C</c>)。</summary>
         public const int KillMessage = 1077;
+        /// <summary>1109 手牌变化(<c>RoomHeroCardChangeS2C</c>)。</summary>
+        public const int RoomHeroCardChange = 1109;
         /// <summary>1112 筹码同步(<c>SyncRelicsS2C</c>)。</summary>
         public const int SyncRelics = 1112;
+        /// <summary>5020 开局选人(<c>StartGameS2C</c>)。</summary>
+        public const int StartGame = 5020;
+        /// <summary>5028 移动(<c>MoveS2C</c>)。</summary>
+        public const int Move = 5028;
         /// <summary>5030 PVP 商店成交(<c>ShopBuyS2C</c>)。</summary>
         public const int ShopBuy = 5030;
+        /// <summary>5036 战斗出牌(<c>BattleUseCardS2C</c>)。</summary>
+        public const int BattleUseCard = 5036;
+        /// <summary>5038 战斗投骰(<c>BattleThrowDiceS2C</c>)。</summary>
+        public const int BattleThrowDice = 5038;
+        /// <summary>5056 棋盘效果牌/技能(<c>UseEffectCardS2C</c>)。</summary>
+        public const int UseEffectCard = 5056;
+        /// <summary>5068 掷骰结果(<c>ThrowDiceResultS2C</c>)。</summary>
+        public const int ThrowDiceResult = 5068;
+        /// <summary>5074 快速卡/跟牌(<c>UseQuickCardS2C</c>)。</summary>
+        public const int UseQuickCard = 5074;
+        /// <summary>5088 确认角色(<c>AffirmHeroS2C</c>)。</summary>
+        public const int AffirmHero = 5088;
         /// <summary>5212 筹码结果(<c>SelectRelicS2C</c>)。</summary>
         public const int SelectRelic = 5212;
         /// <summary>5216 PVE 商店成交(<c>PVEShopBuyS2C</c>)。</summary>
         public const int PveShopBuy = 5216;
+        /// <summary>5226 匹配成功(<c>MatchSuccessS2C</c>)。</summary>
+        public const int MatchSuccess = 5226;
+        /// <summary>5378 奖励卡选择(<c>SelectRewardCardS2C</c>)。</summary>
+        public const int SelectRewardCard = 5378;
     }
 
     /// <summary>

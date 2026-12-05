@@ -140,6 +140,8 @@ cesium> exit
 
 配置键为 `loader.<字段>` 或 `<ModId>.<键>`，`ls` 列出全部可配置项，`get` / `set` 读写单个键，`help` 查看全部命令。`update` 查看最近一次更新检查的结论（版本、发布页、检查时间），`update check` 立刻重查，`update open` 用默认浏览器打开发布页。`dump` 会立即把当前所有线程栈写一份转储到 `crash\`（写入期间游戏停顿不到 1 秒），用于没有崩溃、也没有卡死时的现场取证。行编辑与常见 shell 一致：方向键移动光标、`Home` / `End`、`Delete`、`Ctrl+W`/`Ctrl+K`/`Ctrl+U` 删词删行，`Tab` 补全命令名与配置键。修改会立即写盘并保留文件原有格式。
 
+启用 `debugShell` 时（即使 `consoleEnabled` 关闭），加载器同时提供仅限本机访问的 Named Pipe 通道 `\\.\pipe\cesium-shell-<pid>`，可通过 `apcsm shell` 或 MCP 工具非交互式查询状态与修改配置。
+
 日志按启动会话分别保存，文件名包含时间与进程 ID；排障时保留对应会话的日志及同次构建的 DLL/PDB。
 
 ## 开发模组
@@ -159,12 +161,16 @@ dotnet tool update -g apcsm
 ```powershell
 # 使用全局工具 apcsm（或自包含 cesium.exe）
 apcsm new MyMod --author YourName --desc "My first mod"
-apcsm build MyMod
-apcsm package MyMod -o MyMod-1.0.0.zip
+apcsm refs MyMod                                  # 拉取/刷新 SDK、分析器与 refs/game/
+apcsm build MyMod --deploy                        # 构建、自动同步 sidecar/config 并部署
+apcsm check MyMod --json                          # 静态与配置一致性预检
+apcsm package MyMod --stable-alias                # 打包分发 zip（含 DLL/PDB/sidecar/config/资源）
+apcsm logs --errors                               # 读取最近一次会话的错误日志
+apcsm shell status                                # 通过 Named Pipe 查询运行中的加载器状态
 apcsm verify <mods_dir>
 ```
 
-模组使用 `netstandard2.0`，以 `{ModId}.ModEntry.Main()` 为入口。脚手架自动生成 SDK 引用、程序集元数据与分发布局；直接使用游戏类型时，将所需热更程序集放入项目 `refs/`。
+模组使用 `netstandard2.0`，以 `{ModId}.ModEntry.Main()` 为入口。脚手架自动附带 `CesiumLoader.SDK.dll`、XML 注释与 Roslyn 静态分析器 `CesiumLoader.Analyzers.dll`（编译期拦截被 HybridCLR AOT 裁剪的 BCL/IO 调用、RPC 重复覆写、同方法 ECall try/catch 与快捷键命名问题），并默认生成模组级 `AGENTS.md` 与 GitHub Actions 发布模板。
 
 SDK 提供生命周期、游戏事件、玩家数据、相机、输入、UI、场景、协程、诊断、帧率与游戏操作 API。加载器依据元数据检查 SDK 版本与依赖，并按依赖顺序加载；单个模组失败会记录日志，不中断其他模组。能力声明用于展示提示，不限制 API 调用。
 
@@ -180,7 +186,8 @@ SDK 提供生命周期、游戏事件、玩家数据、相机、输入、UI、�
 | [窗口焦点](docs/SDK-WindowFocus.md) | 把游戏窗口切到前台并播放提示音的本地 UDP 通道 |
 | [操作](docs/SDK-Actions.md) · [诊断](docs/SDK-Diagnostics.md) | 游戏指令与排障 |
 | [Unity 调用与 ECall 隔离](docs/SDK-UnityInterop.md) | 运行时兼容要求 |
-| [MCP 桥接](mcp/README.md) | 可选 AI 接管组件，默认发布包不包含 |
+| [静态分析器与离线回放测试](docs/SDK-TestingAndAnalyzers.md) | `CesiumLoader.Analyzers`、`[ModConfigDefaults]` 与 `GameEventSimulator` |
+| [MCP 桥接](mcp/README.md) | 可选 AI 接管与开发态只读诊断组件，默认发布包不包含 |
 
 ## 构建与发布
 

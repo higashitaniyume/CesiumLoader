@@ -130,7 +130,9 @@ if (-not $SkipBuild)
     }
 
     # 解包基线可能保留较旧时间戳；必须强制重编，避免增量缓存保留旧游戏枚举常量。
-    Write-Step '2. 构建托管层 (Bootstrap / SDK / mods / cesium CLI)'
+    Write-Step '2. 构建托管层 (Bootstrap / SDK / Analyzers / mods / cesium CLI)'
+    dotnet build 'loader\CesiumLoader.Analyzers\CesiumLoader.Analyzers.csproj' -c Release -t:Rebuild --nologo
+    if ($LASTEXITCODE -ne 0) { throw 'Analyzers 构建失败' }
     dotnet build 'loader\CesiumLoader.Bootstrap\CesiumLoader.Bootstrap.csproj' -c Release -t:Rebuild --nologo
     if ($LASTEXITCODE -ne 0) { throw 'Bootstrap 构建失败' }
     dotnet build 'loader\CesiumLoader.SDK\CesiumLoader.SDK.csproj' -c Release -t:Rebuild --nologo
@@ -378,6 +380,10 @@ Copy-Item 'dist\modloader\AstralParty_ModLoader\sdk\CesiumLoader.SDK.dll' 'sdk-s
 Copy-Item 'loader\CesiumLoader.SDK\LICENSE' 'sdk-staging\LICENSE' -Force
 # XML 文档: 与 dll 同名同目录, 引用该 dll 的项目才能看到注释(cesium new 也会一起复制)。
 Copy-Item 'dist\modloader\AstralParty_ModLoader\sdk\CesiumLoader.SDK.xml' 'sdk-staging\CesiumLoader.SDK.xml' -Force
+if (Test-Path -LiteralPath 'loader\CesiumLoader.Analyzers\bin\Release\netstandard2.0\CesiumLoader.Analyzers.dll')
+{
+    Copy-Item 'loader\CesiumLoader.Analyzers\bin\Release\netstandard2.0\CesiumLoader.Analyzers.dll' 'sdk-staging\CesiumLoader.Analyzers.dll' -Force
+}
 # SDK 的符号一起给: 模组作者单步进 SDK 内部时(比如追 SdkLog/事件派发)才有行号。
 if (Test-Path -LiteralPath 'dist\modloader\AstralParty_ModLoader\sdk\CesiumLoader.SDK.pdb')
 {
@@ -385,6 +391,7 @@ if (Test-Path -LiteralPath 'dist\modloader\AstralParty_ModLoader\sdk\CesiumLoade
 }
 git -c core.quotepath=false ls-files -- 'docs/*.md' | ForEach-Object { Copy-Item -LiteralPath $_ -Destination 'sdk-staging/docs/' -Force }
 if ($LASTEXITCODE -ne 0) { throw '无法枚举 SDK 文档' }
+if (Test-Path -LiteralPath 'AGENTS.md') { Copy-Item -LiteralPath 'AGENTS.md' -Destination 'sdk-staging\AGENTS.md' -Force }
 Copy-Item 'mods\ActivityLogMod\ModEntry.cs', 'mods\ActivityLogMod\AssemblyInfo.cs', 'mods\ActivityLogMod\ActivityLogMod.csproj' 'sdk-staging\examples\ActivityLogMod\' -Force
 $sdkReadme = @(
     "cesium SDK 工具包 $version",
@@ -392,18 +399,22 @@ $sdkReadme = @(
     "其他工具、文档和示例按各自适用的许可使用；本工具包并非整体以 MIT 授权。",
     "",
     "包含:",
-    "- apcsm.exe / cesium.exe → mod 脚手架与包分发 CLI (win-x64 自包含, 无需本机 .NET)",
-    "- CesiumLoader.SDK.dll  → mod 开发引用 (编译期绑定; apcsm new 会自动附带进项目)",
+    "- apcsm.exe / cesium.exe → mod 脚手架、预检、部署、日志、Shell 与打包 CLI (win-x64 自包含, 无需本机 .NET)",
+    "- CesiumLoader.SDK.dll  → mod 开发引用 (编译期绑定; apcsm new / refs 会自动附带进项目)",
     "- CesiumLoader.SDK.xml  → SDK 的 XML 文档 (与 dll 同名: IDE 里悬停/补全可见注释)",
     "- CesiumLoader.SDK.pdb  → SDK 符号 (调试时能单步进 SDK 内部并看到行号)",
+    "- CesiumLoader.Analyzers.dll → Roslyn 编译期静态分析器 (热更裁剪 API / 回调覆盖 / ECall 规范检查)",
+    "- AGENTS.md             → 面向 AI Agent 与开发者的模组开发指南",
     "- docs\                 → SDK 文档",
     "- examples\ActivityLogMod\ → 示例 mod 源码 (行为日志, 最简单)",
     "",
     "快速开始:",
-    "  apcsm new MyMod --author 你 --desc ""第一个mod""   # 生成项目模板(SDK 自动附带)",
+    "  apcsm new MyMod --author 你 --desc ""第一个mod""   # 生成项目模板(自动附带 SDK 与分析器)",
+    "  apcsm refs MyMod                                   # 拉取或刷新 SDK、分析器与游戏热更引用",
     "  apcsm build MyMod                                  # 构建 (需本机 dotnet SDK)",
-    "  apcsm package MyMod -o MyMod-1.0.0.zip             # 打包分发",
-    "  apcsm verify <mods_dir>                            # 离线预检依赖/版本兼容",
+    "  apcsm check MyMod                                  # 离线预检清单、配置与包结构",
+    "  apcsm deploy MyMod                                 # 构建并部署到游戏模组目录",
+    "  apcsm package MyMod -o dist                        # 打包分发",
     "  apcsm --help                                       # 全部命令与帮助"
 ) -join [Environment]::NewLine
 Set-Content -Path 'sdk-staging\README.txt' -Value $sdkReadme -Encoding UTF8

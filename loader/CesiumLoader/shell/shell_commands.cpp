@@ -23,6 +23,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
+#include <mutex>
 #include <string>
 #include <vector>
 
@@ -377,11 +378,21 @@ void cmd_proc(const std::vector<std::string>&)
 
 void cmd_clear(const std::vector<std::string>&)
 {
+    if (term::is_capturing())
+    {
+        print("clear 仅适用于交互式控制台窗口", LOG_DIM);
+        return;
+    }
     term::clear_screen();
 }
 
 void cmd_detach(const std::vector<std::string>&)
 {
+    if (term::is_capturing())
+    {
+        print("detach 仅适用于交互式控制台窗口", LOG_DIM);
+        return;
+    }
     print("shell 已停止; 控制台保留为日志窗口(游戏继续运行)", LOG_YELLOW);
     g_quit = true;
 }
@@ -572,8 +583,15 @@ void cmd_help(const std::vector<std::string>& args)
 
 // ---------- 执行一行 ----------
 
+namespace
+{
+std::mutex g_command_exec_mutex;
+}
+
 void handle_line(const std::string& line)
 {
+    std::lock_guard<std::mutex> lock(g_command_exec_mutex);
+
     const auto parsed = cesium::shell::tokenize(line);
     if (!parsed.ok)
     {

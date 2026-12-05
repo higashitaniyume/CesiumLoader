@@ -144,6 +144,7 @@
     <ClCompile Include="shell\shell_commands.cpp" />
     <ClCompile Include="shell\shell_config.cpp" />
     <ClCompile Include="shell\shell_config_io.cpp" />
+    <ClCompile Include="shell\shell_ipc.cpp" />
     <ClCompile Include="shell\shell_lineedit.cpp" />
     <ClCompile Include="shell\shell_prompt.cpp" />
     <ClCompile Include="speed\speedctl.cpp" />
@@ -182,6 +183,7 @@
     <ClInclude Include="shell\schema.h" />
     <ClInclude Include="shell\shell.h" />
     <ClInclude Include="shell\shell_internal.h" />
+    <ClInclude Include="shell\shell_ipc.h" />
     <ClInclude Include="speed\speedctl.h" />
     <ClInclude Include="speed\speedhack.h" />
     <ClInclude Include="window\request.h" />

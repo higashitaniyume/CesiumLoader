@@ -546,6 +546,28 @@ namespace CesiumLoader.SDK.Configuration
             }
         }
 
+        /// <summary>导出当前配置为格式化 JSON 文本（业务键在前，_comments 在末尾）。</summary>
+        public string ExportJson()
+        {
+            lock (_lock)
+            {
+                object comments;
+                if (_data.TryGetValue(CommentsKey, out comments) && _data.Count > 1)
+                {
+                    // 说明放文件末尾: 用户打开 config.json 时先看到可编辑的值。
+                    var ordered = new Dictionary<string, object>(StringComparer.Ordinal);
+                    foreach (var pair in _data)
+                    {
+                        if (string.Equals(pair.Key, CommentsKey, StringComparison.Ordinal)) continue;
+                        ordered[pair.Key] = pair.Value;
+                    }
+                    ordered[CommentsKey] = comments;
+                    return CesiumJson.SerializePretty(ordered);
+                }
+                return CesiumJson.SerializePretty(_data);
+            }
+        }
+
         /// <summary>保存到磁盘; 返回是否成功。</summary>
         public bool Save()
         {
@@ -553,27 +575,7 @@ namespace CesiumLoader.SDK.Configuration
             {
                 if (string.IsNullOrEmpty(Path)) return false;
 
-                string json;
-                lock (_lock)
-                {
-                    object comments;
-                    if (_data.TryGetValue(CommentsKey, out comments) && _data.Count > 1)
-                    {
-                        // 说明放文件末尾: 用户打开 config.json 时先看到可编辑的值。
-                        var ordered = new Dictionary<string, object>(StringComparer.Ordinal);
-                        foreach (var pair in _data)
-                        {
-                            if (string.Equals(pair.Key, CommentsKey, StringComparison.Ordinal)) continue;
-                            ordered[pair.Key] = pair.Value;
-                        }
-                        ordered[CommentsKey] = comments;
-                        json = CesiumJson.SerializePretty(ordered);
-                    }
-                    else
-                    {
-                        json = CesiumJson.SerializePretty(_data);
-                    }
-                }
+                string json = ExportJson();
 
                 string dir = System.IO.Path.GetDirectoryName(Path);
                 if (!string.IsNullOrEmpty(dir)) System.IO.Directory.CreateDirectory(dir);

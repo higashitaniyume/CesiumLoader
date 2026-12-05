@@ -13,10 +13,10 @@
 
     <!-- NuGet 包元数据 -->
     <PackageId>apcsm</PackageId>
-    <Version>3.3.2</Version>
+    <Version>4.1.17</Version>
     <Authors>higashitaniyume, ClassicByte</Authors>
     <Company>Hiynet.com</Company>
-    <Description>CesiumLoader CLI tool (apcsm) for Astral Party mod development and packaging.</Description>
+    <Description>CesiumLoader CLI tool (apcsm) for Astral Party mod development, validation, deployment, and packaging.</Description>
     <PackageLicenseExpression>AGPL-3.0-only</PackageLicenseExpression>
     <PackageProjectUrl>https://github.com/higashitaniyume/CesiumLoader</PackageProjectUrl>
     <RepositoryUrl>https://github.com/higashitaniyume/CesiumLoader.git</RepositoryUrl>
@@ -34,7 +34,29 @@
   </ItemGroup>
 
   <ItemGroup>
-    <!-- 依赖 SDK 项目，其程序集与 XML 注释会自动作为 tool 附属依赖打包进包内 -->
+    <!-- 依赖 SDK 与分析器项目 -->
     <ProjectReference Include="..\..\loader\CesiumLoader.SDK\CesiumLoader.SDK.csproj" ReferenceOutputAssembly="true" />
+    <ProjectReference Include="..\..\loader\CesiumLoader.Analyzers\CesiumLoader.Analyzers.csproj" ReferenceOutputAssembly="false" />
   </ItemGroup>
+
+  <Target Name="CopyCesiumCompanionAssets" AfterTargets="Build">
+    <PropertyGroup>
+      <_SdkBinDir>$(MSBuildThisFileDirectory)..\..\loader\CesiumLoader.SDK\bin\$(Configuration)\netstandard2.0\</_SdkBinDir>
+      <_AnalyzerBinDir>$(MSBuildThisFileDirectory)..\..\loader\CesiumLoader.Analyzers\bin\$(Configuration)\netstandard2.0\</_AnalyzerBinDir>
+    </PropertyGroup>
+    <Copy SourceFiles="$(_SdkBinDir)CesiumLoader.SDK.xml" DestinationFolder="$(OutputPath)" SkipUnchangedFiles="true" Condition="Exists('$(_SdkBinDir)CesiumLoader.SDK.xml')" />
+    <Copy SourceFiles="$(_AnalyzerBinDir)CesiumLoader.Analyzers.dll" DestinationFolder="$(OutputPath)" SkipUnchangedFiles="true" Condition="Exists('$(_AnalyzerBinDir)CesiumLoader.Analyzers.dll')" />
+  </Target>
+
+  <Target Name="IncludeCesiumCompanionAssetsForPublish" AfterTargets="ComputeFilesToPublish">
+    <PropertyGroup>
+      <_AnalyzerBinDir>$(MSBuildThisFileDirectory)..\..\loader\CesiumLoader.Analyzers\bin\$(Configuration)\netstandard2.0\</_AnalyzerBinDir>
+    </PropertyGroup>
+    <ItemGroup>
+      <ResolvedFileToPublish Include="$(_AnalyzerBinDir)CesiumLoader.Analyzers.dll" Condition="Exists('$(_AnalyzerBinDir)CesiumLoader.Analyzers.dll')">
+        <RelativePath>CesiumLoader.Analyzers.dll</RelativePath>
+        <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+      </ResolvedFileToPublish>
+    </ItemGroup>
+  </Target>
 </Project>

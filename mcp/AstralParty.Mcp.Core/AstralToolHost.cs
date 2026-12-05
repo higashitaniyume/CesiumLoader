@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
+using System.IO.Pipes;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -244,6 +246,27 @@ namespace AstralParty.Mcp
             Add("astral_resume", "解除急停", false, false,
                 "解除急停(PauseActions=false), 恢复执行动作命令。",
                 "{\"type\":\"object\",\"properties\":{},\"additionalProperties\":false}");
+
+            // ---------- 开发态只读诊断工具（供编码 Agent 与模组开发者调试） ----------
+            Add("astral_dev_mods", "已加载模组快照", true, false,
+                "从游戏内 ModRegistry 获取当前已注册模组的 ID、版本、生命周期状态、目录、配置键数量与最近错误（只读，enableActions=false 时也可用）。",
+                "{\"type\":\"object\",\"properties\":{},\"additionalProperties\":false}");
+
+            Add("astral_dev_diagnostics", "运行时完整诊断快照", true, false,
+                "在游戏主线程采集 SdkDiagnostics.DumpJson()（SDK/Unity 版本、IL2CPP/HybridCLR 状态、活动场景根对象、相机与 UiService 状态；只读，enableActions=false 时也可用）。",
+                "{\"type\":\"object\",\"properties\":{},\"additionalProperties\":false}");
+
+            Add("astral_dev_inspect_ui", "检视当前 FairyGUI 界面树", true, false,
+                "在游戏主线程枚举当前 FairyGUI GRoot 打开的窗口/组件树（名称、路径、类型、资源包条目、坐标尺寸、文本预览与当前鼠标悬停节点；只读，enableActions=false 时也可用）。",
+                "{\"type\":\"object\",\"properties\":{\"maxDepth\":{\"type\":\"integer\",\"description\":\"最大递归深度(1..12, 默认 4)\"},\"maxNodes\":{\"type\":\"integer\",\"description\":\"最大返回节点数(1..1000, 默认 200)\"},\"filter\":{\"type\":\"string\",\"description\":\"可选: 按名称/类型/资源 URL 子串过滤\"}},\"additionalProperties\":false}");
+
+            Add("astral_dev_logs", "读取加载器最新会话日志", true, false,
+                "进程外直接读取 AstralParty_ModLoader\\logs\\ 下最近一次启动会话的引导、行为与错误日志尾部（不依赖游戏进入对局或心跳存活）。",
+                "{\"type\":\"object\",\"properties\":{\"gameDir\":{\"type\":\"string\",\"description\":\"可选: 游戏目录或 logs 所在加载器目录(默认读 CESIUM_GAME_DIR 或自动探测 Steam 安装)\"},\"mod\":{\"type\":\"string\",\"description\":\"可选: 按模组名/标签过滤日志行\"},\"errorsOnly\":{\"type\":\"boolean\",\"description\":\"仅返回错误日志与 [ERR]/[WRN] 行\"},\"limit\":{\"type\":\"integer\",\"description\":\"每个日志文件最多返回行数(默认 60, 上限 500)\"}},\"additionalProperties\":false}");
+
+            Add("astral_dev_shell", "向原生 Debug Shell 发送只读/配置命令", true, false,
+                "通过本机 Named Pipe (\\\\.\\pipe\\cesium-shell-<pid>) 向运行中的原生 CesiumLoader 发送命令(仅允许安全命令: status/mods/hooks/env/paths/proc/ls/get/set/reload/log/help/update；禁止 exit/dump)。",
+                "{\"type\":\"object\",\"properties\":{\"command\":{\"type\":\"string\",\"description\":\"要执行的 Debug Shell 命令(如 'status'、'mods --all'、'get loader.logLevel')\"},\"pid\":{\"type\":\"integer\",\"description\":\"可选: 多开时指定目标游戏进程 PID\"}},\"required\":[\"command\"],\"additionalProperties\":false}");
         }
 
         private void Add(string name, string title, bool readOnly, bool destructive, string description, string schemaJson)
@@ -305,6 +328,12 @@ namespace AstralParty.Mcp
                 case "astral_control": return Control(args);
                 case "astral_emergency_stop": return EmergencyStop(args);
                 case "astral_resume": return Resume();
+
+                case "astral_dev_mods": return DevMods();
+                case "astral_dev_diagnostics": return DevDiagnostics();
+                case "astral_dev_inspect_ui": return DevInspectUi(args);
+                case "astral_dev_logs": return DevLogs(args);
+                case "astral_dev_shell": return DevShell(args);
 
                 default:
                     return McpToolResult.Error("未知工具: " + name + "(用 tools/list 看可用工具)");
@@ -759,6 +788,221 @@ namespace AstralParty.Mcp
         {
             _client.WriteControl(null, false, null, "agent 解除急停", "mcp");
             return McpToolResult.Ok("✅ 已解除急停(PauseActions=false), 动作命令恢复执行。");
+        }
+
+        // ============================== 开发态诊断工具 ==============================
+
+        private static readonly HashSet<string> AllowedDevShellCommands = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "status", "mods", "hooks", "env", "paths", "proc", "ls", "get", "set", "reload", "log", "help", "update"
+        };
+
+        private McpToolResult DevMods()
+        {
+            return SendReadOnly(AgentBridgeLayout.Tool.DevMods, null);
+        }
+
+        private McpToolResult DevDiagnostics()
+        {
+            return SendReadOnly(AgentBridgeLayout.Tool.DevDiagnostics, null);
+        }
+
+        private McpToolResult DevInspectUi(JsonElement args)
+        {
+            var dict = new Dictionary<string, object>();
+            if (Has(args, "maxDepth")) dict["maxDepth"] = Int(args, "maxDepth", 4);
+            if (Has(args, "maxNodes")) dict["maxNodes"] = Int(args, "maxNodes", 200);
+            string filter = String(args, "filter");
+            if (!string.IsNullOrWhiteSpace(filter)) dict["filter"] = filter;
+            return SendReadOnly(AgentBridgeLayout.Tool.DevInspectUi, dict);
+        }
+
+        private McpToolResult SendReadOnly(string tool, Dictionary<string, object> args)
+        {
+            var lv = _client.ReadLiveness();
+            if (!lv.Alive)
+            {
+                return McpToolResult.Error("桥接没有心跳(" + (lv.HeartbeatExists ? FormatAge(lv.AgeMs) + " 未更新" : "没有 bridge.json") +
+                                           "), 无法执行游戏内诊断工具 " + tool + "。先用 astral_dev_logs 或 astral_dev_shell 排查。");
+            }
+
+            var res = _client.SendCommand(tool, args, _defaultTimeoutMs);
+            if (res.Ok) return McpToolResult.Ok(res.Detail ?? "{}");
+            return McpToolResult.Error("❌ " + (res.Code ?? "failed") + ": " + (res.Error ?? "未知错误"));
+        }
+
+        private McpToolResult DevLogs(JsonElement args)
+        {
+            string gameDir = String(args, "gameDir");
+            string modFilter = String(args, "mod");
+            bool errorsOnly = Bool(args, "errorsOnly", false);
+            int limit = Int(args, "limit", 60);
+            if (limit < 1) limit = 1;
+            if (limit > 500) limit = 500;
+
+            string logsDir = ResolveLogsDir(gameDir);
+            if (string.IsNullOrEmpty(logsDir) || !Directory.Exists(logsDir))
+            {
+                return McpToolResult.Error("找不到加载器日志目录（请传入 gameDir 或设置环境变量 CESIUM_GAME_DIR）");
+            }
+
+            string[] prefixes = errorsOnly
+                ? new[] { "mod-errors-", "cesium-loader-", "activity-mod-" }
+                : new[] { "cesium-loader-", "bootstrap-", "activity-mod-", "mod-errors-" };
+
+            var sb = new StringBuilder();
+            sb.AppendLine("日志目录: " + logsDir);
+            int matchedFiles = 0;
+
+            foreach (string prefix in prefixes)
+            {
+                string newest = null;
+                DateTime newestTime = DateTime.MinValue;
+                foreach (string f in Directory.GetFiles(logsDir, prefix + "*.log"))
+                {
+                    DateTime t = File.GetLastWriteTimeUtc(f);
+                    if (t > newestTime) { newestTime = t; newest = f; }
+                }
+                if (newest == null) continue;
+                matchedFiles++;
+
+                var lines = ReadLogTail(newest, limit, errorsOnly && prefix != "mod-errors-", modFilter);
+                sb.AppendLine();
+                sb.AppendLine("=== " + Path.GetFileName(newest) + " (" + lines.Count + " 行) ===");
+                for (int i = 0; i < lines.Count; i++) sb.AppendLine(lines[i]);
+            }
+
+            if (matchedFiles == 0) sb.AppendLine("(目录中没有日志文件)");
+            return McpToolResult.Ok(sb.ToString().TrimEnd());
+        }
+
+        private McpToolResult DevShell(JsonElement args)
+        {
+            string command = (String(args, "command") ?? string.Empty).Trim();
+            if (string.IsNullOrEmpty(command))
+                return McpToolResult.Error("缺少 command 参数");
+
+            int space = command.IndexOfAny(new[] { ' ', '\t' });
+            string verb = (space > 0 ? command.Substring(0, space) : command).Trim();
+            if (!AllowedDevShellCommands.Contains(verb))
+            {
+                return McpToolResult.Error("命令 '" + verb + "' 不在 MCP 安全白名单内（允许: status/mods/hooks/env/paths/proc/ls/get/set/reload/log/help/update；禁止 exit/dump/clear/detach）");
+            }
+            if (string.Equals(verb, "update", StringComparison.OrdinalIgnoreCase) &&
+                command.IndexOf("open", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                return McpToolResult.Error("MCP 不允许执行 'update open'（会拉起外部浏览器）");
+            }
+
+            string pipeName = null;
+            if (Has(args, "pid"))
+            {
+                int pid = Int(args, "pid", 0);
+                if (pid <= 0) return McpToolResult.Error("pid 必须为正整数");
+                pipeName = "cesium-shell-" + pid;
+            }
+            else
+            {
+                try
+                {
+                    foreach (string full in Directory.GetFiles(@"\\.\pipe\", "cesium-shell-*"))
+                    {
+                        string name = Path.GetFileName(full);
+                        if (!string.IsNullOrEmpty(name)) { pipeName = name; break; }
+                    }
+                }
+                catch { }
+            }
+
+            if (string.IsNullOrEmpty(pipeName))
+                return McpToolResult.Error("未发现运行中的 CesiumLoader Debug Shell 管道（确认游戏已启动且 debugShell=true）");
+
+            try
+            {
+                using (var client = new NamedPipeClientStream(".", pipeName, PipeDirection.InOut, PipeOptions.None))
+                {
+                    client.Connect(Math.Min(_defaultTimeoutMs, 4000));
+                    if (OperatingSystem.IsWindows())
+                    {
+                        try { client.ReadMode = PipeTransmissionMode.Message; } catch { }
+                    }
+
+                    byte[] req = Encoding.UTF8.GetBytes(command);
+                    client.Write(req, 0, req.Length);
+                    client.Flush();
+
+                    using (var ms = new MemoryStream())
+                    {
+                        byte[] buf = new byte[4096];
+                        do
+                        {
+                            int n = client.Read(buf, 0, buf.Length);
+                            if (n <= 0) break;
+                            ms.Write(buf, 0, n);
+                        }
+                        while (!client.IsMessageComplete);
+
+                        string raw = Encoding.UTF8.GetString(ms.ToArray());
+                        return McpToolResult.Ok(raw);
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                return McpToolResult.Error("连接 Debug Shell 管道 " + pipeName + " 失败: " + ex.Message);
+            }
+        }
+
+        private static string ResolveLogsDir(string gameDir)
+        {
+            var candidates = new List<string>();
+            if (!string.IsNullOrWhiteSpace(gameDir)) candidates.Add(gameDir.Trim());
+            string envGame = Environment.GetEnvironmentVariable("CESIUM_GAME_DIR");
+            if (!string.IsNullOrWhiteSpace(envGame)) candidates.Add(envGame.Trim());
+            candidates.Add(@"C:\Program Files (x86)\Steam\steamapps\common\Astral Party\8vJXn6CN");
+            candidates.Add(@"C:\Program Files (x86)\Steam\steamapps\common\Astral Party\8vJXnINT");
+
+            foreach (string cand in candidates)
+            {
+                if (!Directory.Exists(cand)) continue;
+                if (string.Equals(Path.GetFileName(cand.TrimEnd('\\', '/')), "logs", StringComparison.OrdinalIgnoreCase))
+                    return cand;
+                string directLogs = Path.Combine(cand, "logs");
+                if (Directory.Exists(directLogs)) return directLogs;
+                string loaderLogs = Path.Combine(cand, "AstralParty_ModLoader", "logs");
+                if (Directory.Exists(loaderLogs)) return loaderLogs;
+            }
+            return null;
+        }
+
+        private static List<string> ReadLogTail(string path, int limit, bool onlyErrWarn, string modFilter)
+        {
+            var lines = new List<string>();
+            try
+            {
+                using (var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                using (var sr = new StreamReader(fs))
+                {
+                    while (!sr.EndOfStream)
+                    {
+                        string line = sr.ReadLine();
+                        if (line == null) break;
+                        if (onlyErrWarn && line.IndexOf("[ERR]", StringComparison.OrdinalIgnoreCase) < 0
+                                        && line.IndexOf("[WRN]", StringComparison.OrdinalIgnoreCase) < 0
+                                        && line.IndexOf("error", StringComparison.OrdinalIgnoreCase) < 0
+                                        && line.IndexOf("failed", StringComparison.OrdinalIgnoreCase) < 0)
+                            continue;
+                        if (!string.IsNullOrWhiteSpace(modFilter)
+                            && line.IndexOf(modFilter, StringComparison.OrdinalIgnoreCase) < 0)
+                            continue;
+                        lines.Add(line);
+                    }
+                }
+            }
+            catch { }
+
+            if (lines.Count <= limit) return lines;
+            return lines.GetRange(lines.Count - limit, limit);
         }
 
         // ============================== 公共辅助 ==============================

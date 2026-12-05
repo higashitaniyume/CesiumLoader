@@ -752,7 +752,8 @@ namespace AstralParty.Mcp.Tests
             var hostOnly = new HashSet<string>(StringComparer.Ordinal)
             {
                 "astral_status", "astral_state", "astral_pending", "astral_events",
-                "astral_actions", "astral_control", "astral_emergency_stop", "astral_resume"
+                "astral_actions", "astral_control", "astral_emergency_stop", "astral_resume",
+                "astral_dev_logs", "astral_dev_shell"
             };
 
             // Tool.Prefix 是前缀不是工具名; Tool.Ping 是桥接自检用的原生命令, 故意不暴露成 MCP 工具。
@@ -795,7 +796,8 @@ namespace AstralParty.Mcp.Tests
             {
                 bool readOnlyTool = t.Name == "astral_status" || t.Name == "astral_state" ||
                                     t.Name == "astral_pending" || t.Name == "astral_events" ||
-                                    t.Name == "astral_actions";
+                                    t.Name == "astral_actions" ||
+                                    t.Name.StartsWith("astral_dev_", StringComparison.Ordinal);
                 Assert.Equal(readOnlyTool, t.ReadOnly);
                 Assert.False(t.ReadOnly && t.Destructive, t.Name + " 不能既只读又有破坏性");
                 Assert.False(string.IsNullOrEmpty(t.Description), t.Name + " 必须有说明");

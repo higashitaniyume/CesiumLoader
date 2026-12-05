@@ -1,69 +1,73 @@
 # apcsm (CesiumLoader CLI)
 
-《吉星派对》（Astral Party）CesiumLoader 模组脚手架与管理工具。
+《吉星派对》（Astral Party）CesiumLoader 模组开发、预检、部署、调试与打包工具。
 
 [![NuGet](https://img.shields.io/nuget/v/apcsm.svg)](https://www.nuget.org/packages/apcsm)
 
 ## 安装
 
-作为 .NET 全局工具安装（需要安装 [.NET 8.0 SDK](https://dotnet.microsoft.com/download)）：
+作为 .NET 全局工具安装（需要 [.NET 8.0 SDK](https://dotnet.microsoft.com/download)）：
 
-```shell
+```powershell
 dotnet tool install -g apcsm
-```
-
-更新到最新版：
-
-```shell
 dotnet tool update -g apcsm
 ```
 
-## 快速使用
+## 常用命令
 
 ### 1. 创建新模组项目
 
-```shell
+```powershell
 apcsm new MyMod --author "YourName" --desc "模组描述"
 ```
 
-会自动生成符合规范的项目结构，并自动在项目的 `refs\` 附带配套的 `CesiumLoader.SDK.dll` 与 XML 注释文档，开箱即建。
+自动生成 `.csproj`、`AssemblyInfo.cs`、`ModEntry.cs`（带 `[ModConfigDefaults]` 示例）、`<ModId>.json`、`config.json`、`AGENTS.md` 与 `.github/workflows/release.yml`，并附带 `refs\CesiumLoader.SDK.dll`、`CesiumLoader.SDK.xml` 与 Roslyn 静态分析器 `CesiumLoader.Analyzers.dll`。
 
-### 2. 构建模组
+### 2. 同步 SDK 与游戏热更引用
 
-```shell
-cd MyMod
-apcsm build
+```powershell
+# 从最新 CesiumLoader Release 拉取并校验 SHA-256（支持 --tag / --mirror）
+apcsm refs MyMod
+
+# 或直接从本地 CesiumLoader 仓库复制
+apcsm refs MyMod --source C:\path\to\CesiumLoader
 ```
 
-或者指定目录：
+### 3. 构建、元数据同步与一键部署
 
-```shell
-apcsm build MyMod
+```powershell
+apcsm build MyMod                 # 构建并自动从程序集同步 sidecar 与 config.json 说明
+apcsm build MyMod --deploy        # 构建后一键部署到本机游戏目录（保留已有 config.json）
+apcsm sync MyMod --verify         # 仅校验 sidecar/config 是否与构建产物一致（供 CI 使用）
+apcsm deploy MyMod --region cn    # 单独部署（可用 --game-dir 或 CESIUM_GAME_DIR 指定目录）
 ```
 
-### 3. 打包模组
+### 4. 静态预检与打包分发
 
-```shell
-apcsm package MyMod
+```powershell
+apcsm check MyMod --json          # 检查 HybridCLR 禁用 API、sidecar 一致性、config _comments 与 *Key 命名
+apcsm package MyMod --stable-alias -o dist
 ```
 
-会生成可直接分发给玩家的 zip 压缩包，解压到游戏目录的 `AstralParty_ModLoader\mods\` 即可使用。
+`package` 自动读取 sidecar 中的真实版本号输出 `<ModId>-<version>.zip`（可选同时输出 `<ModId>.zip`），包含 `.dll`、`.pdb`、`<ModId>.json`、`config.json` 以及 `data/`、`sounds/` 附属资源，并执行与 AstralParty.Toys 一致的包结构与大小预检。
 
-### 4. 检查与验证
+### 5. 运行时日志与非交互 Debug Shell
 
-列出 mods 目录下所有模组信息：
+```powershell
+apcsm logs --errors --mod MyMod --json   # 读取最新启动会话的日志尾部
+apcsm shell --list                       # 列出当前在线的 CesiumLoader 实例
+apcsm shell status                       # 通过 Named Pipe 查询加载器状态
+apcsm shell set MyMod.enabled true       # 热改模组或加载器配置
+```
 
-```shell
+### 6. 目录清单与依赖校验
+
+```powershell
 apcsm list <mods_dir>
-```
-
-预检依赖完整性与版本兼容性：
-
-```shell
 apcsm verify <mods_dir>
 ```
 
 ## 开源协议
 
 本项目基于 [AGPL-3.0](https://github.com/higashitaniyume/CesiumLoader/blob/master/LICENSE) 开源。
-更多开发文档与 API 说明请参阅 [GitHub 仓库](https://github.com/higashitaniyume/CesiumLoader)。
+更多开发文档请参阅 [GitHub 仓库](https://github.com/higashitaniyume/CesiumLoader)。

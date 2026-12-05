@@ -112,6 +112,23 @@ namespace AstralParty.Agent
             public const string AssistVoteSelect = "assist_vote_select";
             /// <summary>助力投票确认(动作 5309 第二步): 把票落实(VoteC2S 带 Info.Sn); 客户端超时发的也是它。</summary>
             public const string AssistVoteSure = "assist_vote_sure";
+
+            // ---------- 开发态只读诊断工具（不发 C2S 对局指令，EnableActions=false 时也放行） ----------
+            /// <summary>列出游戏内 ModRegistry 中已加载模组的状态、配置与错误。</summary>
+            public const string DevMods = "dev_mods";
+            /// <summary>在主线程采集 SdkDiagnostics.DumpJson() 完整快照。</summary>
+            public const string DevDiagnostics = "dev_diagnostics";
+            /// <summary>在主线程检视当前 FairyGUI GRoot 窗口与组件树。</summary>
+            public const string DevInspectUi = "dev_inspect_ui";
+        }
+
+        /// <summary>是否为不发送任何 C2S 游戏操作的只读/诊断工具。</summary>
+        public static bool IsReadOnlyTool(string tool)
+        {
+            return string.Equals(tool, Tool.Ping, StringComparison.Ordinal)
+                || string.Equals(tool, Tool.DevMods, StringComparison.Ordinal)
+                || string.Equals(tool, Tool.DevDiagnostics, StringComparison.Ordinal)
+                || string.Equals(tool, Tool.DevInspectUi, StringComparison.Ordinal);
         }
 
         /// <summary>把这些名字拼成外部工具名(<c>astral_xxx</c>)。</summary>

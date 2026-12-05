@@ -1,0 +1,157 @@
+# CesiumLoader 模组开发指南（AI Agent / 开发者参考）
+
+本文面向使用 CesiumLoader 为《吉星派对 / Astral Party》开发第三方模组的开发者与 AI 编程助手（Agent）。阅读本文即可快速了解项目脚手架、HybridCLR 运行时红线、SDK 能力入口、离线模拟测试与实机非交互调试方法。
+
+---
+
+## 1. 运行环境与模组基本结构
+
+- **目标运行时**：Unity IL2CPP + HybridCLR 热更解释器（Windows x64 / Android 通用托管模组）。模组工程必须面向 **`netstandard2.0`**。
+- **入口约定**：
+  - 公开静态方法 **`{ModId}.ModEntry.Main()`**（`ModId` 必须与 `.dll` 文件名及模组文件夹名一致）。
+  - 在 `Main()` 中调用 `SdkManifest.ExportSidecar()` 并通过 `ModBase.Run(OnInit, tag: "...")` 或继承 `ModBase` 启动；`StartupGate` 会在游戏进入主界面或可玩场景就绪后立刻放行初始化，无需固定等待 30 秒。
+- **磁盘布局**：
+  - 启用模组位于 `<游戏目录>/AstralParty_ModLoader/mods/<ModId>/`，包含 `<ModId>.dll`、`<ModId>.pdb`、`<ModId>.json`（sidecar 元数据）、可选的 `config.json`、`data/`、`sounds/`。
+  - 停用模组位于 `disabled_mods/<ModId>/`（启停状态以所在目录为准，不以 sidecar 中的 `enabled` 字段为准）。
+- **元数据与平台声明**：在 `AssemblyInfo.cs` 中以程序集特性声明权威元数据：
+  ```csharp
+  using CesiumLoader.SDK.Manifests;
+
+  [assembly: ModManifest("MyMod", "1.0.0", "YourName", "模组简介",
+      Permissions = ModPermission.ReadGameState,
+      SdkVersion = "4.1.17",
+      Platforms = ModPlatform.Windows | ModPlatform.Android)]
+  ```
+  - 若模组仅支持桌面端（如依赖 Windows 窗口焦点或桌面热键），将 `Platforms` 设为 `ModPlatform.Windows`。
+
+---
+
+## 2. 标准 CLI 工作流（`apcsm`）
+
+使用官方 CLI 工具 `apcsm` 完成脚手架、依赖同步、静态预检、部署、打包与实机观测：
+
+```powershell
+# 安装或更新全局 CLI（需要 .NET 8 SDK）
+dotnet tool install -g apcsm
+dotnet tool update -g apcsm
+```
+
+| 命令 | 用途 |
+| --- | --- |
+| `apcsm new <ModId> --author <名> --desc <简介>` | 生成完整模组项目（自动附带 `CesiumLoader.SDK.dll`/`.xml`、`CesiumLoader.Analyzers.dll`、`[ModConfigDefaults]` 示例与 CI 模板） |
+| `apcsm refs [dir] [--tag <tag>] [--source <本地目录>]` | 拉取或刷新 SDK、分析器及 `refs/game/*.dll` 并校验 SHA-256（默认自动镜像回退） |
+| `apcsm check [dir] [--json]` | 静态与配置一致性预检（HybridCLR 禁用 API、sidecar 版本、`config.json` `_comments` 与 `*Key` 命名）；Agent 优先带 `--json` |
+| `apcsm sync [dir] [--verify]` | 从编译后的 `.dll` 自动同步 `<ModId>.json` sidecar，并离线调用 `[ModConfigDefaults]` / `*ConfigDocs.Apply` 同步 `config.json` 四语说明 |
+| `apcsm build [dir] [-c Release] [--deploy]` | 构建模组并自动执行 `sync`；加 `--deploy` 一键部署到本机游戏目录（默认保留玩家已有的 `config.json`） |
+| `apcsm package [dir] [-o dist] [--stable-alias]` | 按 sidecar 真实版本号打分发 zip（自动打入 `.dll`/`.pdb`/sidecar/`config.json`/`data/`/`sounds/` 并执行与 AstralParty.Toys 一致的预检） |
+| `apcsm logs [--errors] [--mod <ModId>] [--json]` | 读取最近一次游戏启动会话的引导、行为与错误日志尾部 |
+| `apcsm shell <命令> [--pid <pid>] [--json]` | 通过本机 Named Pipe 非交互式查询运行中的加载器状态或热改配置 |
+
+---
+
+## 3. HybridCLR 运行时红线（编码必守）
+
+模组 `.csproj` 应始终挂载编译期分析器，让 IDE 与 `dotnet build` 直接拦截绝大多数运行时踩坑：
+
+```xml
+<ItemGroup>
+  <Analyzer Include="refs\CesiumLoader.Analyzers.dll" Condition="Exists('refs\CesiumLoader.Analyzers.dll')" />
+</ItemGroup>
+```
+
+### 3.1 禁止使用被 AOT 裁剪的 BCL 与 IO（`CESIUM001` / `CESIUM002`）
+
+HybridCLR 热更程序集只能调用游戏本体也保留的 BCL 成员。调用被裁剪成员会在**方法 JIT 时直接抛出 `MissingMethodException: MethodNotFind`，同方法内的 `try/catch` 无法捕获**，会直接中断模组入口或打断游戏调用链。
+
+| 禁止写法 | 安全替代写法 |
+| --- | --- |
+| `FileStream`、`StreamReader`、`StreamWriter`、`FileInfo`、`DirectoryInfo` | 单参数 `File.ReadAllText(path)`、`File.WriteAllText(path, text)`、`File.AppendAllText(path, text)`、`File.ReadAllBytes(path)`、`Directory.GetFiles` |
+| `Assembly.Location`、`AppDomain.CurrentDomain.BaseDirectory`、`AppContext.BaseDirectory` | `CesiumLoader.SDK.IO.Path`（或根命名空间门面 `SdkPath`）、`ModContext.Directory` |
+| `Assembly.ManifestModule`、`EscapedCodeBase`、`CodeBase`、`GetExportedTypes()`、`Type.DefinedTypes` | 避免访问；类型反射使用 `RuntimeAssemblyService.FindType` |
+| 两参 `Type.GetType(name, throwOnError)` / `Assembly.GetType(name, throwOnError)` | 单参数 `GetType(name)` 或 `RuntimeAssemblyService.FindType(name)` |
+| `DateTimeOffset.ToUnixTimeMilliseconds()` / `ToUnixTimeSeconds()` | `DateTime.UtcNow.Ticks / TimeSpan.TicksPerMillisecond` 自行换算 |
+| 任意托管 → 原生 `[DllImport]` / P/Invoke | 通过 SDK 服务（`SpeedHack`、`WindowFocus`、`AudioService`）或本地回环 UDP / 文件通道通信 |
+
+### 3.2 Unity ECall 隔离铁律（`CESIUM004`）
+
+Unity 的引擎原生调用（`Time.*`、`Camera.*`、`Transform.*`、`Screen.*`、`Cursor.*`、`GameObject.*`、`Resources.*`、`Application.*`、`SceneManager.*`、`Object.Destroy` 等）是 `[MethodImpl(InternalCall)]`。在无 Unity 进程或早期生命周期中，失败同样发生在方法 JIT 阶段，同方法 `try/catch` 无效：
+
+- 优先调用 SDK 已隔离好的服务（`CameraService`、`SceneService`、`InputService`、`EngineTime`、`UiService`、`WidgetService`、`FairyGuiHelper`）。
+- 若必须直调 Unity ECall 且需要容错降级，将其放入单独的 `[MethodImpl(MethodImplOptions.NoInlining)]` 私有方法（不含 `try/catch`），再由外层方法 `try/catch` 调用（详见 [docs/SDK-UnityInterop.md](docs/SDK-UnityInterop.md)）。
+
+### 3.3 变速环境下的真实计时与网络限制
+
+- **真实时间计时**：加载器变速引擎会缩放 `Stopwatch`、`Environment.TickCount` 与 `Time.time`。凡是需要按现实时间计算的冷却、UI 停留时长、轮询超时，一律使用 **`DateTime.UtcNow`**。
+- **HTTP / HTTPS 网络请求**：热更侧没有可用的托管 TLS 栈与 `ClientWebSocket`；发起 HTTPS 请求必须使用 Unity 原生 `UnityEngine.Networking.UnityWebRequest`（`System.Net.Sockets` 仅用于本机回环 UDP）。
+
+---
+
+## 4. SDK 核心能力与最佳实践
+
+完整专题文档位于 `docs/` 目录：
+
+| 主题 | 文档 | 核心类型 |
+| --- | --- | --- |
+| 总览与命名空间 | [docs/SDK-Overview.md](docs/SDK-Overview.md) | `CesiumLoader.SDK.*` |
+| 生命周期与日志 | [docs/SDK-LifecycleAndLogging.md](docs/SDK-LifecycleAndLogging.md) | `ModBase`、`ModContext`、`SdkLog`、`StartupGate` |
+| 配置与元数据 | [docs/SDK-ConfigAndMetadata.md](docs/SDK-ConfigAndMetadata.md) | `ModConfig`、`ConfigDoc`、`[ModConfigDefaults]`、`[ModManifest]` |
+| 路径服务 | [docs/SDK-Paths.md](docs/SDK-Paths.md) | `SdkPath`、`CesiumLoader.SDK.IO.Path` |
+| 对局事件 | [docs/SDK-Events.md](docs/SDK-Events.md) | `GameEvents`（32 个强类型事件 + `RawAction`） |
+| 玩家、名称与操作 | [docs/SDK-PlayersAndNames.md](docs/SDK-PlayersAndNames.md) · [docs/SDK-Actions.md](docs/SDK-Actions.md) | `Players`、`Names`、`GameActions` |
+| 上行 RPC 拦截 | [docs/SDK-RpcGate.md](docs/SDK-RpcGate.md) | `RpcGate` |
+| UI 与 FairyGUI | [docs/SDK-UI.md](docs/SDK-UI.md) | `UiService`、`WidgetService`、`FairyGuiHelper` |
+| 场景、相机、输入、音频 | [docs/SDK-SceneAndCoroutines.md](docs/SDK-SceneAndCoroutines.md) · [docs/SDK-Camera.md](docs/SDK-Camera.md) · [docs/SDK-InputAndCursor.md](docs/SDK-InputAndCursor.md) · [docs/SDK-Audio.md](docs/SDK-Audio.md) | `SceneService`、`CoroutineService`、`CameraService`、`InputService`、`AudioService` |
+| 变速、帧率与窗口置前 | [docs/SDK-SpeedHack.md](docs/SDK-SpeedHack.md) · [docs/SDK-FrameRate.md](docs/SDK-FrameRate.md) · [docs/SDK-WindowFocus.md](docs/SDK-WindowFocus.md) | `SpeedHack`、`UnityFrameRate`、`WindowFocus` |
+| 诊断与反射 | [docs/SDK-Diagnostics.md](docs/SDK-Diagnostics.md) | `SdkDiagnostics`、`RuntimeAssemblyService` |
+| 分析器与离线回放测试 | [docs/SDK-TestingAndAnalyzers.md](docs/SDK-TestingAndAnalyzers.md) | `CesiumLoader.Analyzers`、`GameEventSimulator`、`ReplayFrameReader` |
+
+### 关键实践要点
+
+1. **订阅事件与安全挂钩 RPC（`CESIUM003`）**：
+   - 优先订阅 `GameEvents` 强类型事件并调用一次 `GameEvents.StartAutoHook()`（SDK 会按需挂钩并在每场对局后自动重挂，无订阅者零开销）。
+   - 未被封装的 1002 动作可通过 `GameEvents.RawAction` 获取（注意该事件在**网络线程**触发，操作 UI/Unity 需通过 `MainThread.Run(...)` 切回主线程）。
+   - **不要直接向 `GameEvents` 已接管的 20 个 `*ServerCallBackAsync` 槽位赋值**，否则会与 SDK 的自动重挂形成递归包装链导致栈溢出。若挂钩其他未接管 RPC，必须在安装时用**局部变量**捕获原委托，切勿在回调体内读取可变静态字段。
+2. **单源配置、热重载与 Toys 联动（`CESIUM005`）**：
+   - 使用 `ModConfig`（`mods/<ModId>/config.json`），SDK 会自动轮询热重载并触发 `Config.Changed` / `OnConfigChanged()`。
+   - 用 `[ModConfigDefaults]` 静态方法配合 `ConfigDoc.Of(zhHans, zhHant, en, ja)` 声明默认值与四语言说明，运行 `apcsm build` / `apcsm sync` 即可同步导出带 `_comments` 的 `config.json`，使 AstralParty.Toys 配置界面按用户语言展示说明。
+   - **快捷键配置项名称必须以 `Key` 结尾**（如 `toggleKey`、`focusKey`），否则 AstralParty.Toys 不会将其渲染为按键捕获控件。
+3. **UI 与防打字误触**：
+   - 独立 HUD 覆盖层可使用 `WidgetService` + `WidgetScope`，配合 `ctx.RegisterCleanup(scope.Dispose)` 自动清理。
+   - 游戏原生界面基于 **FairyGUI**（类型在 `AstralParty.Runtime.dll` 的 `FairyGUI` 命名空间内）。使用 `FairyGuiHelper`：
+     - 响应自定义快捷键前先判断 `if (FairyGuiHelper.IsAnyTextInputFocused()) return;`，防止玩家在聊天/输入框打字时误触发快捷键；
+     - 用 `FairyGuiHelper.FindByPath(...)`、`TryCreateFirstAvailable(...)` 查找或借用原生组件；
+     - 用 `FairyGuiHelper.InspectTree(...)` 与 `InspectHovered()` 查看当前打开的窗口层级、组件名与资源包条目。
+
+---
+
+## 5. 离线测试与实机调试闭环
+
+### 5.1 免开游戏的离线单元测试
+- SDK 全部公开服务均支持脱离 Unity 降级，可将模组纯逻辑直接放进 `net8.0` xUnit 测试工程验证。
+- 对局状态与事件处理测试可直接使用 `CesiumLoader.SDK.Testing`：
+  - 在测试工程中引用 `CesiumLoader.SDK.dll` 及 `refs/game/` 下的 `AstralParty.Runtime.dll`、`Google.Protobuf.Runtime.dll`、`UnityEngine.CoreModule.dll`、`UniTask.dll`（均设 `<Private>true</Private>`）；
+  - 通过 `GameEventSimulator.Reset()` 清空去重状态，调用 `GameEventSimulator.Feed(...)`、`FeedAction(...)` 或 `FeedReplay(...)` / `FeedReplayFile(...)` 将合成协议消息或真实 `.replay` 回放帧流喂给 `GameEvents`，在毫秒级单测内验证完整对局事件处理；
+  - 构造 `party.model.Action.Data` 时使用三参 `ByteString.CopyFrom(bytes, 0, bytes.Length)` 以避免 `netstandard2.0` 重载冲突。
+
+### 5.2 实机非交互观测（适用于 AI Agent 自查）
+- **日志排查**：部署后运行 `apcsm logs --errors --mod <ModId> --json`，直接获取最新启动会话的引导日志、行为日志与 `mod-errors` 异常栈。
+- **非交互 Debug Shell**：只要 `doorstop_config.json` 中 `debugShell=true`（即使关闭控制台黑框），即可执行：
+  - `apcsm shell status --json`（查版本、运行状态与会话）
+  - `apcsm shell mods --all --json`（查所有模组加载状态与失败原因）
+  - `apcsm shell "set <ModId>.<key> <value>"`（运行期热改配置）
+- **开发态 MCP 工具**：若环境接入了 `AstralParty.Mcp`，在默认安全只读模式（`enableActions=false`）下可直接调用以下只读开发工具：
+  - `astral_dev_mods`：查询游戏内 `ModRegistry` 模组状态、配置键数与最近错误；
+  - `astral_dev_diagnostics`：在主线程采集 `SdkDiagnostics.DumpJson()`（运行时、场景根对象、相机、UI）；
+  - `astral_dev_inspect_ui`：在主线程实时检视当前 FairyGUI `GRoot` 窗口树、坐标、文本与悬停节点；
+  - `astral_dev_logs`：进程外直接读取最新会话日志；
+  - `astral_dev_shell`：向原生 Debug Shell 发送只读/配置命令。
+
+---
+
+## 6. 游戏领域关键事实
+
+- **程序集位置**：核心游戏逻辑、Protobuf 协议（`party.protocol` / `party.model`）、网络 RPC（`Core.Net`）与 `FairyGUI` 均位于 `AstralParty.Runtime.dll`。
+- **服务器权威**：联机 PVP 与合作 PVE 均由远程服务器权威结算，模组只能做本地展示、信息聚合、资源替换或通过客户端合法路径发请求；`SinglePlayer.*` 为另一套独立本地玩法，切勿与联机对局逻辑混用。
+- **界面术语**：面向玩家的 UI 与配置文案统一使用 **`Gold` = 星币**、**`Relic` = 筹码**、**`Lv/SupLv` = 升星**（避免写成“金币”“遗物”）。
+- **手牌掩码**：`GameEvents.HandChanged` 中其他玩家的 `CardId` 可能为负数（服务端未知手牌掩码），不可直接拿负值去查卡牌配置表。
+- **游戏热更适配**：游戏热更后协议字段或枚举可能变动；执行 `apcsm refs --force` 刷新 `refs/game/` 并重新 `apcsm build`，确保模组与最新热更程序集二进制一致。

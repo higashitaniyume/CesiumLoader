@@ -1,0 +1,12 @@
+; Unshipped analyzer releases
+; https://github.com/dotnet/roslyn-analyzers/blob/main/src/Microsoft.CodeAnalysis.Analyzers/ReleaseTrackingAnalyzers.Help.md
+
+### New Rules
+
+Rule ID | Category | Severity | Notes
+--------|----------|----------|-------
+CESIUM001 | HybridCLR | Error | Stripped HybridCLR BCL member
+CESIUM002 | HybridCLR | Error | Unsupported HybridCLR System.IO type
+CESIUM003 | CesiumLoader.RPC | Warning | SDK-managed RPC callback overwrite
+CESIUM004 | CesiumLoader.UnityInterop | Warning | Unity ECall inside try block
+CESIUM005 | CesiumLoader.Config | Warning | Hotkey config key naming

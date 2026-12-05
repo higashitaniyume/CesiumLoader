@@ -37,6 +37,7 @@
 #include "runtime/loader_internal.h"
 #include "runtime/state.h"
 #include "shell/shell.h"
+#include "shell/shell_ipc.h"
 #include "steam/steamhack.h"
 #include "taptap/taptaphack.h"
 #include "update/update.h"
@@ -364,8 +365,21 @@ static DWORD WINAPI boot_thread(LPVOID)
         purge_audio_state_files();
     }
 
-    // 3.7.2 CesiumLoader Debug Shell: 控制台就绪后启动(配置 debugShell 默认关闭),
-    //       之后游戏加载 mod 的几秒里就能查状态/改配置。没有控制台时 shell_start 返回 false。
+    // 3.7.2 CesiumLoader Debug Shell: 控制台交互输入 + 本地 Named Pipe IPC。
+    //       IPC 管道只要 debugShell=true 就会启动(即使 consoleEnabled=false),
+    //       方便 apcsm shell / MCP Server 非交互式查状态与改配置。
+    if (cfg.debugShell)
+    {
+        if (cesium::shell::shell_ipc_start())
+        {
+            log_line("[shell] Named Pipe IPC ready: \\\\.\\pipe\\cesium-shell-" + std::to_string(GetCurrentProcessId()));
+        }
+        else
+        {
+            log_line("[shell] Named Pipe IPC failed to start");
+        }
+    }
+
     if (cfg.consoleEnabled && cfg.debugShell)
     {
         if (cesium::shell::shell_start())

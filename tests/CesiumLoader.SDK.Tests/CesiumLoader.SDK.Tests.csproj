@@ -11,12 +11,14 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="4.3.1" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.11.1" />
     <PackageReference Include="xunit" Version="2.9.2" />
     <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" />
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\..\loader\CesiumLoader.Analyzers\CesiumLoader.Analyzers.csproj" />
     <ProjectReference Include="..\..\loader\CesiumLoader.SDK\CesiumLoader.SDK.csproj" />
     <!-- DistributionAbiTests 会检查实际分发的 CardSkinMod.dll; 这里只用于保证它先被构建,
          不引用它的输出(ReferenceOutputAssembly=false), 免得 mod 的游戏引用混进测试程序集。 -->

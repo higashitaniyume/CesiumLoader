@@ -56,6 +56,9 @@ std::wstring widen(const std::string& s);
 void raw_write(const std::wstring& text);
 void raw_write_locked(const std::wstring& text);
 void print(const std::string& line, WORD color = LOG_DEFAULT);
+void begin_capture(std::vector<std::string>* sink);
+void end_capture();
+bool is_capturing();
 std::string pad_right(const std::string& text, int width);
 std::string truncate_display(const std::string& text, int width);
 

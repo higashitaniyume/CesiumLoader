@@ -456,12 +456,15 @@ jobs:
       - name: Build SDK library & doc
         shell: pwsh
         run: |
+          dotnet build loader/CesiumLoader.Analyzers/CesiumLoader.Analyzers.csproj -c Release --nologo
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           dotnet build loader/CesiumLoader.SDK/CesiumLoader.SDK.csproj -c Release --nologo
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $sdkBin = "loader/CesiumLoader.SDK/bin/Release/netstandard2.0"
           if (-not (Test-Path "$sdkBin/CesiumLoader.SDK.dll")) { throw "CesiumLoader.SDK.dll 未生成" }
           if (-not (Test-Path "$sdkBin/CesiumLoader.SDK.xml")) { throw "CesiumLoader.SDK.xml 未生成" }
-          Write-Host "CesiumLoader.SDK 构建成功"
+          if (-not (Test-Path "loader/CesiumLoader.Analyzers/bin/Release/netstandard2.0/CesiumLoader.Analyzers.dll")) { throw "CesiumLoader.Analyzers.dll 未生成" }
+          Write-Host "CesiumLoader.SDK 与 CesiumLoader.Analyzers 构建成功"
 
       - name: Build SDK tools (cesium CLI)
         shell: pwsh
@@ -493,6 +496,7 @@ jobs:
           Copy-Item "$sdkBin/CesiumLoader.SDK.dll" "sdk-staging/CesiumLoader.SDK.dll" -Force
           Copy-Item "loader/CesiumLoader.SDK/LICENSE" "sdk-staging/LICENSE" -Force
           Copy-Item "$sdkBin/CesiumLoader.SDK.xml" "sdk-staging/CesiumLoader.SDK.xml" -Force
+          Copy-Item "loader/CesiumLoader.Analyzers/bin/Release/netstandard2.0/CesiumLoader.Analyzers.dll" "sdk-staging/CesiumLoader.Analyzers.dll" -Force
           if (Test-Path "$sdkBin/CesiumLoader.SDK.pdb") {
             Copy-Item "$sdkBin/CesiumLoader.SDK.pdb" "sdk-staging/CesiumLoader.SDK.pdb" -Force
           } else {
@@ -500,6 +504,7 @@ jobs:
           }
           git -c core.quotepath=false ls-files -- 'docs/*.md' | ForEach-Object { Copy-Item -LiteralPath $_ -Destination 'sdk-staging/docs/' -Force }
           if ($LASTEXITCODE -ne 0) { throw '无法枚举 SDK 文档' }
+          if (Test-Path -LiteralPath 'AGENTS.md') { Copy-Item -LiteralPath 'AGENTS.md' -Destination 'sdk-staging/AGENTS.md' -Force }
           Copy-Item "mods/ActivityLogMod/ModEntry.cs", "mods/ActivityLogMod/AssemblyInfo.cs", "mods/ActivityLogMod/ActivityLogMod.csproj" "sdk-staging/examples/ActivityLogMod/" -Force
 
           $readme = @(
@@ -508,18 +513,22 @@ jobs:
             "其他工具、文档和示例按各自适用的许可使用；本工具包并非整体以 MIT 授权。",
             "",
             "包含:",
-            "- apcsm.exe / cesium.exe → mod 脚手架与包分发 CLI (win-x64 自包含, 无需本机 .NET)",
-            "- CesiumLoader.SDK.dll  → mod 开发引用 (编译期绑定; apcsm new 会自动附带进项目)",
+            "- apcsm.exe / cesium.exe → mod 脚手架、预检、部署、日志、Shell 与打包 CLI (win-x64 自包含, 无需本机 .NET)",
+            "- CesiumLoader.SDK.dll  → mod 开发引用 (编译期绑定; apcsm new / refs 会自动附带进项目)",
             "- CesiumLoader.SDK.xml  → SDK 的 XML 文档 (与 dll 同名: IDE 里悬停/补全可见注释)",
             "- CesiumLoader.SDK.pdb  → SDK 符号 (调试时能单步进 SDK 内部并看到行号)",
-            "- docs\                 → SDK 文档 (概览/事件/玩家/操作/变速/生命周期/配置/能力声明)",
+            "- CesiumLoader.Analyzers.dll → Roslyn 编译期静态分析器 (热更裁剪 API / 回调覆盖 / ECall 规范检查)",
+            "- AGENTS.md             → 面向 AI Agent 与开发者的模组开发指南",
+            "- docs\                 → SDK 文档 (概览/事件/玩家/操作/UI/测试与分析器/生命周期/配置/能力声明)",
             "- examples\ActivityLogMod\ → 示例 mod 源码 (行为日志, 最简单)",
             "",
             "快速开始:",
-            "  apcsm new MyMod --author 你 --desc ""第一个mod""     # 生成项目模板(SDK 自动附带)",
+            "  apcsm new MyMod --author 你 --desc ""第一个mod""     # 生成项目模板(自动附带 SDK 与分析器)",
+            "  apcsm refs MyMod                                     # 拉取或刷新 SDK、分析器与游戏热更引用",
             "  apcsm build MyMod                                    # 构建 (需本机 dotnet SDK)",
-            "  apcsm package MyMod -o MyMod-1.0.0.zip               # 打包分发",
-            "  apcsm verify <mods_dir>                              # 离线预检依赖/版本兼容",
+            "  apcsm check MyMod                                    # 离线预检清单、配置与包结构",
+            "  apcsm deploy MyMod                                   # 构建并部署到游戏模组目录",
+            "  apcsm package MyMod -o dist                          # 打包分发",
             "  apcsm --help                                         # 全部命令与帮助",
             "",
             "提示: apcsm new 生成的项目自带 refs\CesiumLoader.SDK.dll, 开箱即构建;",

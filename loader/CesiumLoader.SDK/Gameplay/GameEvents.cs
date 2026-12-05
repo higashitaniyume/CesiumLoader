@@ -1655,5 +1655,126 @@ namespace CesiumLoader.SDK.Gameplay
             }
             catch { }
         }
+
+        // ---------- 离线模拟与测试分发入口(供 CesiumLoader.SDK.Testing.GameEventSimulator 调用) ----------
+
+        internal static void ResetForTesting()
+        {
+            _reportedShopSn.Clear();
+            _reportedRelicSn.Clear();
+            _seenBattles.Clear();
+            _lastBattleKey = null;
+            _currentBattle = null;
+            _fightMatchKey = null;
+            _battlePhase.Reset();
+            _movementTotals.Clear();
+            _movementPending.Clear();
+            _movementIncomplete = false;
+            _movementMatchKey = null;
+        }
+
+        internal static void DispatchPredictActionsForTesting(Google.Protobuf.Collections.RepeatedField<party.model.Action> actions)
+        {
+            OnPredictActions(actions);
+        }
+
+        internal static void DispatchBattleUseCardForTesting(BattleUseCardS2C model, int errId = 0)
+        {
+            OnBattleUseCard(model, errId, false);
+        }
+
+        internal static void DispatchEffectCardForTesting(UseEffectCardS2C model, int errId = 0)
+        {
+            OnEffectCardUsed(model, errId, false);
+        }
+
+        internal static void DispatchQuickCardForTesting(UseQuickCardS2C model, int errId = 0)
+        {
+            OnQuickCardUsed(model, errId, false);
+        }
+
+        internal static void DispatchSelectRelicForTesting(SelectRelicS2C model, int errId = 0)
+        {
+            OnRelicSelected(model, errId, false);
+        }
+
+        internal static void DispatchHeroCardChangeForTesting(RoomHeroCardChangeS2C model, int errId = 0)
+        {
+            OnHeroCardChange(model, errId, false);
+        }
+
+        internal static void DispatchDiceResultForTesting(ThrowDiceResultS2C model, int errId = 0)
+        {
+            OnDiceResult(model, errId, false);
+        }
+
+        internal static void DispatchRewardCardForTesting(SelectRewardCardS2C model, int errId = 0)
+        {
+            OnRewardCard(model, errId, false);
+        }
+
+        internal static void DispatchSyncRelicsForTesting(SyncRelicsS2C model, int errId = 0)
+        {
+            OnSyncRelics(model, errId, false);
+        }
+
+        internal static void DispatchHeroAttrForTesting(UpdateHeroAttrS2C model, int errId = 0)
+        {
+            OnHeroAttr(model, errId);
+        }
+
+        internal static void DispatchBattleForTesting(BattleS2C model, int errId = 0)
+        {
+            OnBattle(model, errId, false);
+        }
+
+        internal static void DispatchBattleDiceForTesting(BattleThrowDiceS2C model, int errId = 0)
+        {
+            OnBattleDice(model, errId, false);
+        }
+
+        internal static void DispatchMoveForTesting(MoveS2C model, int errId = 0)
+        {
+            OnMove(model, errId, false);
+        }
+
+        internal static void DispatchPveShopBuyForTesting(PVEShopBuyS2C model, int errId = 0)
+        {
+            if (errId == 0 && model != null) Emit(ShopSettled, BuildPveSettlement(model, null));
+        }
+
+        internal static void DispatchPvpShopBuyForTesting(ShopBuyS2C model, int errId = 0)
+        {
+            if (errId == 0 && model != null) Emit(ShopSettled, BuildPvpSettlement(model, null));
+        }
+
+        internal static void DispatchKillForTesting(KillMessageS2C model, int errId = 0)
+        {
+            if (errId == 0 && model != null) Emit(PlayerKilled, model.DefenderId, model.AttackerId);
+        }
+
+        internal static void DispatchMatchSuccessForTesting(MatchSuccessS2C model, int errId = 0)
+        {
+            if (errId != 0 || model == null) return;
+            Emit(MatchSuccess, model.Room);
+            Emit(HeroSelectionStarted, model.Room);
+        }
+
+        internal static void DispatchStartGameForTesting(StartGameS2C model, int errId = 0)
+        {
+            if (errId == 0 && model?.Room != null) Emit(HeroSelectionStarted, model.Room);
+        }
+
+        internal static void DispatchAffirmHeroForTesting(AffirmHeroS2C model, int errId = 0)
+        {
+            if (model == null) return;
+            bool taken = errId != 0;
+            Emit(HeroSelected, model.PlayerId, model.HeroId, taken);
+        }
+
+        internal static void DispatchGameFinishForTesting(GameFinishS2C model, int errId = 0)
+        {
+            OnGameFinish(model, errId);
+        }
     }
 }

@@ -130,3 +130,29 @@ panel.SetActive(false);
 - 默认不接收鼠标命中（HUD 不挡游戏点击）；需要交互时显式 `SetRaycastTarget(true)`。
 - 只做最小封装：展开 / 折叠、拖拽、换行估算、配色映射等业务逻辑由 mod 自己实现。
 - `WidgetScope` 记录根节点，`Dispose()` 逆序销毁；配合 `ctx.RegisterCleanup` 满足卸载清理。
+
+## 10. FairyGUI 原生界面辅助与检视器（`FairyGuiHelper`）
+
+游戏本体 UI 基于 FairyGUI。`CesiumLoader.SDK.UserInterface.FairyGuiHelper` 提供带离线降级隔离的 FairyGUI 访问与节点检视接口（无 Unity/FairyGUI 运行时调用不会抛异常）：
+
+```csharp
+using CesiumLoader.SDK.UserInterface;
+
+// 1. 响应自定义快捷键前，避免玩家在聊天或搜索框打字时误触
+if (FairyGuiHelper.IsAnyTextInputFocused()) return;
+
+// 2. 按路径查找游戏原生组件（支持 [index] 下标）
+var btn = FairyGuiHelper.FindByPath("BattleMain/TopRight/BtnMark");
+
+// 3. 按候选包列表安全创建组件（包未加载时自动尝试下一项）
+var inputHost = FairyGuiHelper.TryCreateFirstAvailable(
+    "Setting|Setting_Com_InputField",
+    "Task|Task_Com_Acquisition_AcceptInvite",
+    "Chat|Chat_Com");
+
+// 4. 检视当前打开的窗口树与鼠标悬停节点（支持 ToJson() / ToText()）
+FairyGuiInspectionSnapshot tree = FairyGuiHelper.InspectTree(maxDepth: 4, maxNodes: 200, nameFilter: "Battle");
+FairyGuiNodeInfo hovered = FairyGuiHelper.InspectHovered();
+```
+
+- `InspectTree` 与 `InspectHovered` 返回纯托管快照对象，可在日志转储、游戏内调试探针以及开发态 MCP 工具 `astral_dev_inspect_ui` 中直接使用。

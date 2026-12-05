@@ -37,7 +37,12 @@ $forbidden = @(
     @{ Pattern = '\.DefinedTypes\b';                      Why = 'Type.DefinedTypes 在热更环境不可用' },
     @{ Pattern = '\.ReflectionOnly';                       Why = '反射专用 API 在热更环境不存在' },
     @{ Pattern = '\.ToUnixTimeMilliseconds\b';             Why = 'DateTimeOffset.ToUnixTimeMilliseconds 在热更环境被裁剪(请改用 DateTime.UtcNow.Ticks 换算)' },
-    @{ Pattern = '\.ToUnixTimeSeconds\b';                  Why = 'DateTimeOffset.ToUnixTimeSeconds 在热更环境被裁剪(请改用 DateTime.UtcNow.Ticks 换算)' }
+    @{ Pattern = '\.ToUnixTimeSeconds\b';                  Why = 'DateTimeOffset.ToUnixTimeSeconds 在热更环境被裁剪(请改用 DateTime.UtcNow.Ticks 换算)' },
+    @{ Pattern = '\bnew\s+FileStream\b|\bFileStream\b';    Why = 'System.IO.FileStream 在热更环境不完整(FileStream.Flush 真机抛 MethodNotFind, 请改用 File.ReadAllText/WriteAllText/AppendAllText)' },
+    @{ Pattern = '\bnew\s+StreamReader\b|\bStreamReader\b'; Why = 'System.IO.StreamReader 在热更环境易踩裁剪坑(请改用 File.ReadAllText)' },
+    @{ Pattern = '\bnew\s+StreamWriter\b|\bStreamWriter\b'; Why = 'System.IO.StreamWriter 在热更环境易踩裁剪坑(请改用 File.WriteAllText/AppendAllText)' },
+    @{ Pattern = '\bnew\s+FileInfo\b|\bFileInfo\b';        Why = 'System.IO.FileInfo 在热更环境不完整(FileInfo.Length 真机抛 MethodNotFind)' },
+    @{ Pattern = '\bnew\s+DirectoryInfo\b|\bDirectoryInfo\b'; Why = 'System.IO.DirectoryInfo 在热更环境易踩裁剪坑(请改用 Directory.GetFiles/GetDirectories)' }
 )
 
 # 扫描范围: SDK + Bootstrap + 全部内置模组(与打包时的模组清单一致)。
