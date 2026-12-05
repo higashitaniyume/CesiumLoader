@@ -2,6 +2,24 @@
 
 欢迎您使用 **CesiumLoader** 模组加载器，衷心感谢您的信任与支持！如果您在游戏或模组加载过程中遇到任何异常、兼容问题或有改进建议，非常欢迎前往 [GitHub Issues](https://github.com/higashitaniyume/CesiumLoader/issues) 反馈，也可以加入企鹅群 **1078464597**（[点击加群](https://qm.qq.com/cgi-bin/qm/qr?k=tYrqev4U2Xr2PPAA4EkILA0NKmP3zgeU&jump_from=webapi&authKey=jHiIqsg0jEV53dBtQ9V3qXohKKHwLDGmfWprcrg7gueM9pU9iz+ST/QHR6d1j3wa)）或 [Discord 频道](https://discord.gg/SZaYSwGX94) 与我们联系交流，我们会认真倾听并尽力协助处理。
 
+## [4.1.18] - 2026-12-06
+
+### 加载器
+
+- 新增 Debug Shell 本地命名管道 IPC（`\\.\pipe\cesium-shell-<pid>`，仅限本机访问）：在 `doorstop_config.json` 中启用 `debugShell` 后自动监听（无需同时开启 `consoleEnabled` 控制台窗口），支持 CLI 与外部开发工具以无窗、非交互方式执行 `status`、`mods`、`mod <id>`、`logs`、`config`、`exit` 等指令。
+
+### SDK & 分析器
+
+- 新增 Roslyn 编译期静态分析器 `CesiumLoader.Analyzers`（随 SDK 工具包与 `apcsm new` / `apcsm refs` 分发），在编译阶段检查热更裁剪 BCL API（`CESIUM001`）、文件流类型限制（`CESIUM002`）、覆盖 SDK 托管网络回调告警（`CESIUM003`）、同方法 `try` 块内直接调用 Unity ECall 告警（`CESIUM004`）与热键配置键命名检查（`CESIUM005`）。
+- `ModConfig` 新增 `[ModConfigDefaults]` 特性与 `ExportJson()` 方法，支持从配置默认值与注释元数据直接生成带 `_comments` 的 `config.json`。
+- 新增 `FairyGuiHelper`（输入框焦点检测、按名称/路径查找组件、安全创建 UI 包对象、运行时 UI 节点树与悬停节点快照）及 `CesiumLoader.SDK.Testing`（`ReplayFrameReader` 与 `GameEventSimulator`，支持离线读取 `.replay` 帧或单条 S2C 消息驱动 `GameEvents`），并补齐 `GameCommands` 常用协议命令号常量。
+- SDK 工具包随附 `AGENTS.md` 模组开发指南。
+
+### CLI (apcsm) & MCP
+
+- `apcsm` 扩展全流程模组开发命令：新增 `refs`（拉取或刷新 SDK、分析器与游戏热更程序集）、`sync`（同步清单、能力声明与默认 `config.json`）、`check`（对齐 Toys 导入规则的目录与 `.zip` 预检）、`deploy`（构建并部署至本机游戏模组目录）、`logs`（查看最新加载器与模组日志）及 `shell`（连接运行中游戏的 Debug Shell 管道执行指令）；增强 `new`、`build` 与 `package`（自动写入项目版本号、附带打包 `config.json` / `data/` / `sounds/`、支持 `--stable-alias`）。
+- `AstralParty.Mcp` 与 `AstralParty.AgentMod` 新增只读开发诊断工具：`astral_dev_mods`、`astral_dev_diagnostics`、`astral_dev_inspect_ui`、`astral_dev_logs` 与 `astral_dev_shell`。
+
 ## [4.1.17] - 2026-12-06
 
 ### 模组
