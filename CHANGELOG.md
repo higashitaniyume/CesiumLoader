@@ -2,6 +2,14 @@
 
 欢迎您使用 **CesiumLoader** 模组加载器，衷心感谢您的信任与支持！如果您在游戏或模组加载过程中遇到任何异常、兼容问题或有改进建议，非常欢迎前往 [GitHub Issues](https://github.com/higashitaniyume/CesiumLoader/issues) 反馈，也可以加入企鹅群 **1078464597**（[点击加群](https://qm.qq.com/cgi-bin/qm/qr?k=tYrqev4U2Xr2PPAA4EkILA0NKmP3zgeU&jump_from=webapi&authKey=jHiIqsg0jEV53dBtQ9V3qXohKKHwLDGmfWprcrg7gueM9pU9iz+ST/QHR6d1j3wa)）或 [Discord 频道](https://discord.gg/SZaYSwGX94) 与我们联系交流，我们会认真倾听并尽力协助处理。
 
+## [4.1.17] - 2026-12-06
+
+### 模组
+
+- `CombatOddsMod 2.9.0`（战斗胜率助手）：
+  - 支持森秋幻境新 Buff 与补充受伤/上限/免疫效果：计入【圣剑守护】（受到伤害 `-2`）、【多刺】（攻方下次攻击无视防守方防御力，仅保留防御判定骰）、【磨刀石】/【自适应核心】（受到伤害 `-1`）、【人人平等】（下次受到伤害 `-10`）、【坚固】（单次最多受到 `1` 点伤害）以及【无敌】/【格挡】/【遮蔽气息】（伤害归零）。
+  - 新增角色 **照** PVE【降神】追击伤害计算与显示：队友带有【降神】时，按照实时面板攻击、有效【狐光】层数与目标面板防御计算主攻未击杀时的追击伤害（自动排除已被主攻消耗的一次性受击 Buff，预览未打出的 `≥2` 费攻击牌时同步计入新增【狐光】），并同步体现在战斗胜率面板、手牌击杀率预览与 `PvePanelMod` 战斗读数中；PVE 游玩或观战照本人时，在右下角技能按钮上方显示实时追击攻击、狐光层数与当前【降神】目标（可通过 `ShowZhaoPursuit`、`ZhaoPursuitFontSize`、`ZhaoPursuitOffsetX`、`ZhaoPursuitOffsetY` 开关与微调）。
+
 ## [4.1.16] - 2026-12-05
 
 ### SDK
