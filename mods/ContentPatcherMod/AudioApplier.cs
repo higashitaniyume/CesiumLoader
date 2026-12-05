@@ -20,6 +20,7 @@ namespace ContentPatcherMod
             public string EventName;
             public AudioChannel Channel;
             public float Volume;
+            public bool Loop;
             public object Clip;
             public bool MuteOnly;
         }
@@ -88,6 +89,7 @@ namespace ContentPatcherMod
                 {
                     Channel = channel,
                     Volume = volume,
+                    Loop = p.Entry.Loop,
                     Clip = clip,
                     MuteOnly = mute
                 };
@@ -112,6 +114,7 @@ namespace ContentPatcherMod
                 var rule = kv.Value.MuteOnly
                     ? AudioReplacementRule.Mute(kv.Key)
                     : AudioReplacementRule.ForConfigId(kv.Key, kv.Value.Clip, kv.Value.Volume, kv.Value.Channel);
+                rule.Loop = kv.Value.Loop;
                 AudioService.RegisterReplacement(rule);
                 _registeredConfigIds.Add(kv.Key);
             }
@@ -120,6 +123,7 @@ namespace ContentPatcherMod
                 var rule = kv.Value.MuteOnly
                     ? AudioReplacementRule.MuteByName(kv.Key)
                     : AudioReplacementRule.ForEventName(kv.Key, kv.Value.Clip, kv.Value.Volume, kv.Value.Channel);
+                rule.Loop = kv.Value.Loop;
                 AudioService.RegisterReplacement(rule);
                 _registeredEventNames.Add(kv.Key);
             }
