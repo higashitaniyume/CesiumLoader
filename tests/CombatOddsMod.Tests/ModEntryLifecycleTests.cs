@@ -52,8 +52,10 @@ namespace CombatOddsMod
         private static CombatOddsConfig _cfg;
         private static LifecycleContext _ctx;
         private static LifecycleOwner _overlay, _hudBonus, _skillCooldown, _monsterCooldown,
-            _handCount, _megasDamage, _playerAttrOverlay, _handOdds;
+            _handCount, _megasDamage, _zhaoPursuit, _playerAttrOverlay, _handOdds;
         private static object _lastBattle;
+        private static long _abyssBattleId, _foxBattleId;
+        private static int _abyssBaselineLayers, _foxBaselineLayers;
         private static string _hud, _lastLogged, _lastAtkBonusLog;
         private static readonly Dictionary<string, float> _recentDamageEvents = new Dictionary<string, float>();
         private static readonly Dictionary<long, string> _lastAshDiagnostic = new Dictionary<long, string>();
@@ -80,16 +82,19 @@ namespace CombatOddsMod
             _overlay = new LifecycleOwner(); _hudBonus = new LifecycleOwner();
             _skillCooldown = new LifecycleOwner(); _monsterCooldown = new LifecycleOwner();
             _handCount = new LifecycleOwner(); _megasDamage = new LifecycleOwner();
+            _zhaoPursuit = new LifecycleOwner();
             _playerAttrOverlay = new LifecycleOwner();
             _handOdds = new LifecycleOwner();
             _atkBound = true;
             _lastBattle = new object();
+            _abyssBattleId = 1; _abyssBaselineLayers = 2;
+            _foxBattleId = 1; _foxBaselineLayers = 3;
             _hud = _lastLogged = _lastAtkBonusLog = "test";
             _recentDamageEvents["battle"] = 1f;
             _lastAshDiagnostic[1] = "test";
             _lastDamagePruneTime = 1f;
             return new[] { _overlay, _hudBonus, _skillCooldown, _monsterCooldown,
-                _handCount, _megasDamage, _playerAttrOverlay, _handOdds };
+                _handCount, _megasDamage, _zhaoPursuit, _playerAttrOverlay, _handOdds };
         }
 
         private static void UnbindAtk() => _atkBound = false;
@@ -106,8 +111,9 @@ namespace CombatOddsMod
         internal static void EndLifecycleTest() => Cleanup();
         internal static bool LifecycleReferencesCleared => _ctx == null && _overlay == null && _hudBonus == null &&
             _skillCooldown == null && _monsterCooldown == null && _handCount == null && _megasDamage == null &&
-            _playerAttrOverlay == null && _handOdds == null && _lastBattle == null && _hud == null &&
-            _lastLogged == null && _lastAtkBonusLog == null &&
+            _zhaoPursuit == null && _playerAttrOverlay == null && _handOdds == null && _lastBattle == null &&
+            _abyssBattleId == -1 && _abyssBaselineLayers == -1 && _foxBattleId == -1 && _foxBaselineLayers == -1 &&
+            _hud == null && _lastLogged == null && _lastAtkBonusLog == null &&
             !_atkBound && !_featuresStarted && !_uiRegistered &&
             _disposed && !_configApplyPending && _recentDamageEvents.Count == 0 &&
             _lastAshDiagnostic.Count == 0 && _lastDamagePruneTime == 0f;
@@ -132,9 +138,8 @@ namespace CombatOddsMod.Tests
             ModEntry.EndLifecycleTest();
             Assert.Equal(0, CesiumLoader.SDK.Gameplay.GameEvents.ListenerCount);
             Assert.Equal(0, config.ListenerCount);
-            for (int i = 1; i <= 6; i++) Assert.Equal(1, owners[i].DisposeCount);
+            for (int i = 1; i < owners.Length; i++) Assert.Equal(1, owners[i].DisposeCount);
             Assert.Equal(1, owners[0].HideCount);
-            Assert.Equal(1, owners[7].DisposeCount);
             Assert.True(ModEntry.LifecycleReferencesCleared);
             ModEntry.EndLifecycleTest();
             Assert.Equal(1, owners[1].DisposeCount);

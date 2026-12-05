@@ -174,6 +174,26 @@ namespace CombatOddsMod
                 "梅加斯理論傷害讀數的字級，範圍 12–48；填 0 表示自動跟隨 HUD「出牌」文字的字級。",
                 "Font size of the Megas bombardment readout (12–48; 0 means automatically follow the HUD \"card state\" text size).",
                 "メガスの理論ダメージ表示の文字サイズ（12～48。0 は HUD の「カード状態」文字に自動追従）。"));
+            changed |= config.Describe("ShowZhaoPursuit", D(
+                "PVE 玩照或队友带【降神】时，计入照的追击伤害并在战斗面板、手牌预览及照技能按钮上方显示追击读数。",
+                "PVE 玩照或隊友帶【降神】時，計入照的追擊傷害並在戰鬥面板、手牌預覽及照技能按鈕上方顯示追擊讀數。",
+                "In PVE, include Zhao's Divine Descent pursuit damage in battle/hand odds and show her pursuit attack above her skill button.",
+                "PVE で照を使用中または味方に【降神】が付与されている時、追撃ダメージを勝率・手札予測に反映し、スキルボタン上方に追撃攻撃を表示します。"));
+            changed |= config.Describe("ZhaoPursuitOffsetX", D(
+                "照追击攻击读数相对技能按钮上方居中的水平偏移（像素，正数右移）。",
+                "照追擊攻擊讀數相對技能按鈕上方居中的水平偏移（像素，正數右移）。",
+                "Horizontal offset of Zhao's pursuit readout from its default centered position above the skill button (pixels, positive moves right).",
+                "照の追撃表示の、スキルボタン上方の中央位置からの水平オフセット（ピクセル、正で右へ）。"));
+            changed |= config.Describe("ZhaoPursuitOffsetY", D(
+                "照追击攻击读数相对技能按钮上方居中的垂直偏移（像素，正数下移）。",
+                "照追擊攻擊讀數相對技能按鈕上方居中的垂直偏移（像素，正數下移）。",
+                "Vertical offset of Zhao's pursuit readout from its default centered position above the skill button (pixels, positive moves down).",
+                "照の追撃表示の、スキルボタン上方の中央位置からの垂直オフセット（ピクセル、正で下へ）。"));
+            changed |= config.Describe("ZhaoPursuitFontSize", D(
+                "照追击攻击读数的字号，范围 12–48；填 0 表示自动跟随 HUD「出牌」文字的字号。",
+                "照追擊攻擊讀數的字級，範圍 12–48；填 0 表示自動跟隨 HUD「出牌」文字的字級。",
+                "Font size of Zhao's pursuit readout (12–48; 0 means automatically follow the HUD \"card state\" text size).",
+                "照の追撃表示の文字サイズ（12～48。0 は HUD の「カード状態」文字に自動追従）。"));
             changed |= config.Describe("ShowMonsterSkillCooldown", D(
                 "在怪物信息条旁显示主动技能冷却。",
                 "在怪物資訊條旁顯示主動技能冷卻。",

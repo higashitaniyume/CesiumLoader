@@ -20,7 +20,7 @@ namespace CombatOddsMod
         /// <paramref name="sourceHeroId"/> 是这一击的施加者角色 id(战斗里的攻方 HeroId),
         /// 供【渊蚀印记】这类只对特定来源生效的 buff 判断是否计入; 未知传 0。
         /// </summary>
-        private static CombatMath.BuffAdjustment BuffAdjOf(long targetId, CombatMath.DamageContext context = CombatMath.DamageContext.NormalBattle, long causeId = 0, bool targetIsMonster = true, int sourceHeroId = 0)
+        private static CombatMath.BuffAdjustment BuffAdjOf(long targetId, CombatMath.DamageContext context = CombatMath.DamageContext.NormalBattle, long causeId = 0, bool targetIsMonster = true, int sourceHeroId = 0, bool excludeOneShot = false)
         {
             // MapEvent damage (notably Garden Courtyard's Phoenix skill) is already
             // server-resolved and must not be treated as ordinary received damage.
@@ -39,7 +39,7 @@ namespace CombatOddsMod
             {
                 var tb = TargetBuffsOf(targetId);
                 if (tb.Count > 0)
-                    return CombatMath.EvaluateTargetBuffs(tb, _buffTable, context, causeId, targetIsMonster, sourceHeroId);
+                    return CombatMath.EvaluateTargetBuffs(tb, _buffTable, context, causeId, targetIsMonster, sourceHeroId, excludeOneShot);
             }
             catch { }
             return new CombatMath.BuffAdjustment
@@ -124,7 +124,7 @@ namespace CombatOddsMod
         /// 被攻击。照兜底层数算会一直显示"目标免疫这一击", 所以这里直接读 <c>Buff.Progress</c>。
         /// 数据源顺序与 SDK 一致: 实时容器 → Hero 快照 → SDK 列表(最后兜底)。
         /// </summary>
-        private static List<CombatMath.TargetBuff> TargetBuffsOf(long targetId)
+        internal static List<CombatMath.TargetBuff> TargetBuffsOf(long targetId)
         {
             var list = new List<CombatMath.TargetBuff>();
             bool found = false;
@@ -242,6 +242,138 @@ namespace CombatOddsMod
             }
             catch { }
             return 0;
+        }
+
+        /// <summary>读取单位的面板攻击力（不含筹码战斗临时加攻，供照【降神】追击使用）。</summary>
+        internal static int PanelAtkOf(long unitId)
+        {
+            try
+            {
+                var pd = Players.Get(unitId);
+                if (pd != null && pd.Property != null && pd.Property.ATK != null)
+                    return Math.Max(0, pd.Property.ATK.Value);
+            }
+            catch { }
+            try
+            {
+                var hero = Players.Get(unitId)?.player?.Hero ?? RoomHeroOf(unitId);
+                if (hero != null) return Math.Max(0, hero.Attack);
+            }
+            catch { }
+            return 0;
+        }
+
+        /// <summary>读取单位的面板防御力（不含防御骰，供照【降神】追击使用）。</summary>
+        private static int PanelDefOf(long unitId, int fallbackInitDef)
+        {
+            try
+            {
+                var pd = Players.Get(unitId);
+                if (pd != null && pd.Property != null && pd.Property.DEF != null)
+                    return Math.Max(0, pd.Property.DEF.Value);
+            }
+            catch { }
+            try
+            {
+                var hero = Players.Get(unitId)?.player?.Hero ?? RoomHeroOf(unitId);
+                if (hero != null) return Math.Max(0, hero.Defense);
+            }
+            catch { }
+            return Math.Max(0, fallbackInitDef);
+        }
+
+        private static bool HasBuffId(long unitId, int buffId)
+        {
+            try
+            {
+                var buffs = TargetBuffsOf(unitId);
+                for (int i = 0; i < buffs.Count; i++)
+                    if (buffs[i].BuffId == buffId) return true;
+            }
+            catch { }
+            return false;
+        }
+
+        /// <summary>
+        /// 查找场上存活的照（HeroId=124），优先匹配带有施放标记(1240201)的那位。
+        /// 实测追击只吃照的实时面板攻击(Property.ATK)与【狐光】层数，不叠加筹码加攻。
+        /// </summary>
+        private static bool FindActiveZhao(out long zhaoId, out int zhaoPanelAtk, out int rawFoxLight)
+        {
+            zhaoId = 0;
+            zhaoPanelAtk = 0;
+            rawFoxLight = 0;
+            long fallbackId = 0;
+            try
+            {
+                foreach (var pd in Players.All())
+                {
+                    if (pd?.player?.Hero == null) continue;
+                    if (pd.characterType == CharacterType.Monster) continue;
+                    if (pd.player.Hero.HeroId != CombatMath.ZhaoHeroId) continue;
+                    long id = pd.player.Id;
+                    if (HpOf(id) <= 0) continue;
+                    if (CombatMath.HasZhaoCasterBuff(TargetBuffsOf(id)))
+                    {
+                        zhaoId = id;
+                        break;
+                    }
+                    if (fallbackId == 0) fallbackId = id;
+                }
+            }
+            catch { }
+
+            if (zhaoId == 0 && fallbackId == 0)
+            {
+                try
+                {
+                    var roomPlayers = SimpleSingletonProvider<GameLogicManager>.inst?.room?.curRoomInfo?.Players;
+                    if (roomPlayers != null)
+                    {
+                        foreach (var p in roomPlayers)
+                        {
+                            if (p?.Hero == null || p.Hero.HeroId != CombatMath.ZhaoHeroId) continue;
+                            long id = p.Id;
+                            if (HpOf(id) <= 0) continue;
+                            if (CombatMath.HasZhaoCasterBuff(TargetBuffsOf(id)))
+                            {
+                                zhaoId = id;
+                                break;
+                            }
+                            if (fallbackId == 0) fallbackId = id;
+                        }
+                    }
+                }
+                catch { }
+            }
+
+            if (zhaoId == 0) zhaoId = fallbackId;
+            if (zhaoId == 0) return false;
+            zhaoPanelAtk = PanelAtkOf(zhaoId);
+            rawFoxLight = CombatMath.FoxLightStacks(TargetBuffsOf(zhaoId));
+            return true;
+        }
+
+        /// <summary>
+        /// 计算当前战斗内有效的【狐光】层数：若在攻方尚未出牌时即观测到本场战斗，
+        /// 则以入战基准 + 本场已打出的 ≥2 费攻击牌张数兜底，避免服务器落层延迟导致漏算；
+        /// 已落层时取两者较大值，不重复叠加。
+        /// </summary>
+        private static int EffectiveFoxLightInBattle(long battleId, BattleRole atk, int curFoxLight)
+        {
+            if (battleId <= 0 || atk == null) return curFoxLight;
+            try
+            {
+                if (_foxBattleId != battleId)
+                {
+                    _foxBattleId = battleId;
+                    _foxBaselineLayers = (atk.UseCards != null && atk.UseCards.Count == 0) ? curFoxLight : -1;
+                }
+                if (_foxBaselineLayers < 0) return curFoxLight;
+                int highCost = CardPointHelper.CountPlayedHighCostAttackCards(atk, 2);
+                return Math.Max(curFoxLight, _foxBaselineLayers + highCost);
+            }
+            catch { return curFoxLight; }
         }
 
         private static string SafeName(BattleRole role)

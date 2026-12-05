@@ -825,6 +825,7 @@ namespace CombatOddsMod.Tests
         public void KnownSkillLabels_MatchObservedCharacterSkills()
         {
             Assert.Equal("梅加斯·轨道轰炸", CombatMath.KnownSkillLabel(12203));
+            Assert.Equal("照·降神", CombatMath.KnownSkillLabel(12402));
             Assert.Equal("赛克斯·魔域转化", CombatMath.KnownSkillLabel(12902));
             Assert.Equal("蓝海晴·虚弱印记", CombatMath.KnownSkillLabel(11403));
             Assert.Equal("邦妮·隐匿行动", CombatMath.KnownSkillLabel(12702));
@@ -895,6 +896,182 @@ namespace CombatOddsMod.Tests
             Assert.Equal(0, adj.Delta);
             Assert.NotNull(adj.Applied);
             Assert.NotNull(adj.ContextOnly);
+        }
+
+        // ============================ 森秋幻境 & 新增 Buff ============================
+
+        [Fact]
+        public void DefaultBuffTable_NewMapAndMissingBuffs()
+        {
+            var t = CombatMath.DefaultBuffTable();
+
+            // 圣剑守护 (8000001): 固定减伤 -2，不按层数叠加
+            var sword1 = CombatMath.EvaluateTargetBuffs(new[] { new CombatMath.TargetBuff(8000001, 1) }, t);
+            var sword2 = CombatMath.EvaluateTargetBuffs(new[] { new CombatMath.TargetBuff(8000001, 3) }, t);
+            Assert.Equal(-2, sword1.Delta);
+            Assert.Equal(-2, sword2.Delta);
+
+            // 磨刀石 (5008202) 与 自适应核心 (5007502): 各自 -1
+            Assert.Equal(-1, CombatMath.EvaluateTargetBuffs(new[] { new CombatMath.TargetBuff(5008202, 0) }, t).Delta);
+            Assert.Equal(-1, CombatMath.EvaluateTargetBuffs(new[] { new CombatMath.TargetBuff(5007502, 0) }, t).Delta);
+
+            // 人人平等 (3002001): 下次受到伤害 -10（一次性）
+            var eqMain = CombatMath.EvaluateTargetBuffs(new[] { new CombatMath.TargetBuff(3002001, 0) }, t);
+            var eqPursuit = CombatMath.EvaluateTargetBuffs(new[] { new CombatMath.TargetBuff(3002001, 0) }, t, CombatMath.DamageContext.NormalBattle, 0, true, 0, excludeOneShot: true);
+            Assert.Equal(-10, eqMain.Delta);
+            Assert.Equal(0, eqPursuit.Delta);
+
+            // 坚固 (20002): 单次受伤上限 1
+            var sturdy = CombatMath.EvaluateTargetBuffs(new[] { new CombatMath.TargetBuff(20002, 0) }, t);
+            Assert.Equal(1, sturdy.MaxDamagePerHit);
+            Assert.False(sturdy.Immune);
+
+            // 无敌 (20000) / 格挡 (20001) / 遮蔽气息 (1030201): 免疫
+            foreach (int id in new[] { 20000, 20001, 1030201 })
+            {
+                var imm = CombatMath.EvaluateTargetBuffs(new[] { new CombatMath.TargetBuff(id, 0) }, t);
+                Assert.True(imm.Immune);
+            }
+        }
+
+        [Fact]
+        public void EvaluateTargetBuffs_ExcludeOneShot_FiltersConsumedOnHitOnly()
+        {
+            var t = CombatMath.DefaultBuffTable();
+            // 一次性受击消耗 buff: 霉运/易伤/好运/护盾-99/护盾-3/人人平等
+            var oneShots = new[]
+            {
+                new CombatMath.TargetBuff(4000401, 0),
+                new CombatMath.TargetBuff(3200501, 0),
+                new CombatMath.TargetBuff(4000301, 0),
+                new CombatMath.TargetBuff(1071101, 0),
+                new CombatMath.TargetBuff(1071102, 0),
+                new CombatMath.TargetBuff(3002001, 0),
+            };
+            var mainHit = CombatMath.EvaluateTargetBuffs(oneShots, t, CombatMath.DamageContext.NormalBattle, 0, true, 0, excludeOneShot: false);
+            var pursuit = CombatMath.EvaluateTargetBuffs(oneShots, t, CombatMath.DamageContext.NormalBattle, 0, true, 0, excludeOneShot: true);
+            Assert.True(mainHit.Immune);
+            Assert.Equal(0, pursuit.Delta);
+            Assert.False(pursuit.Immune);
+
+            // 持续性 buff: 标记(+1)、虚弱印记(+1)、圣剑守护(-2) 在追击时仍生效
+            var persistent = new[]
+            {
+                new CombatMath.TargetBuff(10006, 2),
+                new CombatMath.TargetBuff(1140102, 0),
+                new CombatMath.TargetBuff(8000001, 0),
+            };
+            var pAdj = CombatMath.EvaluateTargetBuffs(persistent, t, CombatMath.DamageContext.NormalBattle, 0, true, 0, excludeOneShot: true);
+            Assert.Equal(0, pAdj.Delta); // +1 +1 -2 = 0
+            Assert.Equal(3, pAdj.Applied.Count);
+
+            // 持续免疫: 深度改造(10331101, layers>0) 与 格挡(20001, 被挑战后解除) 追击时仍免疫
+            Assert.True(CombatMath.EvaluateTargetBuffs(new[] { new CombatMath.TargetBuff(10331101, 2) }, t, CombatMath.DamageContext.NormalBattle, 0, true, 0, excludeOneShot: true).Immune);
+            Assert.True(CombatMath.EvaluateTargetBuffs(new[] { new CombatMath.TargetBuff(20001, 0) }, t, CombatMath.DamageContext.NormalBattle, 0, true, 0, excludeOneShot: true).Immune);
+        }
+
+        [Fact]
+        public void ThornyBuff_DetectedRegardlessOfZeroProgress_AndLeavesDefenseDieOnly()
+        {
+            // 非叠层一次性 buff 在实时容器里 Progress 可能为 0，必须同样识别
+            Assert.True(CombatMath.HasThornyIgnoreDefense(new[] { new CombatMath.TargetBuff(CombatMath.ThornyBuffId, 0) }));
+            Assert.True(CombatMath.HasThornyIgnoreDefense(new[] { new CombatMath.TargetBuff(CombatMath.ThornyBuffId, 1) }));
+            Assert.False(CombatMath.HasThornyIgnoreDefense(new[] { new CombatMath.TargetBuff(8000001, 1) }));
+            Assert.False(CombatMath.HasThornyIgnoreDefense(null));
+
+            // 攻 10 打防 5+d6：常规攻击期望低于无视防御(仅留 d6)
+            var normal = CombatMath.Attack(10, null, 5, new[] { 6 }, 6);
+            var thorny = CombatMath.Attack(10, null, 0, new[] { 6 }, 6);
+            Assert.True(thorny.ExpectedDamage > normal.ExpectedDamage);
+            Assert.Equal(4.0, thorny.MinDamage); // 10 - 6
+            Assert.Equal(9.0, thorny.MaxDamage); // 10 - 1
+            Assert.Equal(4.0 / 6.0, thorny.KillProb, 12); // 防御骰 1..4 时伤害 9..6 >= 6
+        }
+
+        // ============================ 照 PVE【降神】追击 ============================
+
+        [Fact]
+        public void ZhaoPursuit_BuffDetectionAndFormulaCases()
+        {
+            // 1240202/1240201 是回合类非叠层 buff (Progress 可为 0)
+            Assert.True(CombatMath.HasDivineDescent(new[] { new CombatMath.TargetBuff(CombatMath.DivineDescentBuffId, 0) }));
+            Assert.True(CombatMath.HasZhaoCasterBuff(new[] { new CombatMath.TargetBuff(CombatMath.ZhaoCasterBuffId, 0) }));
+            Assert.Equal(3, CombatMath.FoxLightStacks(new[] { new CombatMath.TargetBuff(CombatMath.FoxLightBuffId, 3) }));
+            Assert.Equal(0, CombatMath.FoxLightStacks(new[] { new CombatMath.TargetBuff(CombatMath.FoxLightBuffId, 0) }));
+
+            // 狐光 0 层：不触发追击
+            Assert.Equal(0, CombatMath.ZhaoPursuitAttack(6, 0));
+            Assert.Equal(0, CombatMath.ZhaoPursuitDamage(6, 0, 0));
+
+            // 实测日志回归 Case A: 照4攻 + 狐光1 - 目标2防 = 3
+            Assert.Equal(5, CombatMath.ZhaoPursuitAttack(4, 1));
+            Assert.Equal(3, CombatMath.ZhaoPursuitDamage(4, 1, 2));
+
+            // 实测日志回归 Case B: 照3攻 + 狐光1 - 目标0防 + 标记1 = 5
+            Assert.Equal(5, CombatMath.ZhaoPursuitDamage(3, 1, 0, damageAdjust: 1));
+
+            // 保底 1 伤：照2攻 + 狐光1 <= 目标5防 → 基础保底 1，再叠减伤可归零
+            Assert.Equal(1, CombatMath.ZhaoPursuitDamage(2, 1, 5));
+            Assert.Equal(0, CombatMath.ZhaoPursuitDamage(2, 1, 5, damageAdjust: -2));
+
+            // 单次上限与免疫
+            Assert.Equal(1, CombatMath.ZhaoPursuitDamage(8, 2, 0, maxDamage: 1));
+            Assert.Equal(0, CombatMath.ZhaoPursuitDamage(8, 2, 0, immune: true));
+        }
+
+        [Fact]
+        public void Attack_WithZhaoPursuit_AddsPursuitOnlyWhenMainHitDoesNotKill()
+        {
+            // 主攻确定打 5，目标血 8，追击 3 → 总伤 8，100% 击杀
+            var withPursuit = CombatMath.Attack(5, null, 0, null, targetHp: 8, pursuitDamage: 3);
+            Assert.Equal(1.0, withPursuit.KillProb, 12);
+            Assert.Equal(8, withPursuit.TypicalDamage);
+            Assert.Equal(8.0, withPursuit.ExpectedDamage, 12);
+            Assert.Equal(3, withPursuit.PursuitDamage);
+
+            // 主攻确定打 5，目标血 5（主攻已击杀）→ 不追加溢出追击伤害
+            var mainKills = CombatMath.Attack(5, null, 0, null, targetHp: 5, pursuitDamage: 3);
+            Assert.Equal(1.0, mainKills.KillProb, 12);
+            Assert.Equal(5, mainKills.TypicalDamage);
+            Assert.Equal(5.0, mainKills.ExpectedDamage, 12);
+
+            // 主攻被一次性护盾(immune=true)挡成 0，随后追击(pursuitDamage=4)命中 4 血目标 → 100% 击杀
+            var shieldBroken = CombatMath.Attack(10, null, 0, null, targetHp: 4, immune: true, pursuitDamage: 4);
+            Assert.Equal(1.0, shieldBroken.KillProb, 12);
+            Assert.Equal(4, shieldBroken.TypicalDamage);
+        }
+
+        [Fact]
+        public void PreviewCardOdds_ZhaoPursuit_HighCostCardAndDragonRoar()
+        {
+            // 攻 4，目标防 4(无骰)，目标血 7；当前狐光 0 层。
+            // 预览 1 费 +1..+1 牌：不触发狐光，总伤 5-4=1 < 7 → 击杀率 0
+            double lowCost = CombatMath.PreviewCardOdds(
+                attacking: true, minBonus: 1, maxBonus: 1,
+                attackFlat: 4, attackDice: Array.Empty<int>(),
+                defenseFlat: 4, defenseDice: Array.Empty<int>(),
+                targetHp: 7,
+                hasZhaoPursuit: true, zhaoPanelAtk: 9, foxLightLayers: 0, cardCost: 1, targetPanelDef: 4);
+            Assert.Equal(0.0, lowCost, 12);
+
+            // 预览 2 费 +1..+1 牌：狐光 0→1，追击 = 9+1-4 = 6，主攻1+追击6 = 7 >= 7 → 击杀率 1
+            double highCost = CombatMath.PreviewCardOdds(
+                attacking: true, minBonus: 1, maxBonus: 1,
+                attackFlat: 4, attackDice: Array.Empty<int>(),
+                defenseFlat: 4, defenseDice: Array.Empty<int>(),
+                targetHp: 7,
+                hasZhaoPursuit: true, zhaoPanelAtk: 9, foxLightLayers: 0, cardCost: 2, targetPanelDef: 4);
+            Assert.Equal(1.0, highCost, 12);
+
+            // 龙之咆哮(10013，+3 攻，目标防 -3)：防 4→1，主攻(4+3-1=6) + 追击(照3+狐光1-1=3) = 9 >= 9 → 击杀率 1
+            double dragonRoar = CombatMath.PreviewCardOdds(
+                attacking: true, minBonus: 3, maxBonus: 3,
+                attackFlat: 4, attackDice: Array.Empty<int>(),
+                defenseFlat: 4, defenseDice: Array.Empty<int>(),
+                targetHp: 9,
+                cardId: CombatMath.DragonRoarCardId, baseDefense: 4,
+                hasZhaoPursuit: true, zhaoPanelAtk: 3, foxLightLayers: 1, cardCost: 1, targetPanelDef: 4);
+            Assert.Equal(1.0, dragonRoar, 12);
         }
 
         // ============================ 辅助 ============================

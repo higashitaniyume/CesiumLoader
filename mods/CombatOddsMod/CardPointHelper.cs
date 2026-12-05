@@ -56,6 +56,67 @@ namespace CombatOddsMod
             return false;
         }
 
+        internal static int GetKnownAttackCardBaseCost(int cardId)
+        {
+            switch (cardId)
+            {
+                case 10001: // 轻击
+                case 10008: // 暗影突袭
+                    return 0;
+                case 10003: // 重击
+                case 10007: // 舍身一击
+                case 10009: // 蓄力
+                case CombatMath.DragonRoarCardId: // 龙之咆哮
+                    return 1;
+                case 10005: // 必杀一击
+                    return 2;
+                case CombatMath.PowerfulAttackCardId: // 蓄力一击
+                    return 3;
+                default:
+                    return -1;
+            }
+        }
+
+        /// <summary>
+        /// 统计攻方本场已打出的高费攻击牌数量（费用 &gt;= <paramref name="minCost"/>），
+        /// 供照【狐火】在服务器尚未落层时预估当前战斗新增的【狐光】层数。
+        /// </summary>
+        internal static int CountPlayedHighCostAttackCards(party.model.BattleRole role, int minCost = 2)
+        {
+            if (role == null || role.UseCards == null || role.UseCards.Count == 0) return 0;
+            int count = 0;
+            try
+            {
+                var handData = Players.Get(role.PlayerId)?.cardContainer?._HandCardData;
+                bool bonusMatches = role.CardCombatBonus != null && role.CardCombatBonus.Count == role.UseCards.Count;
+                for (int i = 0; i < role.UseCards.Count; i++)
+                {
+                    int guid = role.UseCards[i];
+                    if (handData != null && handData.TryGetValue(guid, out var card) && card != null)
+                    {
+                        bool isAtk = card.Config != null
+                            ? card.Config.EffectType == global::EffectType.Attack
+                            : GetPointRange(card.CardId).IsAttack;
+                        if (!isAtk) continue;
+                        int cost = card.BattleCost >= 0
+                            ? card.BattleCost
+                            : (card.Config != null ? card.Config.Cost : GetKnownAttackCardBaseCost(card.CardId));
+                        if (cost >= minCost) count++;
+                        continue;
+                    }
+                    if (bonusMatches)
+                    {
+                        int id = role.CardCombatBonus[i].CardId;
+                        var range = GetPointRange(id);
+                        if (range.IsValid && range.IsAttack && GetKnownAttackCardBaseCost(id) >= minCost)
+                            count++;
+                    }
+                }
+            }
+            catch { }
+            return count;
+        }
+
         // Match by ID and occurrence, never by the position of the server's bonus list.
         public static int TakeBonus(party.model.BattleRole role, int cardId, bool[] used)
         {

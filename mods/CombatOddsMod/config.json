@@ -1,0 +1,333 @@
+{
+  // 总开关：关闭后不显示胜率读数与覆盖层。
+  "Enabled": true,
+  // 也为队友或观战对象的战斗显示读数。
+  "ShowForOthers": true,
+  // 用游戏内通知显示战斗结论。
+  "PopupNotification": true,
+  // 通知停留的秒数，默认 8。
+  "NotificationTtl": 8.0,
+  // 闪避失败时仍保留基础防御减伤；默认关闭，按承受全额攻击计算。
+  "DodgeKeepsBaseDefense": false,
+  // 用颜色高亮结论与关键数字。
+  "ColorHighlight": true,
+  // 显示目标身上的受伤/减伤 Buff 明细，并计入结果。
+  "ShowBuffBreakdown": true,
+  // 玩摩西时，把【精密技巧】层数对应的闪避最小骰点计入闪避概率，并在战斗面板显示闪避骰范围。
+  "ShowMosesDodge": true,
+  // 在战斗窗口显示 FairyGUI 覆盖层；失败时自动降级到通知或控制台。
+  "InGameOverlay": true,
+  // 手牌概率字号，范围 8–96，默认 24。
+  "HandOddsFontSize": 24,
+  // 手牌概率相对卡牌顶部中央的水平偏移，正数向右。
+  "HandOddsOffsetX": 0,
+  // 手牌概率相对卡牌上方默认位置的垂直偏移，正数向下。
+  "HandOddsOffsetY": 0,
+  // 覆盖层字号缩放，1.0 为默认，建议 0.8–1.5。
+  "OverlayFontScale": 1.0,
+  // 覆盖层锚点：left-center / top-left / top-center / top-right / right-center。
+  "OverlayAnchor": "left-center",
+  // 覆盖层水平微调（像素，正数右移）。
+  "OverlayOffsetX": 0.0,
+  // 覆盖层垂直微调（像素，正数下移）。
+  "OverlayOffsetY": 0.0,
+  // 在主 HUD 的攻击力后显示筹码提供的攻击加成。
+  "ShowRelicAtkBonus": true,
+  // 在棋盘上每个玩家头顶显示实时攻击/防御。
+  "ShowBoardPlayerAttrs": true,
+  // 棋盘上的头顶攻防、怪物技能 CD 后面垫一块深色底，压在地图上也看得清。
+  "LabelBackground": true,
+  // 主界面攻击力旁边，每个加攻筹码显示一个图标，右下角写 +N；关闭则只显示加成后的总攻击。
+  "AtkBonusIcons": true,
+  // 玩家头顶攻防标签相对角色头顶的水平偏移（像素，正数右移）。
+  "PlayerAttrOffsetX": 0.0,
+  // 玩家头顶攻防标签相对角色头顶的垂直偏移（像素，正数下移）。
+  "PlayerAttrOffsetY": 0.0,
+  // 玩家头顶攻防标签的字号，范围 12–64，默认 28。
+  "PlayerAttrFontSize": 28.0,
+  // 把攻击力加成明细写入加载器日志。
+  "LogAtkBonusDetail": false,
+  // 把每次战斗读数写入加载器日志；默认关闭。
+  "LogBattleOdds": false,
+  // 在玩家头像上方显示主动技能冷却。
+  "ShowSkillCooldown": true,
+  // 把技能冷却数据与最终显示值写入日志。
+  "LogCdDetail": false,
+  // 在技能冷却旁显示玩家剩余手牌数。
+  "ShowHandCount": true,
+  // 把手牌数变化写入日志。
+  "LogHandDetail": false,
+  // 玩梅加斯时显示轨道轰炸的理论伤害。
+  "ShowMegasDamage": true,
+  // 梅加斯理论伤害读数相对技能按钮上方居中的水平偏移（像素，正数右移）。
+  "MegasDamageOffsetX": 0.0,
+  // 梅加斯理论伤害读数相对技能按钮上方居中的垂直偏移（像素，正数下移）。
+  "MegasDamageOffsetY": 0.0,
+  // 梅加斯理论伤害读数的字号，范围 12–48；填 0 表示自动跟随 HUD「出牌」文字的字号。
+  "MegasDamageFontSize": 0.0,
+  // PVE 玩照或队友带【降神】时，计入照的追击伤害并在战斗面板、手牌预览及照技能按钮上方显示追击读数。
+  "ShowZhaoPursuit": true,
+  // 照追击攻击读数相对技能按钮上方居中的水平偏移（像素，正数右移）。
+  "ZhaoPursuitOffsetX": 0.0,
+  // 照追击攻击读数相对技能按钮上方居中的垂直偏移（像素，正数下移）。
+  "ZhaoPursuitOffsetY": 0.0,
+  // 照追击攻击读数的字号，范围 12–48；填 0 表示自动跟随 HUD「出牌」文字的字号。
+  "ZhaoPursuitFontSize": 0.0,
+  // 在怪物信息条旁显示主动技能冷却。
+  "ShowMonsterSkillCooldown": true,
+  // 连普通/精英怪也显示技能冷却；默认只显示 BOSS 与带主动技能的怪。
+  "ShowMonsterCdForAllMonsters": false,
+  // 怪物冷却文本的水平微调（像素，正数右移）。
+  "MonsterCdOffsetX": 0.0,
+  // 怪物冷却文本的垂直微调（像素，正数下移）。
+  "MonsterCdOffsetY": 0.0,
+
+  "_comments": {
+    "Enabled": {
+      "zh-Hans": "总开关：关闭后不显示胜率读数与覆盖层。",
+      "zh-Hant": "總開關：關閉後不顯示勝率讀數與覆蓋層。",
+      "en": "Master switch: hides all odds readouts and overlays when off.",
+      "ja": "全体スイッチ：オフにすると勝率表示とオーバーレイを出しません。"
+    },
+    "ShowForOthers": {
+      "zh-Hans": "也为队友或观战对象的战斗显示读数。",
+      "zh-Hant": "也為隊友或觀戰對象的戰鬥顯示讀數。",
+      "en": "Also show odds for teammates' and spectated players' battles.",
+      "ja": "味方や観戦対象の戦闘でも勝率を表示します。"
+    },
+    "PopupNotification": {
+      "zh-Hans": "用游戏内通知显示战斗结论。",
+      "zh-Hant": "用遊戲內通知顯示戰鬥結論。",
+      "en": "Show battle conclusions as in-game notifications.",
+      "ja": "戦闘結果をゲーム内通知で表示します。"
+    },
+    "NotificationTtl": {
+      "zh-Hans": "通知停留的秒数，默认 8。",
+      "zh-Hant": "通知停留的秒數，預設 8。",
+      "en": "How long notifications stay visible, in seconds (default 8).",
+      "ja": "通知を表示しておく秒数（既定 8）。"
+    },
+    "DodgeKeepsBaseDefense": {
+      "zh-Hans": "闪避失败时仍保留基础防御减伤；默认关闭，按承受全额攻击计算。",
+      "zh-Hant": "閃避失敗時仍保留基礎防禦減傷；預設關閉，按承受完整攻擊計算。",
+      "en": "Keep base defense reduction even when dodge fails; off by default for a conservative estimate.",
+      "ja": "回避失敗時も基礎防御の軽減を残します（既定オフ、被弾全額で計算）。"
+    },
+    "ColorHighlight": {
+      "zh-Hans": "用颜色高亮结论与关键数字。",
+      "zh-Hant": "用顏色突顯結論與關鍵數字。",
+      "en": "Highlight conclusions and key numbers with color.",
+      "ja": "結果と重要な数値を色で強調します。"
+    },
+    "ShowBuffBreakdown": {
+      "zh-Hans": "显示目标身上的受伤/减伤 Buff 明细，并计入结果。",
+      "zh-Hant": "顯示目標身上的受傷/減傷 Buff 明細，並計入結果。",
+      "en": "Show incoming damage/reduction buffs on the target and include them in the result.",
+      "ja": "対象のダメージ増減バフを表示し、計算に含めます。"
+    },
+    "ShowMosesDodge": {
+      "zh-Hans": "玩摩西时，把【精密技巧】层数对应的闪避最小骰点计入闪避概率，并在战斗面板显示闪避骰范围。",
+      "zh-Hant": "玩摩西時，把【精密技巧】層數對應的閃避最小骰點計入閃避機率，並在戰鬥面板顯示閃避骰範圍。",
+      "en": "When playing Moses, include the dodge-die floor from Precision Technique in the dodge odds and show the dodge range on the battle panel.",
+      "ja": "モーゼス使用時、【精密無比】のスタック数による回避ダイスの下限を回避確率に反映し、戦闘パネルに回避ダイスの範囲を表示します。"
+    },
+    "InGameOverlay": {
+      "zh-Hans": "在战斗窗口显示 FairyGUI 覆盖层；失败时自动降级到通知或控制台。",
+      "zh-Hant": "在戰鬥視窗顯示 FairyGUI 覆蓋層；失敗時自動降級到通知或主控台。",
+      "en": "Draw a FairyGUI overlay on the battle window; falls back to notifications or the console on failure.",
+      "ja": "戦闘ウィンドウに FairyGUI オーバーレイを表示します（失敗時は通知やコンソールへ自動降格）。"
+    },
+    "HandOddsFontSize": {
+      "zh-Hans": "手牌概率字号，范围 8–96，默认 24。",
+      "zh-Hant": "手牌機率字級，範圍 8–96，預設 24。",
+      "en": "Font size for hand card odds (8–96, default 24).",
+      "ja": "手札の確率表示の文字サイズ（8～96、既定値は24）。"
+    },
+    "HandOddsOffsetX": {
+      "zh-Hans": "手牌概率相对卡牌顶部中央的水平偏移，正数向右。",
+      "zh-Hant": "手牌機率相對卡牌頂部中央的水平偏移，正數向右。",
+      "en": "Horizontal offset from the top center of each card (positive moves right).",
+      "ja": "各カードの上辺中央からの水平オフセット（正で右へ）。"
+    },
+    "HandOddsOffsetY": {
+      "zh-Hans": "手牌概率相对卡牌上方默认位置的垂直偏移，正数向下。",
+      "zh-Hant": "手牌機率相對卡牌上方預設位置的垂直偏移，正數向下。",
+      "en": "Vertical offset from the default position above each card (positive moves down).",
+      "ja": "各カード上方の既定位置からの垂直オフセット（正で下へ）。"
+    },
+    "OverlayFontScale": {
+      "zh-Hans": "覆盖层字号缩放，1.0 为默认，建议 0.8–1.5。",
+      "zh-Hant": "覆蓋層字級縮放，1.0 為預設，建議 0.8–1.5。",
+      "en": "Overlay font scale (1.0 = default; 0.8–1.5 recommended).",
+      "ja": "オーバーレイの文字倍率（1.0 が既定、0.8～1.5 推奨）。"
+    },
+    "OverlayAnchor": {
+      "zh-Hans": "覆盖层锚点：left-center / top-left / top-center / top-right / right-center。",
+      "zh-Hant": "覆蓋層錨點：left-center / top-left / top-center / top-right / right-center。",
+      "en": "Overlay anchor: left-center, top-left, top-center, top-right, or right-center.",
+      "ja": "オーバーレイの基準位置：left-center / top-left / top-center / top-right / right-center。"
+    },
+    "OverlayOffsetX": {
+      "zh-Hans": "覆盖层水平微调（像素，正数右移）。",
+      "zh-Hant": "覆蓋層水平微調（像素，正數右移）。",
+      "en": "Overlay horizontal offset in pixels (positive moves right).",
+      "ja": "オーバーレイの水平方向の微調整（ピクセル、正で右へ）。"
+    },
+    "OverlayOffsetY": {
+      "zh-Hans": "覆盖层垂直微调（像素，正数下移）。",
+      "zh-Hant": "覆蓋層垂直微調（像素，正數下移）。",
+      "en": "Overlay vertical offset in pixels (positive moves down).",
+      "ja": "オーバーレイの垂直方向の微調整（ピクセル、正で下へ）。"
+    },
+    "ShowRelicAtkBonus": {
+      "zh-Hans": "在主 HUD 的攻击力后显示筹码提供的攻击加成。",
+      "zh-Hant": "在主 HUD 的攻擊力後顯示籌碼提供的攻擊加成。",
+      "en": "Append the attack bonus from chips after the main HUD attack value.",
+      "ja": "メイン HUD の攻撃力の後ろにチップによる攻撃ボーナスを表示します。"
+    },
+    "ShowBoardPlayerAttrs": {
+      "zh-Hans": "在棋盘上每个玩家头顶显示实时攻击/防御。",
+      "zh-Hant": "在棋盤上每個玩家頭頂顯示即時攻擊/防禦。",
+      "en": "Show each player's current attack/defense above their board avatar.",
+      "ja": "盤面上の各プレイヤーの頭上に現在の攻撃力/防御力を表示します。"
+    },
+    "LabelBackground": {
+      "zh-Hans": "棋盘上的头顶攻防、怪物技能 CD 后面垫一块深色底，压在地图上也看得清。",
+      "zh-Hant": "棋盤上的頭頂攻防、怪物技能 CD 後面墊一塊深色底，壓在地圖上也看得清。",
+      "en": "Draw a dark backdrop behind the on-board attack/defense and monster skill cooldown labels so they stay readable over the map.",
+      "ja": "盤面上の頭上の攻防・モンスターのスキル CD の後ろに暗い下地を敷き、マップ上でも読みやすくします。"
+    },
+    "AtkBonusIcons": {
+      "zh-Hans": "主界面攻击力旁边，每个加攻筹码显示一个图标，右下角写 +N；关闭则只显示加成后的总攻击。",
+      "zh-Hant": "主介面攻擊力旁邊，每個加攻籌碼顯示一個圖示，右下角寫 +N；關閉則只顯示加成後的總攻擊。",
+      "en": "Next to the main HUD attack, show one icon per attack-boosting chip with +N in its corner; when off, show only the boosted total.",
+      "ja": "メイン HUD の攻撃力の横に、攻撃力を上げるチップごとにアイコンを表示し右下に +N を書きます。オフなら加算後の合計のみ表示します。"
+    },
+    "PlayerAttrOffsetX": {
+      "zh-Hans": "玩家头顶攻防标签相对角色头顶的水平偏移（像素，正数右移）。",
+      "zh-Hant": "玩家頭頂攻防標籤相對角色頭頂的水平偏移（像素，正數右移）。",
+      "en": "Horizontal offset of the board attack/defense label from the character's head (pixels, positive moves right).",
+      "ja": "盤面上の攻撃力/防御力ラベルの、キャラクターの頭からの水平オフセット（ピクセル、正で右へ）。"
+    },
+    "PlayerAttrOffsetY": {
+      "zh-Hans": "玩家头顶攻防标签相对角色头顶的垂直偏移（像素，正数下移）。",
+      "zh-Hant": "玩家頭頂攻防標籤相對角色頭頂的垂直偏移（像素，正數下移）。",
+      "en": "Vertical offset of the board attack/defense label from the character's head (pixels, positive moves down).",
+      "ja": "盤面上の攻撃力/防御力ラベルの、キャラクターの頭からの垂直オフセット（ピクセル、正で下へ）。"
+    },
+    "PlayerAttrFontSize": {
+      "zh-Hans": "玩家头顶攻防标签的字号，范围 12–64，默认 28。",
+      "zh-Hant": "玩家頭頂攻防標籤的字級，範圍 12–64，預設 28。",
+      "en": "Font size of the board attack/defense label (12–64, default 28).",
+      "ja": "盤面上の攻撃力/防御力ラベルの文字サイズ（12～64、既定 28）。"
+    },
+    "LogAtkBonusDetail": {
+      "zh-Hans": "把攻击力加成明细写入加载器日志。",
+      "zh-Hant": "把攻擊力加成明細寫入載入器日誌。",
+      "en": "Write detailed attack bonus calculations to the loader log.",
+      "ja": "攻撃力ボーナスの内訳をローダーログへ出力します。"
+    },
+    "LogBattleOdds": {
+      "zh-Hans": "把每次战斗读数写入加载器日志；默认关闭。",
+      "zh-Hant": "把每次戰鬥讀數寫入載入器日誌；預設關閉。",
+      "en": "Write each battle odds readout to the loader log (off by default).",
+      "ja": "各戦闘の勝率表示をローダーログへ出力します（既定オフ）。"
+    },
+    "ShowSkillCooldown": {
+      "zh-Hans": "在玩家头像上方显示主动技能冷却。",
+      "zh-Hant": "在玩家頭像上方顯示主動技能冷卻。",
+      "en": "Show active skill cooldowns above player avatars.",
+      "ja": "プレイヤーのアイコンの上にアクティブスキルのクールダウンを表示します。"
+    },
+    "LogCdDetail": {
+      "zh-Hans": "把技能冷却数据与最终显示值写入日志。",
+      "zh-Hant": "把技能冷卻資料與最終顯示值寫入日誌。",
+      "en": "Write skill cooldown data and the final displayed values to the log.",
+      "ja": "スキルクールダウンのデータと最終表示値をログへ出力します。"
+    },
+    "ShowHandCount": {
+      "zh-Hans": "在技能冷却旁显示玩家剩余手牌数。",
+      "zh-Hant": "在技能冷卻旁顯示玩家剩餘手牌數。",
+      "en": "Show each player's remaining hand count next to skill cooldowns.",
+      "ja": "スキルクールダウンの横に残り手札数を表示します。"
+    },
+    "LogHandDetail": {
+      "zh-Hans": "把手牌数变化写入日志。",
+      "zh-Hant": "把手牌數變化寫入日誌。",
+      "en": "Write hand-count changes to the log.",
+      "ja": "手札数の変化をログへ出力します。"
+    },
+    "ShowMegasDamage": {
+      "zh-Hans": "玩梅加斯时显示轨道轰炸的理论伤害。",
+      "zh-Hant": "玩梅加斯時顯示軌道轟炸的理論傷害。",
+      "en": "Show theoretical orbital bombardment damage while playing Megas.",
+      "ja": "メガス使用時に軌道爆撃の理論ダメージを表示します。"
+    },
+    "MegasDamageOffsetX": {
+      "zh-Hans": "梅加斯理论伤害读数相对技能按钮上方居中的水平偏移（像素，正数右移）。",
+      "zh-Hant": "梅加斯理論傷害讀數相對技能按鈕上方居中的水平偏移（像素，正數右移）。",
+      "en": "Horizontal offset of the Megas bombardment readout from its default centered position above the skill button (pixels, positive moves right).",
+      "ja": "メガスの理論ダメージ表示の、スキルボタン上方の中央位置からの水平オフセット（ピクセル、正で右へ）。"
+    },
+    "MegasDamageOffsetY": {
+      "zh-Hans": "梅加斯理论伤害读数相对技能按钮上方居中的垂直偏移（像素，正数下移）。",
+      "zh-Hant": "梅加斯理論傷害讀數相對技能按鈕上方居中的垂直偏移（像素，正數下移）。",
+      "en": "Vertical offset of the Megas bombardment readout from its default centered position above the skill button (pixels, positive moves down).",
+      "ja": "メガスの理論ダメージ表示の、スキルボタン上方の中央位置からの垂直オフセット（ピクセル、正で下へ）。"
+    },
+    "MegasDamageFontSize": {
+      "zh-Hans": "梅加斯理论伤害读数的字号，范围 12–48；填 0 表示自动跟随 HUD「出牌」文字的字号。",
+      "zh-Hant": "梅加斯理論傷害讀數的字級，範圍 12–48；填 0 表示自動跟隨 HUD「出牌」文字的字級。",
+      "en": "Font size of the Megas bombardment readout (12–48; 0 means automatically follow the HUD \"card state\" text size).",
+      "ja": "メガスの理論ダメージ表示の文字サイズ（12～48。0 は HUD の「カード状態」文字に自動追従）。"
+    },
+    "ShowZhaoPursuit": {
+      "zh-Hans": "PVE 玩照或队友带【降神】时，计入照的追击伤害并在战斗面板、手牌预览及照技能按钮上方显示追击读数。",
+      "zh-Hant": "PVE 玩照或隊友帶【降神】時，計入照的追擊傷害並在戰鬥面板、手牌預覽及照技能按鈕上方顯示追擊讀數。",
+      "en": "In PVE, include Zhao's Divine Descent pursuit damage in battle/hand odds and show her pursuit attack above her skill button.",
+      "ja": "PVE で照を使用中または味方に【降神】が付与されている時、追撃ダメージを勝率・手札予測に反映し、スキルボタン上方に追撃攻撃を表示します。"
+    },
+    "ZhaoPursuitOffsetX": {
+      "zh-Hans": "照追击攻击读数相对技能按钮上方居中的水平偏移（像素，正数右移）。",
+      "zh-Hant": "照追擊攻擊讀數相對技能按鈕上方居中的水平偏移（像素，正數右移）。",
+      "en": "Horizontal offset of Zhao's pursuit readout from its default centered position above the skill button (pixels, positive moves right).",
+      "ja": "照の追撃表示の、スキルボタン上方の中央位置からの水平オフセット（ピクセル、正で右へ）。"
+    },
+    "ZhaoPursuitOffsetY": {
+      "zh-Hans": "照追击攻击读数相对技能按钮上方居中的垂直偏移（像素，正数下移）。",
+      "zh-Hant": "照追擊攻擊讀數相對技能按鈕上方居中的垂直偏移（像素，正數下移）。",
+      "en": "Vertical offset of Zhao's pursuit readout from its default centered position above the skill button (pixels, positive moves down).",
+      "ja": "照の追撃表示の、スキルボタン上方の中央位置からの垂直オフセット（ピクセル、正で下へ）。"
+    },
+    "ZhaoPursuitFontSize": {
+      "zh-Hans": "照追击攻击读数的字号，范围 12–48；填 0 表示自动跟随 HUD「出牌」文字的字号。",
+      "zh-Hant": "照追擊攻擊讀數的字級，範圍 12–48；填 0 表示自動跟隨 HUD「出牌」文字的字級。",
+      "en": "Font size of Zhao's pursuit readout (12–48; 0 means automatically follow the HUD \"card state\" text size).",
+      "ja": "照の追撃表示の文字サイズ（12～48。0 は HUD の「カード状態」文字に自動追従）。"
+    },
+    "ShowMonsterSkillCooldown": {
+      "zh-Hans": "在怪物信息条旁显示主动技能冷却。",
+      "zh-Hant": "在怪物資訊條旁顯示主動技能冷卻。",
+      "en": "Show active skill cooldowns next to monster info bars.",
+      "ja": "モンスター情報バーの横にアクティブスキルのクールダウンを表示します。"
+    },
+    "ShowMonsterCdForAllMonsters": {
+      "zh-Hans": "连普通/精英怪也显示技能冷却；默认只显示 BOSS 与带主动技能的怪。",
+      "zh-Hant": "連普通/精英怪也顯示技能冷卻；預設只顯示 BOSS 與帶主動技能的怪。",
+      "en": "Also show cooldowns for normal/elite monsters; by default only bosses and monsters with active skills.",
+      "ja": "通常/エリートモンスターにもクールダウンを表示します（既定はボスとアクティブスキル持ちのみ）。"
+    },
+    "MonsterCdOffsetX": {
+      "zh-Hans": "怪物冷却文本的水平微调（像素，正数右移）。",
+      "zh-Hant": "怪物冷卻文字的水平微調（像素，正數右移）。",
+      "en": "Horizontal offset of monster cooldown text in pixels (positive moves right).",
+      "ja": "モンスターのクールダウン表示の水平微調整（ピクセル、正で右へ）。"
+    },
+    "MonsterCdOffsetY": {
+      "zh-Hans": "怪物冷却文本的垂直微调（像素，正数下移）。",
+      "zh-Hant": "怪物冷卻文字的垂直微調（像素，正數下移）。",
+      "en": "Vertical offset of monster cooldown text in pixels (positive moves down).",
+      "ja": "モンスターのクールダウン表示の垂直微調整（ピクセル、正で下へ）。"
+    }
+  }
+}

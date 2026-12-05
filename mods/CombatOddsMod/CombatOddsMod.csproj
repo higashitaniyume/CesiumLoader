@@ -37,8 +37,11 @@
   </ItemGroup>
 
   <ItemGroup>
-    <!-- sidecar: 随 dll 一起进构建输出, 便于部署/打包(与 FreeCameraMod 一致) -->
+    <!-- sidecar 与默认配置: 随 dll 一起进构建输出, 便于部署/打包 -->
     <None Update="CombatOddsMod.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+    <None Update="config.json">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
   </ItemGroup>

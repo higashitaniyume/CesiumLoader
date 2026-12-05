@@ -39,6 +39,24 @@ namespace CombatOddsMod
         /// <summary>【渊蚀印记】的 buff id。</summary>
         public const int AbyssMarkBuffId = 1291202;
 
+        /// <summary>照(三神御主)的角色 id。</summary>
+        public const int ZhaoHeroId = 124;
+
+        /// <summary>照释放 PVE【降神】后挂在自身的回合 buff id。</summary>
+        public const int ZhaoCasterBuffId = 1240201;
+
+        /// <summary>队友身上的 PVE【降神】buff id（触发狐光叠层与追击）。</summary>
+        public const int DivineDescentBuffId = 1240202;
+
+        /// <summary>照 PVE 被动【狐火】叠在照身上的【狐光】buff id。</summary>
+        public const int FoxLightBuffId = 1241201;
+
+        /// <summary>森秋幻境建筑/卡牌【开花仙人球】赋予攻方的【多刺】buff id（下次攻击无视防御方防御力，防御骰仍生效）。</summary>
+        public const int ThornyBuffId = 8000501;
+
+        /// <summary>战斗牌【龙之咆哮】施加给防守方的 -3 防御 debuff id。</summary>
+        public const int DragonRoarDebuffId = 1261203;
+
         // =====================================================================
         // 骰池分布
         // =====================================================================
@@ -315,6 +333,8 @@ namespace CombatOddsMod
             public double KillProb;
             public int MinDamage;
             public int MaxDamage;
+            /// <summary>附加的追击伤害（如照【降神】追击，0 表示无追击）。</summary>
+            public int PursuitDamage;
         }
 
         /// <summary>
@@ -322,10 +342,11 @@ namespace CombatOddsMod
         /// 目标防御同理(defenseFlat + defenseDice)。targetHp = 目标当前血量。
         /// 对攻/防两侧骰池做联合卷积求 max(1, atk − def) 的分布。
         /// maxDamage 为单次受伤上限(0 = 无上限)。
+        /// pursuitDamage 为主攻未击杀目标时追加的追击伤害(0 = 无追击)。
         /// </summary>
         public static AttackResult Attack(int attackFlat, IReadOnlyList<int> attackDice,
             int defenseFlat, IReadOnlyList<int> defenseDice, int targetHp, int minChip = 1, int damageAdjust = 0,
-            bool immune = false, int maxDamage = 0, int finalAttackBonusPercent = 0)
+            bool immune = false, int maxDamage = 0, int finalAttackBonusPercent = 0, int pursuitDamage = 0)
         {
             int atkMin;
             var atk = Distribution(attackFlat, attackDice, out atkMin);
@@ -354,12 +375,15 @@ namespace CombatOddsMod
                     if (dmg < 0) dmg = 0;
                     if (maxDamage > 0 && dmg > maxDamage) dmg = maxDamage; // 单次受伤上限
                     if (immune) dmg = 0;                 // 目标护盾/免疫
+                    int totalDmg = dmg;
+                    if (pursuitDamage > 0 && (targetHp <= 0 || dmg < targetHp))
+                        totalDmg += pursuitDamage;
                     double p = pa * pd;
-                    expDmg += p * dmg;
-                    damageDist[dmg] = (damageDist.TryGetValue(dmg, out double acc) ? acc : 0.0) + p;
-                    if (dmg < minDmg) minDmg = dmg;
-                    if (dmg > maxDmg) maxDmg = dmg;
-                    if (targetHp > 0 && dmg >= targetHp) kill += p;
+                    expDmg += p * totalDmg;
+                    damageDist[totalDmg] = (damageDist.TryGetValue(totalDmg, out double acc) ? acc : 0.0) + p;
+                    if (totalDmg < minDmg) minDmg = totalDmg;
+                    if (totalDmg > maxDmg) maxDmg = totalDmg;
+                    if (targetHp > 0 && totalDmg >= targetHp) kill += p;
                 }
             }
             if (minDmg == int.MaxValue) { minDmg = 0; maxDmg = 0; }
@@ -370,7 +394,8 @@ namespace CombatOddsMod
                 TypicalDamage = TypicalDamageOf(damageDist),
                 KillProb = kill,
                 MinDamage = minDmg,
-                MaxDamage = maxDmg
+                MaxDamage = maxDmg,
+                PursuitDamage = pursuitDamage > 0 ? pursuitDamage : 0
             };
         }
 
@@ -380,7 +405,9 @@ namespace CombatOddsMod
         internal static double PreviewCardOdds(bool attacking, int minBonus, int maxBonus,
             int attackFlat, IReadOnlyList<int> attackDice, int defenseFlat, IReadOnlyList<int> defenseDice,
             int targetHp, int damageAdjust = 0, bool immune = false, int maxDamage = 0,
-            int cardId = 0, int baseDefense = 0, bool powerfulAttackActive = false)
+            int cardId = 0, int baseDefense = 0, bool powerfulAttackActive = false,
+            bool hasZhaoPursuit = false, int zhaoPanelAtk = 0, int foxLightLayers = 0, int cardCost = 0,
+            int targetPanelDef = 0, int pursuitDamageAdjust = 0, bool pursuitImmune = false, int pursuitMaxDamage = 0)
         {
             var dice = attacking ? attackDice : defenseDice;
             int flatBonus = minBonus;
@@ -400,8 +427,18 @@ namespace CombatOddsMod
             if (attacking && cardId == DragonRoarCardId)
                 defenseFlat -= Math.Min(3, Math.Max(0, baseDefense));
 
+            int pursuitDmg = 0;
+            if (attacking && hasZhaoPursuit)
+            {
+                int effFox = foxLightLayers + (cardCost >= 2 ? 1 : 0);
+                int pDef = Math.Max(0, targetPanelDef);
+                if (cardId == DragonRoarCardId)
+                    pDef -= Math.Min(3, pDef);
+                pursuitDmg = ZhaoPursuitDamage(zhaoPanelAtk, effFox, pDef, pursuitDamageAdjust, pursuitImmune, pursuitMaxDamage);
+            }
+
             var result = attacking
-                ? Attack(attackFlat + flatBonus, dice, defenseFlat, defenseDice, targetHp, 1, damageAdjust, immune, maxDamage, attackBonusPercent)
+                ? Attack(attackFlat + flatBonus, dice, defenseFlat, defenseDice, targetHp, 1, damageAdjust, immune, maxDamage, attackBonusPercent, pursuitDmg)
                 : Attack(attackFlat, attackDice, defenseFlat + flatBonus, dice, targetHp, 1, damageAdjust, immune, maxDamage, attackBonusPercent);
             double probability = attacking ? result.KillProb : 1 - result.KillProb;
             return Math.Max(0, Math.Min(1, probability));

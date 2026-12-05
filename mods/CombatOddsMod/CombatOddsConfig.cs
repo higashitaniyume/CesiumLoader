@@ -67,6 +67,14 @@ namespace CombatOddsMod
         public double MegasDamageOffsetY = 0;
         /// <summary>梅加斯理论伤害读数的字号(12–48); 填 0 表示自动跟随 HUD「出牌」文字的字号。</summary>
         public double MegasDamageFontSize = 0;
+        /// <summary>玩照或队友带【降神】时，计入 PVE 追击伤害并在战斗面板、手牌预览及照技能按钮上方显示追击读数。</summary>
+        public bool ShowZhaoPursuit = true;
+        /// <summary>照追击攻击读数相对技能按钮上方居中的水平微调(像素, 正=右移)。</summary>
+        public double ZhaoPursuitOffsetX = 0;
+        /// <summary>照追击攻击读数相对技能按钮上方居中的垂直微调(像素, 正=下移)。</summary>
+        public double ZhaoPursuitOffsetY = 0;
+        /// <summary>照追击攻击读数的字号(12–48); 填 0 表示自动跟随 HUD「出牌」文字的字号。</summary>
+        public double ZhaoPursuitFontSize = 0;
         /// <summary>在棋盘怪物的名字/血量信息条旁显示其主动技能冷却(释放时取服务器值, 之后按轮推算)。</summary>
         public bool ShowMonsterSkillCooldown = true;
         /// <summary>连普通/精英怪物的战斗技能也显示(默认只显示 BOSS 与真正带主动技能的怪物, 避免把普通攻击当成技能 CD)。</summary>

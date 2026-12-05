@@ -27,7 +27,7 @@ namespace CombatOddsMod
             try
             {
                 if (b == null || b.Attacker == null || b.Defender == null) return;
-                if (b.IsEnd) { _lastBattle = null; _abyssBattleId = -1; _abyssBaselineLayers = -1; Clear(); return; }
+                if (b.IsEnd) { _lastBattle = null; _abyssBattleId = -1; _abyssBaselineLayers = -1; _foxBattleId = -1; _foxBaselineLayers = -1; Clear(); return; }
 
                 _lastBattle = b;
 
@@ -85,7 +85,12 @@ namespace CombatOddsMod
                 int dmgCap = badj.MaxDamagePerHit;   // 单次受伤上限(0=无)
                 // 赛克斯进入战斗立即 +1 层渊蚀（按层数 +1）：进入前基准已在容器里，
                 // 进入叠层还没落盘时按 baseline+1 预期，不重复叠加。
-                dmgAdjust += SeaxEntryMarkExtra(def.PlayerId, attackerHeroId, defenderIsMonster, targetImmune, b.BattleId, badj);
+                int seaxExtra = SeaxEntryMarkExtra(def.PlayerId, attackerHeroId, defenderIsMonster, targetImmune, b.BattleId, badj);
+                dmgAdjust += seaxExtra;
+
+                // 攻方身上的实时 buff：森秋幻境【多刺】(8000501) 与照 PVE【降神】(1240202)。
+                var atkBuffs = TargetBuffsOf(atk.PlayerId);
+                bool thorny = CombatMath.HasThornyIgnoreDefense(atkBuffs);
 
                 // --------- 防守方视角: 一眼看该防还是该闪 ---------
                 if (showDefender)
@@ -121,13 +126,16 @@ namespace CombatOddsMod
                     if (mosesLine != null) feed.Notes.Add(mosesLine);
 
                     // 防御 = MinDef..MaxDef 的范围随机值 + 一颗判定骰。
+                    // 若攻方带有【多刺】(8000501)，无视防御力且只保留一颗判定骰。
                     int flat; int[] dice;
-                    CombatMath.RangeWithJudgeDice(minDef, maxDef, out flat, out dice, JudgeFaces());
+                    if (thorny) { flat = 0; dice = new[] { JudgeFaces() }; }
+                    else CombatMath.RangeWithJudgeDice(minDef, maxDef, out flat, out dice, JudgeFaces());
 
                     if (attackerThrew)
                     {
                         var d = CombatMath.Defend(finalAtk, hp, flat, dice, 1, dmgAdjust, targetImmune, dmgCap);
-                        int dodgeFailDmg = _cfg.DodgeKeepsBaseDefense ? Math.Max(1, finalAtk - initDef) : Math.Max(1, finalAtk);
+                        int effInitDef = thorny ? 0 : initDef;
+                        int dodgeFailDmg = _cfg.DodgeKeepsBaseDefense ? Math.Max(1, finalAtk - effInitDef) : Math.Max(1, finalAtk);
                         var dodge = CombatMath.Dodge(finalAtk, hp, atkPoint, JudgeFaces(), dodgeFailDmg, dmgAdjust, targetImmune, dmgCap, dodgeMinPoint);
                         bool dodgeSure = dodge.SuccessProb >= 1.0 - 1e-9;
 
@@ -170,6 +178,12 @@ namespace CombatOddsMod
                         sb.Append('\n').Append(Dim(defName + " " + hp + "血, 最坏被击倒 " + PctPlain(d.KnockdownProb)));
                         if (mosesLine != null) sb.Append('\n').Append(C(mosesLine, Yellow));
                     }
+                    if (thorny)
+                    {
+                        const string thornyDefNote = "🌵 对方多刺：无视你的防御力（仅留防御骰）";
+                        feed.Notes.Add(thornyDefNote);
+                        sb.Append('\n').Append(C(thornyDefNote, Orange));
+                    }
                     if (SafeBool(() => def.CanNotFightBack)) { feed.CannotFightBack = true; sb.Append('\n').Append(Dim("(本场无法反击)")); }
                 }
 
@@ -189,26 +203,69 @@ namespace CombatOddsMod
                             maxAtk + bonnieBonus, out aFlat, out aDice, JudgeFaces());
                     }
 
-                    // 目标选择防御：防御范围随机值 + 单颗判定骰。
+                    // 目标选择防御：防御范围随机值 + 单颗判定骰；攻方【多刺】时无视防御力，只留防御骰。
                     int dFlat; int[] dDice;
-                    CombatMath.RangeWithJudgeDice(minDef, maxDef, out dFlat, out dDice, JudgeFaces());
+                    if (thorny) { dFlat = 0; dDice = new[] { JudgeFaces() }; }
+                    else CombatMath.RangeWithJudgeDice(minDef, maxDef, out dFlat, out dDice, JudgeFaces());
+
+                    // 照 PVE【降神】(1240202)追击：主攻未击杀时，照以 面板攻击 + 狐光层数 - 目标面板防御 追击一次。
+                    int pursuitDmg = 0;
+                    string zhaoLine = null;
+                    bool zhaoHasFox = false;
+                    if (_cfg.ShowZhaoPursuit && CombatMath.HasDivineDescent(atkBuffs) &&
+                        FindActiveZhao(out _, out int zhaoAtk, out int rawFox))
+                    {
+                        int fox = EffectiveFoxLightInBattle(b.BattleId, atk, rawFox);
+                        int targetPanelDef = PanelDefOf(def.PlayerId, SafeInt(() => def.InitDef));
+                        if (!attackerThrew && CardPointHelper.HasPlayedCard(atk, CombatMath.DragonRoarCardId) &&
+                            !HasBuffId(def.PlayerId, CombatMath.DragonRoarDebuffId))
+                            targetPanelDef -= Math.Min(3, targetPanelDef);
+                        var pursuitBadj = BuffAdjOf(def.PlayerId, CombatMath.DamageContext.NormalBattle, 0, defenderIsMonster, attackerHeroId, excludeOneShot: true);
+                        int pursuitAdjDelta = pursuitBadj.Delta + (pursuitBadj.Immune ? 0 : seaxExtra);
+                        pursuitDmg = CombatMath.ZhaoPursuitDamage(zhaoAtk, fox, targetPanelDef, pursuitAdjDelta, pursuitBadj.Immune, pursuitBadj.MaxDamagePerHit);
+                        zhaoHasFox = fox > 0;
+                        if (zhaoHasFox)
+                        {
+                            if (pursuitBadj.Immune)
+                                zhaoLine = "🦊 降神追击 +0（目标免疫追击）";
+                            else
+                                zhaoLine = "🦊 降神追击 +" + pursuitDmg + "（照" + zhaoAtk + "攻+狐光" + fox + "-" + targetPanelDef + "防" +
+                                    (pursuitAdjDelta != 0 ? (pursuitAdjDelta > 0 ? "+" + pursuitAdjDelta : pursuitAdjDelta.ToString()) : string.Empty) +
+                                    (pursuitBadj.MaxDamagePerHit > 0 ? ",上限" + pursuitBadj.MaxDamagePerHit : string.Empty) + "）";
+                        }
+                        else
+                        {
+                            zhaoLine = "🦊 降神：狐光0层（≥2费攻牌可触发追击）";
+                        }
+                    }
 
                     // 蓄力一击(10010)已确认、尚未投骰时接入最终攻击 +50%；
                     // 落骰后沿用服务器已结算的最终攻击，不再加乘区，避免重复计算。
                     bool powerfulActive = !attackerThrew && CardPointHelper.HasPlayedCard(atk, CombatMath.PowerfulAttackCardId);
                     int powerfulBonus = powerfulActive ? 50 : 0;
-                    var r = CombatMath.Attack(aFlat, aDice, dFlat, dDice, targetHp, 1, dmgAdjust, targetImmune, dmgCap, powerfulBonus);
+                    var r = CombatMath.Attack(aFlat, aDice, dFlat, dDice, targetHp, 1, dmgAdjust, targetImmune, dmgCap, powerfulBonus, pursuitDmg);
                     feed.KillProb = r.KillProb;
                     feed.TargetHp = targetHp;
                     feed.TypicalDamage = r.TypicalDamage;
                     if (SafeBool(() => def.CanNotFightBack)) feed.CannotFightBack = true;
                     if (bonnieBonus > 0) { feed.Notes.Add("邦妮标记目标攻击+3"); sb.Append('\n').Append(C("邦妮标记目标攻击+3", Orange)); }
                     if (powerfulActive) { feed.Notes.Add("蓄力一击 最终攻击+50%"); sb.Append('\n').Append(C("蓄力一击 最终攻击+50%", Orange)); }
+                    if (thorny)
+                    {
+                        const string thornyAtkNote = "🌵 多刺：无视目标防御力（仅留防御骰）";
+                        feed.Notes.Add(thornyAtkNote);
+                        sb.Append('\n').Append(C(thornyAtkNote, Orange));
+                    }
                     if (showDefender) sb.Append('\n');
                     sb.Append(Big("🎯 击杀 " + C(PctPlain(r.KillProb), KillColor(r.KillProb))));
                     sb.Append(Dim("（目标防御）"));
                     sb.Append('\n').Append(Dim(atkName + " > " + defName + " " + targetHp + "血 · 预计伤害 " + r.TypicalDamage));
                     if (SafeBool(() => def.CanNotFightBack)) sb.Append(Dim("  (无法反击)"));
+                    if (zhaoLine != null)
+                    {
+                        feed.Notes.Add(zhaoLine);
+                        sb.Append('\n').Append(C(zhaoLine, zhaoHasFox ? Yellow : Gray));
+                    }
                 }
 
                 // --------- buff: 一行短句说清"目标更容易/更难被打死"(数值已计入上面) ---------

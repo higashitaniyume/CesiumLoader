@@ -53,6 +53,9 @@ namespace CombatOddsMod
         // 服务器落层后层数上升时不再重复叠加。按 BattleId 隔离，战斗结束清零。
         private static long _abyssBattleId = -1;
         private static int _abyssBaselineLayers = -1;
+        // 照 PVE【狐火】入战基线：同上，按 BattleId 隔离，战斗结束清零。
+        private static long _foxBattleId = -1;
+        private static int _foxBaselineLayers = -1;
         private static readonly Dictionary<int, CombatMath.BuffDamageEffect> _buffTable = CombatMath.DefaultBuffTable();
 
         /// <summary>
@@ -67,6 +70,7 @@ namespace CombatOddsMod
         private static MonsterCooldownOverlay _monsterCooldown;
         private static HandCountOverlay _handCount;
         private static MegasBombardmentOverlay _megasDamage;
+        private static ZhaoPursuitOverlay _zhaoPursuit;
         private static PlayerAttrOverlay _playerAttrOverlay;
         private static object _atkPropBound;        // 已挂监听的 ATK 属性(用于换绑/解绑)
         private static Action<int> _atkListener;    // 保活引用, 便于 RemoveListener
@@ -144,6 +148,10 @@ namespace CombatOddsMod
                     _cfg.MegasDamageOffsetX    = c.GetDouble("MegasDamageOffsetX", d.MegasDamageOffsetX);
                     _cfg.MegasDamageOffsetY    = c.GetDouble("MegasDamageOffsetY", d.MegasDamageOffsetY);
                     _cfg.MegasDamageFontSize   = c.GetDouble("MegasDamageFontSize", d.MegasDamageFontSize);
+                    _cfg.ShowZhaoPursuit       = c.GetBool("ShowZhaoPursuit", d.ShowZhaoPursuit);
+                    _cfg.ZhaoPursuitOffsetX    = c.GetDouble("ZhaoPursuitOffsetX", d.ZhaoPursuitOffsetX);
+                    _cfg.ZhaoPursuitOffsetY    = c.GetDouble("ZhaoPursuitOffsetY", d.ZhaoPursuitOffsetY);
+                    _cfg.ZhaoPursuitFontSize   = c.GetDouble("ZhaoPursuitFontSize", d.ZhaoPursuitFontSize);
                     _cfg.ShowMonsterSkillCooldown = c.GetBool("ShowMonsterSkillCooldown", d.ShowMonsterSkillCooldown);
                     _cfg.ShowMonsterCdForAllMonsters = c.GetBool("ShowMonsterCdForAllMonsters", d.ShowMonsterCdForAllMonsters);
                     _cfg.MonsterCdOffsetX      = c.GetDouble("MonsterCdOffsetX", d.MonsterCdOffsetX);
@@ -159,7 +167,8 @@ namespace CombatOddsMod
                     // 已有配置也补: 新版本新增的显示项(如 ShowHandCount)要在 Toys 配置页里能看到。
                     if (isInitial && (!c.Has("Enabled") || !c.Has("ShowHandCount") || !c.Has("LogHandDetail") ||
                         !c.Has("ShowMegasDamage") || !c.Has("MegasDamageOffsetX") || !c.Has("PlayerAttrOffsetX") ||
-                        !c.Has("ShowMonsterSkillCooldown") || !c.Has("ShowMonsterCdForAllMonsters")))
+                        !c.Has("ShowMonsterSkillCooldown") || !c.Has("ShowMonsterCdForAllMonsters") ||
+                        !c.Has("ShowZhaoPursuit") || !c.Has("ZhaoPursuitOffsetX")))
                     {
                         c.Set("Enabled", _cfg.Enabled);
                         c.Set("ShowForOthers", _cfg.ShowForOthers);
@@ -168,6 +177,7 @@ namespace CombatOddsMod
                         c.Set("DodgeKeepsBaseDefense", _cfg.DodgeKeepsBaseDefense);
                         c.Set("ColorHighlight", _cfg.ColorHighlight);
                         c.Set("ShowBuffBreakdown", _cfg.ShowBuffBreakdown);
+                        c.Set("ShowMosesDodge", _cfg.ShowMosesDodge);
                         c.Set("InGameOverlay", _cfg.InGameOverlay);
                         c.Set("OverlayFontScale", _cfg.OverlayFontScale);
                         c.Set("OverlayAnchor", string.IsNullOrEmpty(_cfg.OverlayAnchor) ? d.OverlayAnchor : _cfg.OverlayAnchor);
@@ -189,6 +199,10 @@ namespace CombatOddsMod
                         c.Set("MegasDamageOffsetX", _cfg.MegasDamageOffsetX);
                         c.Set("MegasDamageOffsetY", _cfg.MegasDamageOffsetY);
                         c.Set("MegasDamageFontSize", _cfg.MegasDamageFontSize);
+                        c.Set("ShowZhaoPursuit", _cfg.ShowZhaoPursuit);
+                        c.Set("ZhaoPursuitOffsetX", _cfg.ZhaoPursuitOffsetX);
+                        c.Set("ZhaoPursuitOffsetY", _cfg.ZhaoPursuitOffsetY);
+                        c.Set("ZhaoPursuitFontSize", _cfg.ZhaoPursuitFontSize);
                         c.Set("ShowMonsterSkillCooldown", _cfg.ShowMonsterSkillCooldown);
                         c.Set("ShowMonsterCdForAllMonsters", _cfg.ShowMonsterCdForAllMonsters);
                         c.Set("MonsterCdOffsetX", _cfg.MonsterCdOffsetX);
@@ -245,6 +259,11 @@ namespace CombatOddsMod
             {
                 _megasDamage.SetEnabled(_cfg.ShowMegasDamage);
                 _megasDamage.SetLayout(_cfg.MegasDamageFontSize, _cfg.MegasDamageOffsetX, _cfg.MegasDamageOffsetY);
+            }
+            if (_zhaoPursuit != null)
+            {
+                _zhaoPursuit.SetEnabled(_cfg.ShowZhaoPursuit);
+                _zhaoPursuit.SetLayout(_cfg.ZhaoPursuitFontSize, _cfg.ZhaoPursuitOffsetX, _cfg.ZhaoPursuitOffsetY);
             }
             if (_hudBonus != null)
             {
@@ -342,6 +361,16 @@ namespace CombatOddsMod
             }
             catch (Exception e) { SdkLog.Warn("CombatOdds", "梅加斯理论伤害覆盖层初始化失败: " + e.Message); }
 
+            // 玩照(PVE)时, 右下角发动技能按钮上方显示降神追击攻击读数。
+            try
+            {
+                _zhaoPursuit = new ZhaoPursuitOverlay();
+                _zhaoPursuit.SetEnabled(_cfg.ShowZhaoPursuit);
+                _zhaoPursuit.SetLayout(_cfg.ZhaoPursuitFontSize, _cfg.ZhaoPursuitOffsetX, _cfg.ZhaoPursuitOffsetY);
+                _zhaoPursuit.Start();
+            }
+            catch (Exception e) { SdkLog.Warn("CombatOdds", "照追击伤害覆盖层初始化失败: " + e.Message); }
+
             try
             {
                 _playerAttrOverlay = new PlayerAttrOverlay();
@@ -412,11 +441,16 @@ namespace CombatOddsMod
             int attackerHp = HpOf(a.PlayerId);
             var buffKey = BuffAdjOf(d.PlayerId, CombatMath.DamageContext.NormalBattle, 0, IsMonster(d.PlayerId), HeroIdOf(a));
             string buffFp = BuffFingerprint(d.PlayerId);
+            string atkBuffFp = BuffFingerprint(a.PlayerId);
+            string zhaoKey = FindActiveZhao(out long zhaoId, out int zhaoAtk, out int rawFox)
+                ? (zhaoId + ":" + zhaoAtk + ":" + rawFox + ":" + PanelDefOf(d.PlayerId, d.InitDef))
+                : string.Empty;
             string key = live.battleId + "|" + knownA + "|" + aMin + "|" + aMax + "|" + knownD + "|" + dMin + "|" + dMax
                 + "|" + a.Atk + "|" + d.Def + "|" + a.MinAtk + "|" + a.MaxAtk
                 + "|" + d.MinDef + "|" + d.MaxDef + "|" + GameEvents.AttackerPoint
                 + "|" + defenderHp + "|" + attackerHp + "|" + d.InitDef
-                + "|" + buffKey.Delta + "|" + buffKey.Immune + "|" + buffKey.MaxDamagePerHit + "|" + buffFp;
+                + "|" + buffKey.Delta + "|" + buffKey.Immune + "|" + buffKey.MaxDamagePerHit
+                + "|" + buffFp + "|" + atkBuffFp + "|" + zhaoKey;
             if (key == _lastSyncedCardOdds) return;
             _lastSyncedCardOdds = key;
             OnBattleUpdate(new Battle { BattleId = live.battleId, Attacker = a, Defender = d });
@@ -469,7 +503,7 @@ namespace CombatOddsMod
                         "；轰炸次数 " + count + "；每次伤害 " + damage + "；理论总伤害 " + total +
                         "；随机目标为6格内怪物(由服务器决定)");
                 }
-                else if (skillId == 12902 || skillId == 11403 || skillId == 12702)
+                else if (skillId == 12402 || skillId == 12902 || skillId == 11403 || skillId == 12702)
                 {
                     string label = CombatMath.KnownSkillLabel(skillId);
                     SdkLog.Info("CombatOdds", "[技能识别] " + label + "；释放者=" + playerId);
@@ -495,19 +529,21 @@ namespace CombatOddsMod
                 {
                     long atkId = battle.Attacker.PlayerId;
                     long defId = battle.Defender.PlayerId;
+                    long zhaoId = 0;
+                    FindActiveZhao(out zhaoId, out _, out _);
                     foreach (var effect in update.EffectDatas)
                     {
                         if (effect == null) continue;
                         var hp0 = effect.Hp;
-                        if (hp0 != null && (hp0.PlayerId == atkId || hp0.PlayerId == defId)) { touchesBattle = true; break; }
+                        if (hp0 != null && (hp0.PlayerId == atkId || hp0.PlayerId == defId || (zhaoId != 0 && hp0.PlayerId == zhaoId))) { touchesBattle = true; break; }
                         long effectPlayer = effect.PlayerId;
-                        if (effectPlayer != 0 && (effectPlayer == atkId || effectPlayer == defId) &&
+                        if (effectPlayer != 0 && (effectPlayer == atkId || effectPlayer == defId || (zhaoId != 0 && effectPlayer == zhaoId)) &&
                             (effect.Buff != null || effect.Hp != null || effect.MarkNum != null)) { touchesBattle = true; break; }
                         // Buff 子变更带的 PlayerId 在 Buff.PlayerId（HeroAttrEffect.Buff）
                         try
                         {
                             var buffChange = effect.Buff;
-                            if (buffChange != null && (buffChange.PlayerId == atkId || buffChange.PlayerId == defId)) { touchesBattle = true; break; }
+                            if (buffChange != null && (buffChange.PlayerId == atkId || buffChange.PlayerId == defId || (zhaoId != 0 && buffChange.PlayerId == zhaoId))) { touchesBattle = true; break; }
                             var markChange = effect.MarkNum;
                             if (markChange != null && (markChange.PlayerId == atkId || markChange.PlayerId == defId)) { touchesBattle = true; break; }
                         }

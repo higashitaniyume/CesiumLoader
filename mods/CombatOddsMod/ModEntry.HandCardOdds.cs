@@ -86,14 +86,44 @@ namespace CombatOddsMod
                 CardPointHelper.TryNarrowPlayedRange(def, false, out int minDef, out int maxDef);
                 int bonnie = BonnieMarkedMonsterBonus(atk, def);
                 bool handDefIsMonster = IsMonster(def.PlayerId);
-                var adjust = BuffAdjOf(def.PlayerId, CombatMath.DamageContext.NormalBattle, 0, handDefIsMonster, HeroIdOf(atk));
-                int handAdjustDelta = adjust.Delta + SeaxEntryMarkExtra(def.PlayerId, HeroIdOf(atk), handDefIsMonster, adjust.Immune, live.battleId, adjust);
+                int handAtkHeroId = HeroIdOf(atk);
+                var adjust = BuffAdjOf(def.PlayerId, CombatMath.DamageContext.NormalBattle, 0, handDefIsMonster, handAtkHeroId);
+                int seaxExtra = SeaxEntryMarkExtra(def.PlayerId, handAtkHeroId, handDefIsMonster, adjust.Immune, live.battleId, adjust);
+                int handAdjustDelta = adjust.Delta + seaxExtra;
+                var atkBuffs = TargetBuffsOf(atk.PlayerId);
+                bool thorny = CombatMath.HasThornyIgnoreDefense(atkBuffs);
                 int faces = JudgeFaces();
                 int aFlat = atk.Atk + bonnie;
                 int[] aDice = Array.Empty<int>();
                 if (!atkRolled)
                     CombatMath.RangeWithJudgeDice(minAtk + bonnie, maxAtk + bonnie, out aFlat, out aDice, faces);
-                CombatMath.RangeWithJudgeDice(minDef, maxDef, out int dFlat, out int[] dDice, faces);
+                int dFlat; int[] dDice;
+                if (thorny) { dFlat = 0; dDice = new[] { faces }; }
+                else CombatMath.RangeWithJudgeDice(minDef, maxDef, out dFlat, out dDice, faces);
+                int previewBaseDef = thorny ? 0 : def.InitDef;
+
+                int zhaoAtk = 0;
+                int rawFox = 0;
+                bool hasZhaoPursuit = attacking && _cfg.ShowZhaoPursuit &&
+                    CombatMath.HasDivineDescent(atkBuffs) &&
+                    FindActiveZhao(out _, out zhaoAtk, out rawFox);
+                int fox = 0;
+                int targetPanelDef = 0;
+                int pAdjDelta = 0;
+                bool pImmune = false;
+                int pMaxDmg = 0;
+                if (hasZhaoPursuit)
+                {
+                    fox = EffectiveFoxLightInBattle(live.battleId, atk, rawFox);
+                    targetPanelDef = PanelDefOf(def.PlayerId, SafeInt(() => def.InitDef));
+                    if (!atkRolled && CardPointHelper.HasPlayedCard(atk, CombatMath.DragonRoarCardId) &&
+                        !HasBuffId(def.PlayerId, CombatMath.DragonRoarDebuffId))
+                        targetPanelDef -= Math.Min(3, targetPanelDef);
+                    var pAdj = BuffAdjOf(def.PlayerId, CombatMath.DamageContext.NormalBattle, 0, handDefIsMonster, handAtkHeroId, excludeOneShot: true);
+                    pAdjDelta = pAdj.Delta + (pAdj.Immune ? 0 : seaxExtra);
+                    pImmune = pAdj.Immune;
+                    pMaxDmg = pAdj.MaxDamagePerHit;
+                }
 
                 int fontSize = _cfg.HandOddsFontSize;
                 Color color = attacking ? new Color32(181, 26, 36, 255) : new Color32(16, 82, 159, 255);
@@ -110,12 +140,16 @@ namespace CombatOddsMod
                     var range = CardPointHelper.GetPointRange(config.Id);
                     if (!range.IsValid || range.IsAttack != attacking) continue;
 
-                    if (!_textByCard.TryGetValue(config.Id, out var label))
+                    int cardCost = data.BattleCost >= 0 ? data.BattleCost : config.Cost;
+                    if (cardCost < 0) cardCost = 0;
+                    int cacheKey = (config.Id << 8) ^ (hasZhaoPursuit && cardCost >= 2 ? 1 : 0);
+                    if (!_textByCard.TryGetValue(cacheKey, out var label))
                     {
                         var odds = CombatMath.PreviewCardOdds(attacking, range.Min, range.Max, aFlat, aDice, dFlat, dDice,
-                            hp, handAdjustDelta, adjust.Immune, adjust.MaxDamagePerHit, config.Id, def.InitDef, powerfulAttackActive);
+                            hp, handAdjustDelta, adjust.Immune, adjust.MaxDamagePerHit, config.Id, previewBaseDef, powerfulAttackActive,
+                            hasZhaoPursuit, zhaoAtk, fox, cardCost, targetPanelDef, pAdjDelta, pImmune, pMaxDmg);
                         label = PctPlain(odds);
-                        _textByCard.Add(config.Id, label);
+                        _textByCard.Add(cacheKey, label);
                     }
 
                     var badge = card.GetChild(BadgeName) as GTextField;

@@ -137,6 +137,7 @@ namespace CombatOddsMod
             switch (causeId)
             {
                 case 12203: return "梅加斯·轨道轰炸";
+                case 12402: return "照·降神";
                 case 12902: return "赛克斯·魔域转化";
                 case 11403: return "蓝海晴·虚弱印记";
                 case 12702: return "邦妮·隐匿行动";
@@ -169,9 +170,11 @@ namespace CombatOddsMod
             public bool LayerScoped;
             /// <summary>单次受伤上限(0 = 无上限), 例如宝藏桶"每次最多受到1点伤害"。</summary>
             public int DamageCap;
+            /// <summary>true=单次受击即消耗，主攻命中后追击不再重复结算。</summary>
+            public bool ConsumedOnHit;
             public string Note;
-            public BuffDamageEffect(int id, string name, int perUnit, bool perLayer, bool general, bool immunity, string note, bool layerScoped = false, int damageCap = 0)
-            { BuffId = id; Name = name; PerUnit = perUnit; PerLayer = perLayer; GeneralCombat = general; Immunity = immunity; Note = note; LayerScoped = layerScoped; DamageCap = damageCap; }
+            public BuffDamageEffect(int id, string name, int perUnit, bool perLayer, bool general, bool immunity, string note, bool layerScoped = false, int damageCap = 0, bool consumedOnHit = false)
+            { BuffId = id; Name = name; PerUnit = perUnit; PerLayer = perLayer; GeneralCombat = general; Immunity = immunity; Note = note; LayerScoped = layerScoped; DamageCap = damageCap; ConsumedOnHit = consumedOnHit; }
         }
 
         /// <summary>
@@ -188,29 +191,37 @@ namespace CombatOddsMod
             Add(new BuffDamageEffect(2000801, "狂暴",     +1, true,  true,  false, "卡牌狂暴: 每层攻击+3、受到伤害+1"));
             Add(new BuffDamageEffect(1140101, "宿命回响", +1, false, true,  false, "蓝海晴PVP: 受到伤害+1, 2回合"));
             Add(new BuffDamageEffect(1140102, "虚弱印记", +1, false, true,  false, "蓝海晴PVE: 怪物受到伤害+1, 2回合"));
-            Add(new BuffDamageEffect(4000401, "霉运",     +2, false, true,  false, "下次受到伤害+2"));
-            Add(new BuffDamageEffect(3200501, "易伤",     +2, false, true,  false, "下次受到伤害+2"));
+            Add(new BuffDamageEffect(4000401, "霉运",     +2, false, true,  false, "下次受到伤害+2", consumedOnHit: true));
+            Add(new BuffDamageEffect(3200501, "易伤",     +2, false, true,  false, "下次受到伤害+2", consumedOnHit: true));
             Add(new BuffDamageEffect(10671302,"真凶",     +2, false, true,  false, "攻+2/移+2/出牌+1, 受到伤害+2"));
             Add(new BuffDamageEffect(10141101,"脆弱中枢", +1, false, true,  false, "每次受伤本轮受到伤害+1(条件性, 近似取+1)"));
 
             // —— 减伤(受到伤害-) ——
-            Add(new BuffDamageEffect(4000301, "好运",     -2, false, true,  false, "下次受到伤害-2"));
+            Add(new BuffDamageEffect(4000301, "好运",     -2, false, true,  false, "下次受到伤害-2", consumedOnHit: true));
             Add(new BuffDamageEffect(1261101, "湖沼之王", -1, true,  true,  false, "每层攻+1、受到伤害-1"));
             Add(new BuffDamageEffect(5006001, "逆鳞",     -2, true,  true,  false, "每层攻+2、受到伤害-2"));
             Add(new BuffDamageEffect(10261101,"逆鳞",     -2, true,  true,  false, "每层攻+2、受到伤害-2"));
             Add(new BuffDamageEffect(5007002, "大铜锣",   -1, false, true,  false, "攻+1、受到伤害-1"));
+            Add(new BuffDamageEffect(5008202, "磨刀石",   -1, false, true,  false, "HP≤50%: 攻+4、受到伤害-1"));
+            Add(new BuffDamageEffect(5007502, "自适应核心", -1, false, true, false, "心智≤3: 受到伤害-1"));
+            Add(new BuffDamageEffect(8000001, "圣剑守护", -2, false, true,  false, "森秋幻境石中剑: 攻+2、受到伤害-2"));
+            Add(new BuffDamageEffect(3002001, "人人平等", -10, false, true, false, "下次受到伤害-10", consumedOnHit: true));
             Add(new BuffDamageEffect(10531201,"灰烬",     -1, true,  true,  false, "每层受到伤害-1"));
             Add(new BuffDamageEffect(10551101,"稳定中枢", -1, true,  true,  false, "每层受到伤害-1"));
 
             // —— 免疫/护盾(这一击归零) ——
-            Add(new BuffDamageEffect(1071101, "护盾",     0, false, true,  true,  "下次受到伤害-99, 视为挡下这一击"));
-            Add(new BuffDamageEffect(1071102, "护盾",    -3, false, true,  false, "下次受到伤害-3"));
+            Add(new BuffDamageEffect(1071101, "护盾",     0, false, true,  true,  "下次受到伤害-99, 视为挡下这一击", consumedOnHit: true));
+            Add(new BuffDamageEffect(1071102, "护盾",    -3, false, true,  false, "下次受到伤害-3", consumedOnHit: true));
+            Add(new BuffDamageEffect(20000,   "无敌",     0, false, true,  true,  "不会受到伤害"));
+            Add(new BuffDamageEffect(20001,   "格挡",     0, false, true,  true,  "不会受到伤害，被挑战后解除"));
+            Add(new BuffDamageEffect(1030201, "遮蔽气息", 0, false, true,  true,  "不会受到伤害"));
             // 幽魂暗巷科学怪人: 初始 3 层, 每击倒一个人工生命体移除 1 层。层数归零后图标
             // 仍显示(IsShowIconProgressZero), 但 BOSS 已经可以被攻击, 免疫必须随层数一起结束。
             Add(new BuffDamageEffect(10331101,"深度改造", 0, false, true,  true,  "受到伤害降为0(层数归零后失效)", layerScoped: true));
 
             // —— 单次受伤上限 ——
             Add(new BuffDamageEffect(10591101,"铁箍宝藏桶", 0, false, true, false, "每次最多受到1点伤害", damageCap: 1));
+            Add(new BuffDamageEffect(20002,   "坚固",       0, false, true, false, "单次最多受到1点伤害", damageCap: 1));
 
             // —— 语境限定(只对特定来源生效, 命中时按层数计入) ——
             Add(new BuffDamageEffect(1221202, "精准打击", +1, false, false, false, "只对【轨道轰炸】伤害+1"));
@@ -264,6 +275,79 @@ namespace CombatOddsMod
             return layers > MaxPrecisionStacks ? MaxPrecisionStacks : layers;
         }
 
+        /// <summary>
+        /// 攻方是否带有森秋幻境【多刺】(8000501)：下次攻击无视防御方防御力（防御骰仍正常生效）。
+        /// 非叠层一次性 buff 在实时容器里 Progress 可能为 0，故只判 BuffId 存在性。
+        /// </summary>
+        public static bool HasThornyIgnoreDefense(IEnumerable<TargetBuff> attackerBuffs)
+        {
+            if (attackerBuffs == null) return false;
+            foreach (var b in attackerBuffs)
+                if (b.BuffId == ThornyBuffId) return true;
+            return false;
+        }
+
+        /// <summary>
+        /// 攻方是否带有照 PVE【降神】(1240202)。
+        /// 回合类非叠层 buff 的 Progress 为 0，故只判 BuffId 存在性。
+        /// </summary>
+        public static bool HasDivineDescent(IEnumerable<TargetBuff> attackerBuffs)
+        {
+            if (attackerBuffs == null) return false;
+            foreach (var b in attackerBuffs)
+                if (b.BuffId == DivineDescentBuffId) return true;
+            return false;
+        }
+
+        /// <summary>
+        /// 照自身是否带有 PVE【降神】施放标记(1240201)。
+        /// </summary>
+        public static bool HasZhaoCasterBuff(IEnumerable<TargetBuff> zhaoBuffs)
+        {
+            if (zhaoBuffs == null) return false;
+            foreach (var b in zhaoBuffs)
+                if (b.BuffId == ZhaoCasterBuffId) return true;
+            return false;
+        }
+
+        /// <summary>
+        /// 照身上的【狐光】(1241201)当前层数。叠层 buff，0 表示无层数。
+        /// </summary>
+        public static int FoxLightStacks(IEnumerable<TargetBuff> zhaoBuffs)
+        {
+            if (zhaoBuffs == null) return 0;
+            int layers = 0;
+            foreach (var b in zhaoBuffs)
+                if (b.BuffId == FoxLightBuffId && b.Layers > layers) layers = b.Layers;
+            return layers;
+        }
+
+        /// <summary>
+        /// 照【降神】追击的攻击侧总值 = 照面板攻击 + 狐光层数；狐光为 0 层时不触发追击，返回 0。
+        /// </summary>
+        public static int ZhaoPursuitAttack(int zhaoPanelAtk, int foxLightLayers)
+        {
+            if (foxLightLayers <= 0) return 0;
+            return Math.Max(0, zhaoPanelAtk) + foxLightLayers;
+        }
+
+        /// <summary>
+        /// 照【降神】追击对目标造成的实际伤害：
+        /// base = max(1, 照面板攻击 + 狐光层数 - 目标面板防御)，再叠加目标的持续性受伤修正与单次伤害上限。
+        /// 狐光为 0 层或目标免疫追击时返回 0。
+        /// </summary>
+        public static int ZhaoPursuitDamage(int zhaoPanelAtk, int foxLightLayers, int targetPanelDef,
+            int damageAdjust = 0, bool immune = false, int maxDamage = 0)
+        {
+            if (foxLightLayers <= 0 || immune) return 0;
+            int dmg = Math.Max(0, zhaoPanelAtk) + foxLightLayers - Math.Max(0, targetPanelDef);
+            if (dmg < 1) dmg = 1;
+            dmg += damageAdjust;
+            if (dmg < 0) dmg = 0;
+            if (maxDamage > 0 && dmg > maxDamage) dmg = maxDamage;
+            return dmg;
+        }
+
         /// <summary>对目标 buff 求值后的伤害修正。</summary>
         public struct BuffAdjustment
         {
@@ -297,7 +381,7 @@ namespace CombatOddsMod
         /// 造成这一击的单位角色 id(普通投牌战斗里的攻方 HeroId)，未知传 0。
         /// 语境限定 buff(如渊蚀印记只吃赛克斯的伤害)靠它判断来源。
         /// </param>
-        public static BuffAdjustment EvaluateTargetBuffs(IEnumerable<TargetBuff> targetBuffs, Dictionary<int, BuffDamageEffect> table, DamageContext context, long causeId, bool targetIsMonster, int sourceHeroId = 0)
+        public static BuffAdjustment EvaluateTargetBuffs(IEnumerable<TargetBuff> targetBuffs, Dictionary<int, BuffDamageEffect> table, DamageContext context, long causeId, bool targetIsMonster, int sourceHeroId = 0, bool excludeOneShot = false)
         {
             var adj = new BuffAdjustment
             {
@@ -312,6 +396,7 @@ namespace CombatOddsMod
             foreach (var tb in targetBuffs)
             {
                 if (!table.TryGetValue(tb.BuffId, out var eff) || eff == null) continue;
+                if (excludeOneShot && eff.ConsumedOnHit) continue;
                 int layers = Math.Max(0, tb.Layers);   // 原始进度, 0 = 已归零
 
                 // 层数归零 = 效果结束。游戏会为部分 buff 保留 0 层图标(IsShowIconProgressZero),

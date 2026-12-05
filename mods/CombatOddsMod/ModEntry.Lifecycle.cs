@@ -41,6 +41,7 @@ namespace CombatOddsMod
             try { _handCount?.Dispose(); } catch { }
             try { _handOdds?.Dispose(); } catch { }
             try { _megasDamage?.Dispose(); } catch { }
+            try { _zhaoPursuit?.Dispose(); } catch { }
             try { _playerAttrOverlay?.Dispose(); } catch { }
             _overlay = null;
             _hudBonus = null;
@@ -49,9 +50,14 @@ namespace CombatOddsMod
             _handCount = null;
             _handOdds = null;
             _megasDamage = null;
+            _zhaoPursuit = null;
             _playerAttrOverlay = null;
             _hud = null;
             _lastBattle = null;
+            _abyssBattleId = -1;
+            _abyssBaselineLayers = -1;
+            _foxBattleId = -1;
+            _foxBaselineLayers = -1;
             _lastLogged = null;
             _lastAtkBonusLog = null;
             _recentDamageEvents.Clear();
