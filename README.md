@@ -64,7 +64,7 @@ winget install Hiynet.AstralParty.Toys
 | 模组 | 功能 |
 | --- | --- |
 | AutoThanksMod | 队友治疗、给牌、转星币后自动感谢，结算逐人点赞 |
-| [CardSkinMod](mods/CardSkinMod/README.md) | 自定义卡面、多方案与 PNG 序列帧动态卡面 |
+| ContentPatcherMod | 统一声明式资源补丁引擎：读取内容包目录，覆盖卡面与 UI 贴图、角色皮肤动作图集、音效/语音/BGM、配表与 `.usm` 动态视频 |
 | CombatOddsMod | 战斗胜率分析、头顶攻防数字与悬停详情，可选显示角色卡与玩家头顶的移速加成，怪物名字/血量旁显示技能 CD，梅加斯技能按钮上方显示轨道轰炸理论伤害（回放可见），标记与摩西精密技巧闪避显示，对局结束与场景切换时自动释放状态缓存 |
 | FreeCameraMod | 滚轮沿视线缩放，`←`/`→` 绕观察点旋转地图，默认 `F1` 恢复视角；锁定镜头默认关闭，需手动设置 `autoFollow=false` |
 | SpeedHackMod | 游戏内调整倍率，切换正常速度与上次倍率 |
@@ -79,7 +79,6 @@ winget install Hiynet.AstralParty.Toys
 | [HomeBottomBarMod](mods/HomeBottomBarMod/README.md) | 主页底栏隐藏公告，设置左移一位，最右侧增加退出按钮 |
 | [UnlockFrameRateMod](mods/UnlockFrameRateMod/README.md) | 在游戏帧率列表追加 144/165/240/360/不限帧 选项，选中后由游戏自己应用 |
 | [LanguageUnlockMod](mods/LanguageUnlockMod/README.md) | 国服启用设置里已有的英文 / 日文 / 繁中语言选项，切换后重登生效 |
-| [AudioSkinMod](docs/SDK-Audio.md) | 游戏内置音效/语音/背景音乐替换与音量控制 |
 | [StarCoinShopMod](mods/StarCoinShopMod/README.md) | 主界面商城星币商店一键顺序购买全部商品，带可配置的冷却间隔与槽位开关 |
 | [CharacterTransparencyMod](mods/CharacterTransparencyMod/README.md) | 按 H 使游戏中角色半透明化（默认 36% 不透明度），支持长按与点击切换 |
 | [ShopRelicPeekMod](mods/ShopRelicPeekMod/README.md) | 在游戏右上角展示玩家进店卡牌与选筹码候选历史，显示角色名与刚刚/X秒前，按一至四楼红绿蓝黄排列 |
@@ -90,7 +89,6 @@ winget install Hiynet.AstralParty.Toys
 | [UpdateNoticeMod](mods/UpdateNoticeMod/README.md) | 加载器发现新版本时在游戏内弹面板：显示当前/最新版本、打开发布页、忽略此版本或稍后再看（模组自身不联网） |
 | [FontMod](mods/FontMod/README.md) | 把游戏界面字体替换成系统已安装的字体，在 Toys「自定义 → 字体」里挑选，游戏内即时生效 |
 | [ToysBadgeMod](mods/ToysBadgeMod/README.md) | 联机对局中通过房间服务识别同样使用 AstralParty.Toys 的玩家，在头像左侧固定显示圆形工具箱图标并支持悬停提示，默认复用 InMatchChatMod 的 ClientId |
-| [CharacterSkinMod](mods/CharacterSkinMod/README.md) | 多角色皮肤方案：按角色替换立绘、头像、角色卡、战斗逐帧动画与角色文案，未覆盖的部分保留官方资源 |
 
 内置模组的 `config.json` 带简中、繁中、英文、日文配置说明，Toys 会按界面语言显示；第三方模组可按 [配置与元数据](docs/SDK-ConfigAndMetadata.md) 用 `ConfigDoc` 提供说明。
 

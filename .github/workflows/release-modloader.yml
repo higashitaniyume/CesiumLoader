@@ -189,6 +189,7 @@ jobs:
             "UnlockFrameRateMod" = "帧率解锁, 帧率列表追加 144/165/240/360/不限帧"
             "LanguageUnlockMod" = "多语言支持, 国服启用英文/日文/繁中语言选项"
             "UpdateNoticeMod" = "加载器更新提示, 发现新版本时在游戏内弹面板"
+            "ContentPatcherMod" = "Content Patcher 资源补丁引擎, 统一替换卡面贴图、角色皮肤动作、音效/BGM 与动态视频"
           }
           $modList = @()
           foreach ($mod in $builtInMods) {
@@ -237,7 +238,7 @@ jobs:
             "  (游戏 exe 目录与 AstralParty_ModLoader 各一份; 安装即表示同意该协议)",
             "解压到游戏 exe 目录即完成安装。",
             "默认皮肤单独提供: cesium-default-skins.zip，解压到同一游戏 exe 目录。",
-            "加载器包包含 CardSkinMod，但不包含 skins；未安装皮肤时使用游戏原图。",
+            "加载器包内置 ContentPatcherMod；可通过 AstralParty.Toys 在「自定义 → Content Patcher」中管理卡面、角色与音效内容包。",
             "从旧版升级: 请删除游戏目录下的 winmm.dll (旧代理), 换成 version.dll。",
             "⚠ 与本加载器互斥: 旧版独立变速器也使用 version.dll(speedhack-rs) —— 不要同时安装!",
             "  CesiumLoader 已内置变速引擎(加载器功能, 非 mod): 改 doorstop_config.json 的",

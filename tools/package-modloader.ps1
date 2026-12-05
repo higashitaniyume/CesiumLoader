@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     本地复刻 release-modloader.yml 的打包流程，产出可发布的 cesium-loader 发布包。
 
@@ -276,7 +276,7 @@ $readme = @(
     "  (游戏 exe 目录与 AstralParty_ModLoader 各一份; 安装即表示同意该协议)",
     "解压到游戏 exe 目录即完成安装。",
     "默认皮肤单独提供: cesium-default-skins.zip，解压到同一游戏 exe 目录。",
-    "加载器包包含 CardSkinMod，但不包含 skins；未安装皮肤时使用游戏原图。",
+    "加载器包内置 ContentPatcherMod；可通过 AstralParty.Toys 在「自定义 → Content Patcher」中管理卡面、角色与音效内容包。",
     "从旧版升级: 请删除游戏目录下的 winmm.dll (旧代理), 换成 version.dll。",
     "⚠ 与本加载器互斥: 旧版独立变速器也使用 version.dll(speedhack-rs) —— 不要同时安装!",
     "  CesiumLoader 已内置变速引擎(加载器功能, 非 mod): 改 doorstop_config.json 的",
