@@ -88,6 +88,14 @@ namespace ContentPatcherMod
                 _subCardRender = AssetGateway.AddCardRenderInterceptor(OnCardRendered);
                 GameEvents.HandChanged += OnHandChanged;
                 _subscribedHand = true;
+                // 预热少量自定义动态卡面解码桥（最多预热前 8 个，避免初次抽卡/翻图鉴时出现首帧等待）
+                var warmed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                foreach (var b in _cardVideoOverrides.Values)
+                {
+                    if (warmed.Count >= 8) break;
+                    if (!string.IsNullOrEmpty(b.UsmPath) && warmed.Add(b.UsmPath))
+                        AssetGateway.PrewarmCustomUsm(b.UsmPath);
+                }
             }
 
             _log.Info($"VideoApplier 就绪: {_videoKeyOverrides.Count} 项视频 Key, {_cardVideoOverrides.Count} 项动态卡面");
@@ -141,6 +149,10 @@ namespace ContentPatcherMod
                 {
                     AssetGateway.ApplyCustomUsmToCard(card, binding.UsmPath, binding.FullCard, binding.TrackingKey);
                 }
+                else
+                {
+                    AssetGateway.ClearCustomUsmFromCard(card);
+                }
             }
             if (node is FairyGUI.GComponent comp)
             {
@@ -172,6 +184,7 @@ namespace ContentPatcherMod
             }
             _videoKeyOverrides.Clear();
             _cardVideoOverrides.Clear();
+            AssetGateway.ReleaseAllCustomUsmBridges();
         }
     }
 }

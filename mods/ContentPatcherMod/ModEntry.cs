@@ -12,11 +12,11 @@ using UnityEngine.SceneManagement;
 
 [assembly: ModManifest(
     "Content Patcher",
-    "1.0.0",
+    "1.0.1",
     "CesiumLoader",
     "通用声明式资源补丁引擎：读取内容包目录，统一覆盖 2D 贴图/拼贴、配表文本、音效语音、人物动作图集与 .usm 视频",
     Permissions = ModPermission.ReadGameState | ModPermission.UI | ModPermission.ModifyGameState | ModPermission.FileWrite,
-    SdkVersion = "4.1.14",
+    SdkVersion = "4.1.16",
     Platforms = ModPlatform.Windows | ModPlatform.Android)]
 
 namespace ContentPatcherMod
@@ -24,7 +24,7 @@ namespace ContentPatcherMod
     public sealed class ModEntry : ModBase
     {
         public override string Name => "ContentPatcher";
-        public override string Version => "1.0.0";
+        public override string Version => "1.0.1";
 
         private TextureApplier _textures;
         private DataApplier _data;
@@ -78,13 +78,14 @@ namespace ContentPatcherMod
             if (!_initialized || !_settings.Enabled) return;
 
             _anims?.StepFrame();
+            // 动态卡面需每帧同步常驻解码桥材质并在卡牌移动/复用当帧接管，避免闪回原卡面或黑屏
+            _video?.ScanVisibleCards();
 
             long now = DateTime.UtcNow.Ticks;
             if (now >= _nextCacheCheckTicks)
             {
                 _nextCacheCheckTicks = now + TimeSpan.TicksPerMillisecond * 500;
                 _textures?.SyncCache();
-                _video?.ScanVisibleCards();
             }
         }
 

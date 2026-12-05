@@ -1,9 +1,9 @@
 {
   "id": "ContentPatcherMod",
   "name": "Content Patcher 资源补丁引擎",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "author": "CesiumLoader",
   "description": "通用声明式资源补丁引擎：读取内容包目录，统一覆盖 2D 贴图/局部拼贴、配表与文本、音效与语音、人物动作图集及 .usm 动态视频",
-  "sdkVersion": "4.1.15",
+  "sdkVersion": "4.1.16",
   "platforms": ["windows", "android"]
 }

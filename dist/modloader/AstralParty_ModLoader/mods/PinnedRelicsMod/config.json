@@ -1,6 +1,8 @@
 {
   // 总开关：玩家持有名单内筹码时，在对应玩家星币下方显示图标
   "enabled": true,
+  // 条件型筹码未生效时显示灰色，生效时显示原色；无条件筹码始终原色
+  "grayInactive": true,
   // 置顶筹码中文名，按输入顺序显示；用逗号、顿号、分号或换行分隔，留空全部不显示
   "pinnedRelicNames": "肾上腺素-高效,磨刀石,友情徽章,安全气囊,紫色飞星,金色飞星,美工刀-初级,美工刀-锋利",
   // 图标边长，默认 30，范围 16～64；一行空间不足时自动缩小
@@ -18,6 +20,12 @@
       "zh-Hant": "總開關。僅在玩家持有指定籌碼時顯示圖示。",
       "en": "Show icons only for selected relics currently owned.",
       "ja": "対象チップを所持している間だけアイコンを表示。"
+    },
+    "grayInactive": {
+      "zh-Hans": "条件型筹码未生效时显示为灰色，生效时显示原色。例如美工刀在不满血时、肾上腺素和磨刀石在生命值高于一半时、星币锤在星币不超过 20 时、安全气囊在充能不足 6 层时变灰。无条件筹码始终原色。",
+      "zh-Hant": "條件型籌碼未生效時顯示為灰色，生效時顯示原色。無條件籌碼始終原色。",
+      "en": "Grey out conditional relics while their condition is not met (e.g. knives below full HP, Adrenaline/Whetstone above half HP). Unconditional relics keep their colours.",
+      "ja": "条件付きチップが未発動の間はグレー表示、発動中は元の色で表示します。"
     },
     "pinnedRelicNames": {
       "zh-Hans": "置顶筹码中文名，按输入顺序显示，用逗号、顿号、分号或换行分隔。追加名字可新增，删掉名字可取消；留空全部不显示。仅显示玩家已持有的筹码。完整名称见随包《支持的筹码.md》。",

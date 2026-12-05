@@ -69,17 +69,29 @@ namespace CesiumLoader.SDK.Assets
         private static Type _criSetModeType;
         private static object _criSetModeNone;
         private static Type _criControllerForGGraphType;
+        private static Type _criFileControllerType;
         private static PropertyInfo _criControllerPlayerProp;
         private static PropertyInfo _criControllerMaterialProp;
+        private static PropertyInfo _criControllerIsMaterialAvailableProp;
         private static FieldInfo _criMovieMaterialField;
         private static MethodInfo _criPlayerStartMethod;
+        private static MethodInfo _criPlayerStopMethod;
         private static MethodInfo _criPlayerSetLoopMethod;
         private static PropertyInfo _criPlayerStatusProp;
-        private static PropertyInfo _criControllerTargetProp;
-        private static PropertyInfo _criControllerRenderModeProp;
-        private static PropertyInfo _criControllerMaxFrameDropProp;
-        private static PropertyInfo _criControllerCurrentKeyProp;
-        private static MethodInfo _criControllerManualSetupMethod;
+        private static MethodInfo _criControllerPlayMethod;
+        private static MethodInfo _criControllerStopMethod;
+        private static MethodInfo _criControllerFinalizeMethod;
+
+        private sealed class CustomUsmBridge
+        {
+            public string UsmPath;
+            public GameObject Host;
+            public MeshRenderer Renderer;
+            public Component Controller;
+        }
+
+        private static GameObject _customUsmBridgeRoot;
+        private static readonly Dictionary<string, CustomUsmBridge> _customUsmBridges = new Dictionary<string, CustomUsmBridge>(StringComparer.OrdinalIgnoreCase);
 
         /// <summary>是否已检测到 Windows 原生 AOT 资源钩子处于激活状态。</summary>
         public static bool IsNativeHooksActive
@@ -876,6 +888,7 @@ namespace CesiumLoader.SDK.Assets
                 {
                     _criPlayerStatusProp = playerType.GetProperty("status");
                     _criPlayerStartMethod = playerType.GetMethod("Start", Type.EmptyTypes);
+                    _criPlayerStopMethod = playerType.GetMethod("Stop", Type.EmptyTypes);
                     _criPlayerSetLoopMethod = playerType.GetMethod("Loop", new[] { typeof(bool) });
                     foreach (var m in playerType.GetMethods(BindingFlags.Public | BindingFlags.Instance))
                     {
@@ -891,23 +904,59 @@ namespace CesiumLoader.SDK.Assets
                     }
                 }
                 _criControllerForGGraphType = typeof(CriManaMovieControllerForGGraph);
-                Type baseCtrl = _criControllerForGGraphType.BaseType;
+                _criFileControllerType = RuntimeAssemblyService.FindType("CriWare.CriManaMovieController");
                 Type matBase = RuntimeAssemblyService.FindType("CriWare.CriManaMovieMaterialBase");
-                _criControllerPlayerProp = baseCtrl?.GetProperty("player") ?? matBase?.GetProperty("player");
-                _criControllerMaterialProp = baseCtrl?.GetProperty("material") ?? matBase?.GetProperty("material");
-                _criControllerRenderModeProp = baseCtrl?.GetProperty("renderMode") ?? matBase?.GetProperty("renderMode");
-                _criControllerMaxFrameDropProp = baseCtrl?.GetProperty("maxFrameDrop") ?? matBase?.GetProperty("maxFrameDrop");
-                _criControllerManualSetupMethod = baseCtrl?.GetMethod("PlayerManualSetup", Type.EmptyTypes)
-                    ?? matBase?.GetMethod("PlayerManualSetup", Type.EmptyTypes);
-                _criControllerTargetProp = _criControllerForGGraphType.GetProperty("Target")
-                    ?? baseCtrl?.GetProperty("Target");
-                _criControllerCurrentKeyProp = _criControllerForGGraphType.GetProperty("CurrentVideoKey");
+                Type ctrlBase = _criFileControllerType ?? matBase;
+                _criControllerPlayerProp = ctrlBase?.GetProperty("player", BindingFlags.Public | BindingFlags.Instance | BindingFlags.FlattenHierarchy)
+                    ?? matBase?.GetProperty("player");
+                _criControllerMaterialProp = ctrlBase?.GetProperty("material", BindingFlags.Public | BindingFlags.Instance | BindingFlags.FlattenHierarchy)
+                    ?? matBase?.GetProperty("material");
+                _criControllerIsMaterialAvailableProp = ctrlBase?.GetProperty("isMaterialAvailable", BindingFlags.Public | BindingFlags.Instance | BindingFlags.FlattenHierarchy)
+                    ?? matBase?.GetProperty("isMaterialAvailable");
+                _criControllerPlayMethod = ctrlBase?.GetMethod("Play", Type.EmptyTypes)
+                    ?? matBase?.GetMethod("Play", Type.EmptyTypes);
+                _criControllerStopMethod = ctrlBase?.GetMethod("Stop", Type.EmptyTypes)
+                    ?? matBase?.GetMethod("Stop", Type.EmptyTypes);
+                _criControllerFinalizeMethod = ctrlBase?.GetMethod("PlayerManualFinalize", Type.EmptyTypes)
+                    ?? matBase?.GetMethod("PlayerManualFinalize", Type.EmptyTypes);
                 _criMovieMaterialField = typeof(CriMovieManager).GetField("CriMaterial", BindingFlags.Public | BindingFlags.Static);
             }
             catch (Exception ex)
             {
                 SdkLog.Warn(Tag, "解析 CRIWARE 反射成员失败: " + ex.Message);
             }
+        }
+
+        private static bool SetMemberValue(object instance, string name, object value)
+        {
+            if (instance == null) return false;
+            const BindingFlags flags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.FlattenHierarchy;
+            for (Type t = instance.GetType(); t != null; t = t.BaseType)
+            {
+                var prop = t.GetProperty(name, flags | BindingFlags.DeclaredOnly);
+                if (prop != null && prop.CanWrite)
+                {
+                    object converted = ConvertMemberValue(prop.PropertyType, value);
+                    prop.SetValue(instance, converted, null);
+                    return true;
+                }
+                var field = t.GetField(name, flags | BindingFlags.DeclaredOnly);
+                if (field != null)
+                {
+                    object converted = ConvertMemberValue(field.FieldType, value);
+                    field.SetValue(instance, converted);
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        private static object ConvertMemberValue(Type targetType, object value)
+        {
+            if (value == null) return null;
+            if (targetType.IsInstanceOfType(value)) return value;
+            if (targetType.IsEnum) return Enum.ToObject(targetType, value);
+            return value;
         }
 
         /// <summary>让游戏 CRIWARE Player 直接加载磁盘上的 .usm 文件。</summary>
@@ -929,64 +978,173 @@ namespace CesiumLoader.SDK.Assets
             }
         }
 
-        /// <summary>在卡牌控件 UICom_Card 的视频槽位上直接播放本地 .usm 文件（支持将静态卡面转为动态视频卡面）。</summary>
+        /// <summary>预热并常驻指定本地 .usm 文件的共享解码 Bridge，避免首次展示卡面时出现等待延迟。</summary>
+        public static void PrewarmCustomUsm(string usmPath)
+        {
+            if (string.IsNullOrEmpty(usmPath)) return;
+            EnsureCriReflection();
+            if (_criFileControllerType == null) return;
+            try { GetOrCreateCustomUsmBridge(usmPath); } catch { }
+        }
+
+        /// <summary>释放所有由 ContentPatcher 创建的常驻自定义 .usm 解码 Bridge。</summary>
+        public static void ReleaseAllCustomUsmBridges()
+        {
+            foreach (var kv in _customUsmBridges)
+            {
+                var b = kv.Value;
+                if (b == null) continue;
+                try
+                {
+                    if (b.Controller != null)
+                        _criControllerFinalizeMethod?.Invoke(b.Controller, null);
+                }
+                catch { }
+                try
+                {
+                    if (b.Host != null)
+                        UnityEngine.Object.Destroy(b.Host);
+                }
+                catch { }
+            }
+            _customUsmBridges.Clear();
+        }
+
+        private static CustomUsmBridge GetOrCreateCustomUsmBridge(string usmPath)
+        {
+            if (_customUsmBridges.TryGetValue(usmPath, out var existing))
+            {
+                if (existing != null && existing.Host != null && existing.Controller != null && existing.Renderer != null)
+                    return existing;
+                _customUsmBridges.Remove(usmPath);
+            }
+
+            if (_customUsmBridgeRoot == null)
+            {
+                _customUsmBridgeRoot = new GameObject("CesiumCustomUsmBridgeRoot");
+                UnityEngine.Object.DontDestroyOnLoad(_customUsmBridgeRoot);
+            }
+
+            var host = new GameObject("CesiumUsm_" + System.IO.Path.GetFileNameWithoutExtension(usmPath));
+            UnityEngine.Object.DontDestroyOnLoad(host);
+            host.transform.SetParent(_customUsmBridgeRoot.transform, false);
+
+            var renderer = host.AddComponent<MeshRenderer>();
+            renderer.enabled = false;
+
+            var controller = host.AddComponent(_criFileControllerType);
+            if (controller == null)
+            {
+                UnityEngine.Object.Destroy(host);
+                return null;
+            }
+
+            var criMat = _criMovieMaterialField?.GetValue(null) as Material;
+            Material ctrlMat = criMat != null ? new Material(criMat) : null;
+            if (ctrlMat != null)
+            {
+                _criControllerMaterialProp?.SetValue(controller, ctrlMat, null);
+                renderer.sharedMaterial = ctrlMat;
+            }
+
+            SetMemberValue(controller, "target", renderer);
+            SetMemberValue(controller, "useOriginalMaterial", false);
+            SetMemberValue(controller, "uiRenderMode", true);
+            SetMemberValue(controller, "playOnStart", true);
+            SetMemberValue(controller, "loop", true);
+            SetMemberValue(controller, "renderMode", 0); // RenderMode.Always
+            SetMemberValue(controller, "maxFrameDrop", 2); // MaxFrameDrop.Two
+            SetMemberValue(controller, "moviePath", usmPath);
+
+            var bridge = new CustomUsmBridge
+            {
+                UsmPath = usmPath,
+                Host = host,
+                Renderer = renderer,
+                Controller = controller
+            };
+            _customUsmBridges[usmPath] = bridge;
+            SdkLog.Info(Tag, $"已创建常驻 USM 解码桥: {usmPath}");
+            return bridge;
+        }
+
+        private static Material GetReadyBridgeMaterial(CustomUsmBridge bridge)
+        {
+            if (bridge == null || bridge.Controller == null) return null;
+            if (_criControllerIsMaterialAvailableProp != null)
+            {
+                object avail = _criControllerIsMaterialAvailableProp.GetValue(bridge.Controller, null);
+                if (avail is bool b && !b) return null;
+            }
+            var mat = _criControllerMaterialProp?.GetValue(bridge.Controller, null) as Material
+                ?? bridge.Renderer?.sharedMaterial;
+            return mat;
+        }
+
+        /// <summary>在卡牌控件 UICom_Card 的视频槽位上直接播放本地 .usm 文件（常驻共享解码桥，移动/复用零黑屏零闪回）。</summary>
         public static bool ApplyCustomUsmToCard(object uiComCardObj, string usmPath, bool fullCard, string trackingKey)
         {
             if (!(uiComCardObj is UICom_Card card) || string.IsNullOrEmpty(usmPath)) return false;
             EnsureCriReflection();
-            if (_criPlayerSetFile == null || _criControllerPlayerProp == null) return false;
+            if (_criFileControllerType == null)
+            {
+                SdkLog.Warn(Tag, "ApplyCustomUsmToCard: 未找到 CriWare.CriManaMovieController 类型");
+                return false;
+            }
 
             try
             {
                 GGraph targetGraph = fullCard ? card.video_FullCard : card.video_FrontCard;
-                if (targetGraph == null || targetGraph.shape == null || targetGraph.shape.gameObject == null) return false;
+                if (targetGraph == null || targetGraph.shape == null || targetGraph.shape.graphics == null) return false;
+                var renderer = targetGraph.shape.graphics.meshRenderer;
+                if (renderer == null) return false;
 
-                if (card.frontState != null) card.frontState.selectedIndex = fullCard ? 2 : 1;
-                if (card.isVideo != null) card.isVideo.selectedIndex = 1;
+                var bridge = GetOrCreateCustomUsmBridge(usmPath);
+                if (bridge == null) return false;
+
+                // 解码桥首帧尚未就绪前保持原卡面显示，避免出现任何黑屏闪烁
+                var bridgeMat = GetReadyBridgeMaterial(bridge);
+                if (bridgeMat == null) return false;
+
+                if (fullCard)
+                {
+                    if (card.loader_CardFrame != null && string.IsNullOrEmpty(card.loader_CardFront?.url))
+                        EnsureGearDisplayIncludesPage(card.loader_CardFrame.GetGear(0) as FairyGUI.GearDisplay, "2");
+                    if (card.frontState != null && card.frontState.selectedIndex != 2)
+                        card.frontState.selectedIndex = 2;
+                }
+                else
+                {
+                    EnsureGearDisplay2IncludesPage(targetGraph.GetGear(8) as FairyGUI.GearDisplay2, "0");
+                    if (card.frontState != null && card.frontState.selectedIndex != 0)
+                        card.frontState.selectedIndex = 0;
+                    targetGraph.HandleControllerChanged(card.frontState);
+                }
+
+                if (card.isVideo != null && card.isVideo.selectedIndex != 1)
+                    card.isVideo.selectedIndex = 1;
+                targetGraph.HandleControllerChanged(card.isVideo);
                 targetGraph.visible = true;
-
-                var controller = targetGraph.shape.gameObject.GetComponent(_criControllerForGGraphType);
-                if (controller == null)
-                    controller = targetGraph.shape.gameObject.AddComponent(_criControllerForGGraphType);
-
-                string currentKey = _criControllerCurrentKeyProp?.GetValue(controller, null) as string;
-                if (string.Equals(currentKey, trackingKey, StringComparison.Ordinal))
-                    return true;
-
-                object player = _criControllerPlayerProp.GetValue(controller, null);
-                if (player == null) return false;
-
-                if (_criControllerMaterialProp != null && _criControllerMaterialProp.GetValue(controller, null) == null)
-                {
-                    var criMat = _criMovieMaterialField?.GetValue(null) as Material;
-                    if (criMat != null)
-                        _criControllerMaterialProp.SetValue(controller, new Material(criMat), null);
-                }
-
-                if (_criControllerTargetProp != null && _criControllerTargetProp.GetValue(controller, null) == null)
-                    _criControllerTargetProp.SetValue(controller, new FManaMovieMaterialFGUIGraphTarget(targetGraph.shape.graphics.meshRenderer), null);
-
-                _criControllerManualSetupMethod?.Invoke(controller, null);
-                var ctrlMat = _criControllerMaterialProp?.GetValue(controller, null) as Material;
-                if (ctrlMat != null) targetGraph.shape.graphics.material = ctrlMat;
-
-                if (_criControllerRenderModeProp != null)
-                {
-                    var rmType = _criControllerRenderModeProp.PropertyType;
-                    _criControllerRenderModeProp.SetValue(controller, rmType.IsEnum ? Enum.ToObject(rmType, 0) : 0, null);
-                }
-                if (_criControllerMaxFrameDropProp != null)
-                {
-                    var fdType = _criControllerMaxFrameDropProp.PropertyType;
-                    _criControllerMaxFrameDropProp.SetValue(controller, fdType.IsEnum ? Enum.ToObject(fdType, 2) : 2, null);
-                }
-                targetGraph.shape.graphics.meshRenderer.enabled = true;
                 targetGraph.color = Color.white;
 
-                _criControllerCurrentKeyProp?.SetValue(controller, trackingKey, null);
-                _criPlayerSetLoopMethod?.Invoke(player, new object[] { true });
-                if (!PlayCustomUsmOnPlayer(player, usmPath, 0)) return false;
-                _criPlayerStartMethod?.Invoke(player, null);
+                var cardMat = targetGraph.shape.graphics.material;
+                bool needNewMat = cardMat == null
+                    || !string.Equals(targetGraph.VideoKey, trackingKey, StringComparison.Ordinal)
+                    || cardMat.shader != bridgeMat.shader;
+
+                if (needNewMat)
+                {
+                    cardMat = new Material(bridgeMat);
+                    targetGraph.shape.graphics.material = cardMat;
+                    targetGraph.VideoKey = trackingKey;
+                }
+                else
+                {
+                    // 与游戏原生 CriManaMovieBridge.UpdateBridge 一致：同步最新解码纹理与颜色矩阵，同时保留每张卡独立的 FairyGUI 裁剪/透明属性
+                    cardMat.CopyMatchingPropertiesFromMaterial(bridgeMat);
+                }
+
+                renderer.enabled = true;
                 return true;
             }
             catch (Exception ex)
@@ -994,6 +1152,64 @@ namespace CesiumLoader.SDK.Assets
                 SdkLog.Error(Tag, $"ApplyCustomUsmToCard 失败 ({usmPath}): {ex.Message}");
                 return false;
             }
+        }
+
+        private static void EnsureGearDisplayIncludesPage(FairyGUI.GearDisplay gear, string pageId)
+        {
+            if (gear == null || string.IsNullOrEmpty(pageId)) return;
+            var pages = gear.pages;
+            if (pages == null || pages.Length == 0) return;
+            for (int i = 0; i < pages.Length; i++)
+                if (string.Equals(pages[i], pageId, StringComparison.Ordinal)) return;
+            var next = new string[pages.Length + 1];
+            Array.Copy(pages, next, pages.Length);
+            next[pages.Length] = pageId;
+            gear.pages = next;
+        }
+
+        private static void EnsureGearDisplay2IncludesPage(FairyGUI.GearDisplay2 gear, string pageId)
+        {
+            if (gear == null || string.IsNullOrEmpty(pageId)) return;
+            var pages = gear.pages;
+            if (pages == null || pages.Length == 0) return;
+            for (int i = 0; i < pages.Length; i++)
+                if (string.Equals(pages[i], pageId, StringComparison.Ordinal)) return;
+            var next = new string[pages.Length + 1];
+            Array.Copy(pages, next, pages.Length);
+            next[pages.Length] = pageId;
+            gear.pages = next;
+        }
+
+        /// <summary>当 FairyGUI 复用卡牌控件渲染普通静态卡面时，停止先前挂载的自定义 .usm 播放。</summary>
+        public static void ClearCustomUsmFromCard(object uiComCardObj)
+        {
+            if (!(uiComCardObj is UICom_Card card)) return;
+            EnsureCriReflection();
+            if (_criFileControllerType == null) return;
+
+            bool cleared = ClearCustomUsmGraph(card.video_FrontCard);
+            cleared |= ClearCustomUsmGraph(card.video_FullCard);
+            if (cleared && card.loader_FrontCard != null)
+                card.loader_FrontCard.visible = true;
+        }
+
+        private static bool ClearCustomUsmGraph(GGraph graph)
+        {
+            if (graph == null || string.IsNullOrEmpty(graph.VideoKey) || !graph.VideoKey.StartsWith("CP_USM:", StringComparison.Ordinal))
+                return false;
+            try
+            {
+                graph.VideoKey = null;
+                if (graph.shape?.graphics != null)
+                {
+                    graph.shape.graphics.material = null;
+                    if (graph.shape.graphics.meshRenderer != null)
+                        graph.shape.graphics.meshRenderer.enabled = false;
+                }
+                graph.visible = false;
+                return true;
+            }
+            catch { return false; }
         }
     }
 }

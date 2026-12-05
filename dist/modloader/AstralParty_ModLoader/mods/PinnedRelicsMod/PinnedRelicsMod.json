@@ -1,10 +1,14 @@
 {
   "id": "PinnedRelicsMod",
   "name": "关键筹码置顶",
-  "version": "1.2.2",
+  "version": "1.3.0",
   "author": "Aperfish",
-  "description": "输入筹码中文名自定义置顶名单，持有后在左侧对应玩家星币下方显示游戏原生图标和品质底圈，无需外置图片。",
+  "description": "输入筹码中文名自定义置顶名单，持有后在左侧对应玩家星币下方显示游戏原生图标；条件型筹码未生效时显示灰色，悬停显示筹码名称。",
   "permissions": 129,
   "sdkVersion": "2.8.6",
-  "platforms":["windows","android"],"dependencies": []
+  "platforms": [
+    "windows",
+    "android"
+  ],
+  "dependencies": []
 }
