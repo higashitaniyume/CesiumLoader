@@ -19,7 +19,7 @@
 
   [assembly: ModManifest("MyMod", "1.0.0", "YourName", "模组简介",
       Permissions = ModPermission.ReadGameState,
-      SdkVersion = "4.1.18",
+      SdkVersion = "4.1.19",
       Platforms = ModPlatform.Windows | ModPlatform.Android)]
   ```
   - 若模组仅支持桌面端（如依赖 Windows 窗口焦点或桌面热键），将 `Platforms` 设为 `ModPlatform.Windows`。
