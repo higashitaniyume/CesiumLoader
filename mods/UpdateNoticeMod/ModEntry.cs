@@ -23,11 +23,15 @@ namespace UpdateNoticeMod
     /// 并把「打开发布页」转成一个本地 UDP 请求交给加载器执行。
     ///
     /// 行为：
-    ///   - 启动后读一次状态文件；发现新版本时自动弹一次面板（可配置关闭）；
-    ///   - 之后每 10 秒看一次状态文件，加载器后台检查完成（或玩家在控制台 update check）会跟上；
-    ///   - 热键（默认 F8）随时开关面板；Esc 关闭；
+    ///   - 启动后读一次状态文件；发现新版本时在左上角弹一个吐司，5 秒后自动收回（可配置关闭）；
+    ///     点吐司打开详情面板，点 × 立即收回；同一版本每次启动只弹一次；
+    ///   - 之后每 10 秒看一次状态文件，加载器后台检查完成（或玩家在控制台 update check）会跟上，
+    ///     检查到更新的版本时再弹一次吐司；
+    ///   - 热键（默认 F8）随时开关详情面板；Esc 关闭；
     ///   - 「忽略此版本」把版本号写进本模组 config.json，该版本不再自动弹；
     ///     换新版本后会重新提示。
+    ///   - 测试开关 testToast：不等真实更新，用假的新版本演示提示条与详情面板；
+    ///     开着时热键改为「重播提示条」，「忽略此版本」不写配置。
     ///
     /// 刻意不做的事：不在游戏里下载/替换 version.dll（正在被进程占用，风险远大于收益）。
     /// 面板只提示 + 跳发布页，安装仍由 Toys 或手动解压完成。
@@ -35,14 +39,11 @@ namespace UpdateNoticeMod
     public sealed class UpdateNoticeController : ModBase
     {
         public override string Name { get { return "加载器更新提示"; } }
-        public override string Version { get { return "1.0.0"; } }
+        public override string Version { get { return "1.1.0"; } }
         public override string Author { get { return "CesiumLoader"; } }
 
         /// <summary>状态文件轮询间隔（秒）。文件 < 2 KB，读一次的成本可以忽略。</summary>
         private const double PollSeconds = 10.0;
-
-        /// <summary>启动后最多等多久的检查结果；超时就不再自动弹（避免对局中途突然弹窗）。</summary>
-        private const double AutoPromptDeadlineSeconds = 90.0;
 
         /// <summary>开局头几秒不弹：登录/加载动画还在跑，突然盖一层 UI 很突兀。</summary>
         private const double AutoPromptGraceSeconds = 8.0;
@@ -52,12 +53,22 @@ namespace UpdateNoticeMod
         private bool _showNotes = true;
         private string _ignoredVersion = "";
         private KeyCode _toggleKey = KeyCode.F8;
+        private bool _testToast;
+
+        /// <summary>测试开关刚被打开（或启动时就开着）：等过了开场缓冲就弹一次演示提示条。</summary>
+        private bool _testPending;
+        private bool _initialized;
 
         private UpdatePanel _panel;
+        private UpdateToast _toast;
         private UpdateCheckState _state;
         private DateTime _nextPoll = DateTime.MinValue;
         private DateTime _startedUtc;
-        private bool _prompted;
+        /// <summary>本次启动已经弹过吐司的版本号：同一版本只弹一次。</summary>
+        private string _toastedVersion = "";
+
+        /// <summary>详情面板是玩家自己打开的（F8 / 点吐司）：画布丢了要补显示。</summary>
+        private bool _panelRequested;
 
         /// <summary>玩家自己关掉了面板（Esc / F8 / 稍后再看 / 忽略）：之后不再自动补显示。</summary>
         private bool _dismissed;
@@ -66,14 +77,17 @@ namespace UpdateNoticeMod
         {
             _startedUtc = DateTime.UtcNow;
             LoadConfig();
+            _initialized = true;
 
             _panel = new UpdatePanel(Log, OpenReleasePage, IgnoreVersion, RequestCheckNow, Dismiss);
+            _toast = new UpdateToast(Log, ShowPanel);
             var context = Context;
             if (context != null)
             {
                 context.RegisterCleanup(() =>
                 {
                     try { if (_panel != null) _panel.Dispose(); } catch { }
+                    try { if (_toast != null) _toast.Dispose(); } catch { }
                 });
             }
 
@@ -98,15 +112,22 @@ namespace UpdateNoticeMod
 
         public override void OnUpdate()
         {
-            if (!_enabled) return;
+            if (!_enabled)
+            {
+                if (_toast != null && _toast.IsVisible) _toast.HideNow();
+                return;
+            }
             PollState();
             HandleKeys();
             MaybeAutoPrompt();
+            MaybeTestToast();
+            if (_toast != null) _toast.Tick();
         }
 
         public override void OnUnload()
         {
             try { if (_panel != null) _panel.Dispose(); } catch { }
+            try { if (_toast != null) _toast.Dispose(); } catch { }
         }
 
         // =====================================================================
@@ -124,6 +145,19 @@ namespace UpdateNoticeMod
             _showNotes = config.GetBool("showReleaseNotes", true);
             _ignoredVersion = (config.GetString("ignoredVersion", "") ?? "").Trim();
             _toggleKey = ParseKey(config.GetString("toggleKey", "F8"), KeyCode.F8);
+
+            var wasTest = _testToast;
+            _testToast = config.GetBool("testToast", false);
+            if (_testToast && (!wasTest || !_initialized))
+            {
+                _testPending = true;
+                Log.Info("测试模式已开启：马上演示一次提示条，按 " + _toggleKey + " 可重播（测完记得在配置里关掉 testToast）");
+            }
+            else if (!_testToast)
+            {
+                _testPending = false;
+            }
+
             if (changed) config.SaveIfDirty();
         }
 
@@ -158,8 +192,7 @@ namespace UpdateNoticeMod
             if (!unchanged) LogState(state);
 
             // 该显示、但画布被场景切换带走了：补显示一次（用户主动关掉的不补）。
-            if (_prompted && !_dismissed && state.HasUpdate && !IsIgnored(state.LatestVersion) &&
-                _panel != null && _panel.NeedsRebuild)
+            if (_panelRequested && !_dismissed && _panel != null && _panel.NeedsRebuild)
             {
                 Log.Info("面板画布已失效，重新显示一次");
                 ShowPanel();
@@ -187,26 +220,82 @@ namespace UpdateNoticeMod
             }
         }
 
+        /// <summary>
+        /// 收到更新就在左上角弹吐司（5 秒自动收回，不挡操作），所以不再需要「启动 90 秒后就不弹」的限制：
+        /// 对局中途检查完成也只是角落里滑出一条提示。同一版本每次启动只弹一次。
+        /// </summary>
         private void MaybeAutoPrompt()
         {
-            if (_prompted || !_autoShow) return;
+            if (!_autoShow || _toast == null) return;
+            if (_state == null || !_state.HasUpdate) return;
 
-            var elapsed = (DateTime.UtcNow - _startedUtc).TotalSeconds;
-            if (_state == null)
+            var version = _state.LatestVersion ?? "";
+            if (string.Equals(version, _toastedVersion, StringComparison.OrdinalIgnoreCase)) return;
+            if (IsIgnored(version)) return;
+            if ((DateTime.UtcNow - _startedUtc).TotalSeconds < AutoPromptGraceSeconds) return;
+
+            _toastedVersion = version;
+            if (_panel != null && _panel.IsVisible) return;   // 详情面板开着，就不再叠一条
+
+            _toast.Show("加载器有新版本可用",
+                _state.CurrentVersion + "  →  " + version + "  ·  点击查看详情");
+            Log.Info("吐司提示新版本 " + version + "（" + UpdateToast.VisibleSeconds + " 秒后自动收回）");
+        }
+
+        // =====================================================================
+        // 测试模式
+        // =====================================================================
+
+        private void MaybeTestToast()
+        {
+            if (!_testPending || !_testToast) return;
+            if ((DateTime.UtcNow - _startedUtc).TotalSeconds < AutoPromptGraceSeconds) return;
+            _testPending = false;
+            ShowTestToast();
+        }
+
+        private void ShowTestToast()
+        {
+            if (_toast == null) return;
+            if (_panel != null && _panel.IsVisible) return;
+
+            var fake = BuildTestState();
+            _toast.Show("加载器有新版本可用",
+                fake.CurrentVersion + "  →  " + fake.LatestVersion + "  ·  点击查看详情（测试）");
+            Log.Info("测试模式：演示提示条 " + fake.CurrentVersion + " → " + fake.LatestVersion);
+        }
+
+        /// <summary>
+        /// 假的「有新版本」状态：当前版本取真实检查结果（没有就用 0.0.0），最新版本把末位 +1。
+        /// 发布页仍指向真实地址，点「打开发布页」不会跳到奇怪的地方。
+        /// </summary>
+        private UpdateCheckState BuildTestState()
+        {
+            if (_state == null) UpdateCheck.TryGetState(out _state);
+            var current = _state != null && !string.IsNullOrEmpty(_state.CurrentVersion) ? _state.CurrentVersion : "0.0.0";
+            var latest = BumpPatch(current);
+            return new UpdateCheckState
             {
-                if (elapsed >= AutoPromptDeadlineSeconds) _prompted = true;   // 不再等检查结果
-                return;
-            }
+                Status = "update-available",
+                CurrentVersion = current,
+                LatestVersion = latest,
+                ReleaseTag = "modloader-" + latest,
+                ReleaseDate = DateTime.UtcNow.ToString("yyyy-MM-dd"),
+                ReleaseNotes = "这是 testToast 测试模式生成的演示数据，并没有真的新版本。\n测完请在配置里关掉 testToast。",
+                ReleaseUrl = _state != null && !string.IsNullOrEmpty(_state.ReleaseUrl) ? _state.ReleaseUrl : UpdateCheck.FallbackReleasePage
+            };
+        }
 
-            if (!_state.HasUpdate || IsIgnored(_state.LatestVersion))
+        private static string BumpPatch(string version)
+        {
+            var parts = (version ?? "").Split('.');
+            int last;
+            if (parts.Length > 0 && int.TryParse(parts[parts.Length - 1], out last))
             {
-                _prompted = true;
-                return;
+                parts[parts.Length - 1] = (last + 1).ToString();
+                return string.Join(".", parts);
             }
-
-            if (elapsed < AutoPromptGraceSeconds) return;
-            _prompted = true;
-            ShowPanel();
+            return version + "-test";
         }
 
         private bool IsIgnored(string version)
@@ -226,6 +315,11 @@ namespace UpdateNoticeMod
 
             if (InputService.IsKeyPressed(_toggleKey))
             {
+                if (_testToast && !_panel.IsVisible)
+                {
+                    ShowTestToast();   // 测试模式：热键重播提示条（点提示条再看详情面板）
+                    return;
+                }
                 if (_panel.IsVisible)
                 {
                     _dismissed = true;
@@ -254,15 +348,18 @@ namespace UpdateNoticeMod
             if (_panel == null) return;
 
             if (_state == null) UpdateCheck.TryGetState(out _state);
-            if (_state == null)
+            var state = _testToast ? BuildTestState() : _state;
+            if (state == null)
             {
                 Log.Info("还没有检查结果（加载器可能关了更新检查，或检查尚未完成）");
                 return;
             }
 
+            if (_toast != null) _toast.HideNow();
             _dismissed = false;
-            var allowIgnore = _state.HasUpdate && !IsIgnored(_state.LatestVersion);
-            _panel.Show(_state, allowIgnore, _showNotes);
+            _panelRequested = true;
+            var allowIgnore = state.HasUpdate && !IsIgnored(state.LatestVersion);
+            _panel.Show(state, allowIgnore, _showNotes);
         }
 
         private void Dismiss()
@@ -303,6 +400,13 @@ namespace UpdateNoticeMod
 
         private void IgnoreVersion()
         {
+            if (_testToast)
+            {
+                Log.Info("测试模式：「忽略此版本」不写配置，只关闭面板");
+                _dismissed = true;
+                if (_panel != null) _panel.Hide();
+                return;
+            }
             if (_state == null || !_state.HasUpdate) return;
 
             _ignoredVersion = _state.LatestVersion;
