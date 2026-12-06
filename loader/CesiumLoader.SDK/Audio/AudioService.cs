@@ -43,8 +43,16 @@ namespace CesiumLoader.SDK.Audio
                     }
                     else if (MobilePlatform.IsMobile)
                     {
-                        // 移动端（安卓 / iOS）没有原生音频引擎(user32/winmm 那套)，直接用 Unity 后端。
-                        _backend = unityBackend;
+                        // 安卓端若 UnityEngine.AudioSource 被裁剪，使用原生 MediaPlayer 音频后端兜底。
+                        if (MobilePlatform.IsAndroid)
+                        {
+                            var androidBackend = new AndroidAudioBackend();
+                            _backend = androidBackend.IsAvailable ? (IAudioBackend)androidBackend : unityBackend;
+                        }
+                        else
+                        {
+                            _backend = unityBackend;
+                        }
                     }
                     else
                     {
