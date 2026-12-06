@@ -17,10 +17,10 @@ namespace UpdateNoticeMod
                 "全体スイッチ：オフにすると本Modは一切介入せず、チェック結果の読み取りもパネル表示も行いません（即時反映）。"));
 
             changed |= config.Describe("autoShow", D(
-                "启动后自动弹出：发现新版本时，进游戏几秒后自动弹一次面板。关闭后只在按快捷键时显示。",
-                "啟動後自動彈出：發現新版本時，進遊戲幾秒後自動彈一次面板。關閉後只在按快捷鍵時顯示。",
-                "Auto prompt: when a new version is found, show the panel once a few seconds after launch. When off, the panel only appears on the hotkey.",
-                "起動後に自動表示：新しいバージョンが見つかったとき、起動数秒後にパネルを一度表示します。オフにするとホットキーでのみ表示します。"));
+                "自动提示：发现新版本时在左上角弹出提示条，5 秒后自动收回；点提示条打开详情面板。关闭后只在按快捷键时显示面板。",
+                "自動提示：發現新版本時在左上角彈出提示條，5 秒後自動收回；點提示條開啟詳情面板。關閉後只在按快捷鍵時顯示面板。",
+                "Auto notice: when a new version is found, a toast slides in at the top-left and retracts after 5 seconds; click it to open the details panel. When off, the panel only appears on the hotkey.",
+                "自動通知：新しいバージョンが見つかると左上に通知が表示され、5 秒後に自動で引っ込みます。クリックで詳細パネルを開きます。オフにするとホットキーでのみパネルを表示します。"));
 
             changed |= config.Describe("showReleaseNotes", D(
                 "显示更新说明：面板里显示发布清单里的 releaseNotes（一般留空）。关闭后只显示版本号和发布页地址。",
@@ -39,6 +39,12 @@ namespace UpdateNoticeMod
                 "被「忽略此版本」寫進來的版本號。該版本不再自動彈面板；清空或換成別的版本號即可恢復提示。",
                 "Version number recorded by the panel's \"ignore this version\" action. That version never auto-prompts again; clear it (or change it) to restore prompting.",
                 "パネルの「このバージョンを無視」で記録されるバージョン。このバージョンは自動表示されなくなります。空にするか別の値にすると再び表示されます。"));
+
+            changed |= config.SetDefault("testToast", false, D(
+                "测试模式：打开后不用等真实更新，用一个假的新版本（当前版本末位 +1）演示左上角提示条；打开开关时立刻弹一次，开着时按快捷键可重播，点提示条可看详情面板。此时「忽略此版本」不会写配置。测完记得关掉。",
+                "測試模式：開啟後不用等真實更新，用一個假的新版本（目前版本末位 +1）演示左上角提示條；開啟開關時立刻彈一次，開著時按快捷鍵可重播，點提示條可看詳情面板。此時「忽略此版本」不會寫設定。測完記得關掉。",
+                "Test mode: shows the top-left toast with a fake new version (current version with the last number +1) without waiting for a real update. It pops once when switched on; while on, the hotkey replays it and clicking the toast opens the details panel. \"Ignore this version\" does not write the config in this mode. Turn it off when done.",
+                "テストモード：実際の更新を待たずに、架空の新バージョン（現在のバージョンの末尾 +1）で左上の通知を表示します。オンにした時点で一度表示し、オンの間はホットキーで再表示、通知クリックで詳細パネルを開けます。このモードでは「このバージョンを無視」は設定に書き込みません。確認後はオフにしてください。"));
 
             return changed;
         }
