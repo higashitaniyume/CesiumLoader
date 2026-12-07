@@ -42,7 +42,9 @@ $forbidden = @(
     @{ Pattern = '\bnew\s+StreamReader\b|\bStreamReader\b'; Why = 'System.IO.StreamReader 在热更环境易踩裁剪坑(请改用 File.ReadAllText)' },
     @{ Pattern = '\bnew\s+StreamWriter\b|\bStreamWriter\b'; Why = 'System.IO.StreamWriter 在热更环境易踩裁剪坑(请改用 File.WriteAllText/AppendAllText)' },
     @{ Pattern = '\bnew\s+FileInfo\b|\bFileInfo\b';        Why = 'System.IO.FileInfo 在热更环境不完整(FileInfo.Length 真机抛 MethodNotFind)' },
-    @{ Pattern = '\bnew\s+DirectoryInfo\b|\bDirectoryInfo\b'; Why = 'System.IO.DirectoryInfo 在热更环境易踩裁剪坑(请改用 Directory.GetFiles/GetDirectories)' }
+    @{ Pattern = '\bnew\s+DirectoryInfo\b|\bDirectoryInfo\b'; Why = 'System.IO.DirectoryInfo 在热更环境易踩裁剪坑(请改用 Directory.GetFiles/GetDirectories)' },
+    @{ Pattern = '\.(Add|Remove)EventHandler\(';           Why = 'EventInfo.AddEventHandler/RemoveEventHandler 在热更环境被 AOT 裁剪(请改用 GetMethod("add_.../remove_...").Invoke)' },
+    @{ Pattern = '\bMonitor\.TryEnter\b';                   Why = 'Monitor.TryEnter 在热更环境被 AOT 裁剪(请改用标准 lock 语句)' }
 )
 
 # 扫描范围: SDK + Bootstrap + 全部内置模组(与打包时的模组清单一致)。

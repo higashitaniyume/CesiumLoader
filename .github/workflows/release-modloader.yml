@@ -190,6 +190,7 @@ jobs:
             "LanguageUnlockMod" = "多语言支持, 国服启用英文/日文/繁中语言选项"
             "UpdateNoticeMod" = "加载器更新提示, 发现新版本时在游戏内弹面板"
             "ContentPatcherMod" = "Content Patcher 资源补丁引擎, 统一替换卡面贴图、角色皮肤动作、音效/BGM 与动态视频"
+            "GameStallDetectorMod" = "游戏卡死监测, 监测推送队列阻塞/上行RPC超时/局内状态停滞与未捕获异常, 按进程隔离落盘(默认 F9 手动抓拍)"
           }
           $modList = @()
           foreach ($mod in $builtInMods) {
