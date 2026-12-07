@@ -2,6 +2,20 @@
 
 欢迎您使用 **CesiumLoader** 模组加载器，衷心感谢您的信任与支持！如果您在游戏或模组加载过程中遇到任何异常、兼容问题或有改进建议，非常欢迎前往 [GitHub Issues](https://github.com/higashitaniyume/CesiumLoader/issues) 反馈，也可以加入企鹅群 **1078464597**（[点击加群](https://qm.qq.com/cgi-bin/qm/qr?k=tYrqev4U2Xr2PPAA4EkILA0NKmP3zgeU&jump_from=webapi&authKey=jHiIqsg0jEV53dBtQ9V3qXohKKHwLDGmfWprcrg7gueM9pU9iz+ST/QHR6d1j3wa)）或 [Discord 频道](https://discord.gg/SZaYSwGX94) 与我们联系交流，我们会认真倾听并尽力协助处理。
 
+## [4.1.20] - 2026-12-07
+
+### 模组
+
+- 新增内置模组 `GameStallDetectorMod 1.0.0`（游戏卡死监测）：
+  - 只读监测 `Core.Net.RPCMsgManager` 推送队列阻塞（默认阈值 `5` 秒）、上行 C2S 请求超时悬空、轮到己方回合无操作入口与局内对局/战斗停滞，全程按真实时间计时，不受变速倍率影响。
+  - 捕获 Unity 错误/异常与 UniTask 未观察异常，并默认经由后台异步批量线程将游戏原生 `Debug.Log` / `Warning` 输出镜像至按进程/多开档案隔离的独立日志文件（`stall-detector-*.log`），避免多开实例覆盖 `Player.log`；触发告警时自动附带顶层界面、最近对局事件（默认 `100` 条，可配置）与关联异常归因，并支持按 `F9` 手动导出诊断快照。
+- `UpdateNoticeMod 1.1.0`（加载器更新提示）：
+  - 发现新版本时改为在游戏左上角弹出非遮挡提示条（含底部进度条，默认 `5` 秒自动淡出收回），点击提示条或按 `F8` 打开完整详情面板；同一版本每次启动仅提示一次。
+
+### 工具
+
+- `check-hotupdate-apis.ps1` 增补热更侧 AOT 裁剪检查项：`EventInfo.AddEventHandler` / `EventInfo.RemoveEventHandler` 与 `Monitor.TryEnter`。
+
 ## [4.1.19] - 2026-12-06
 
 ### SDK
