@@ -144,6 +144,32 @@ namespace ExtremeDifficultyMod
         /// 服务器下次同步就覆盖回来。等级达标时本方法不做任何事。
         /// </para>
         /// </summary>
+        private static int ReadPveLockLevelGate()
+        {
+            try
+            {
+                System.Type t = typeof(StaticGlobalData);
+                var field = t.GetField("ROOM_PVELOCK_LEVEL",
+                    System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static);
+                if (field != null)
+                {
+                    object val = field.GetValue(null);
+                    if (val is int i) return i;
+                }
+                var prop = t.GetProperty("ROOM_PVELOCK_LEVEL",
+                    System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static);
+                if (prop != null)
+                {
+                    object val = prop.GetValue(null, null);
+                    if (val is int i) return i;
+                }
+            }
+            catch
+            {
+            }
+            return 0;
+        }
+
         private void RelaxUnlockGate()
         {
             if (!SimpleSingletonProvider<GameLogicManager>.hasInstance) return;
@@ -154,8 +180,8 @@ namespace ExtremeDifficultyMod
             Player p = mgr.account.GetPlayerInfo();
             if (p == null) return;
 
-            int levelGate = StaticGlobalData.ROOM_PVELOCK_LEVEL;
-            if (p.Level >= levelGate) return;            // 等级达标 -> 游戏不会置灰, 不动任何数据
+            int levelGate = ReadPveLockLevelGate();
+            if (levelGate <= 0 || p.Level >= levelGate) return;            // 无门槛或等级达标 -> 游戏不会置灰, 不动任何数据
             if (p.UnLockDifficulty >= ExtremeIndex) return;
 
             int before = p.UnLockDifficulty;
@@ -237,8 +263,9 @@ namespace ExtremeDifficultyMod
             Player p = (mgr.account != null) ? mgr.account.GetPlayerInfo() : null;
             if (p != null)
             {
+                int levelGate = ReadPveLockLevelGate();
                 LogInfo("账号: Level=" + p.Level + " UnLockDifficulty=" + p.UnLockDifficulty
-                    + "  (置灰门槛: Level < " + StaticGlobalData.ROOM_PVELOCK_LEVEL + ")");
+                    + "  (置灰门槛: " + (levelGate > 0 ? ("Level < " + levelGate) : "无") + ")");
             }
 
             MapConfigure cfg = StaticConfigure.Map;
