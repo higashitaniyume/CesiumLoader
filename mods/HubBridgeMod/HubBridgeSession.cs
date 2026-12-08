@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Reflection;
 using CesiumLoader.SDK.Configuration;
 using CesiumLoader.SDK.Logging;
 using CesiumLoader.SDK.Mods;
@@ -282,9 +283,7 @@ namespace HubBridgeMod
             }
             catch { authName = ""; }
 
-            string rawZone = "";
-            try { rawZone = Convert.ToString(StaticGlobalData.GAME_ZONE_TYPE); }
-            catch { rawZone = ""; }
+            string rawZone = ReadRawZone();
 
             region = HubBridgeProtocol.MapRegion(authName, rawZone);
 
@@ -1192,6 +1191,39 @@ namespace HubBridgeMod
                 _inflightRequest = null;
                 _inflightEvent = null;
                 _inflightIsHeartbeat = false;
+            }
+        }
+
+        /// <summary>
+        /// 3.3.0-2.0.0 移除了 <c>StaticGlobalData.GAME_ZONE_TYPE</c>：先反射兼容旧版本，
+        /// 再退回 <c>StaticGlobalData.IS_CN_SEVER</c> 与 <c>GameSettings.COUNTRY</c>。
+        /// </summary>
+        private static string ReadRawZone()
+        {
+            try
+            {
+                PropertyInfo prop = typeof(StaticGlobalData).GetProperty("GAME_ZONE_TYPE", BindingFlags.Public | BindingFlags.Static);
+                if (prop != null)
+                {
+                    object val = prop.GetValue(null);
+                    if (val != null) return Convert.ToString(val) ?? "";
+                }
+            }
+            catch { }
+
+            try
+            {
+                return StaticGlobalData.IS_CN_SEVER ? "Cn" : "Int";
+            }
+            catch { }
+
+            try
+            {
+                return Core.GameSettings.COUNTRY == 2 ? "Cn" : "Int";
+            }
+            catch
+            {
+                return "";
             }
         }
     }

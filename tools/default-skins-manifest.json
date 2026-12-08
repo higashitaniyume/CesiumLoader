@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "gameVersion": "3.3.0",
   "unityVersion": "2022.3.62f3",
-  "catalogSha256": "2f85cae2c599aa2212d58015cd69f1c1bfa231913364caf3e2a188e81ea24906",
+  "catalogSha256": "ed3b6a499e65ebc8f4544dc7e82fb564f891716484a938b1bd7011f1245ea135",
   "images": [
     {
       "file": "UT_Destiny_40001.png",
@@ -263,6 +263,18 @@
       "height": 400
     },
     {
+      "file": "UT_Event_30208.png",
+      "sha256": "4f156858dee71ac0941798e9f7aa82f46383159ea0d4648b465804c57ce1ef0d",
+      "width": 404,
+      "height": 400
+    },
+    {
+      "file": "UT_Event_30209.png",
+      "sha256": "6bbdc2420f677763dad25c89fe70b9ef4b298e73733845af030079230c76baf6",
+      "width": 404,
+      "height": 400
+    },
+    {
       "file": "UT_HandCard_10001.png",
       "sha256": "0e86c18f91db9e7295948cd498b5bfca694e4b2aaeb9be1a8192a61659b97c8b",
       "width": 404,
@@ -343,6 +355,12 @@
     {
       "file": "UT_HandCard_10013.png",
       "sha256": "10b4245de2014b91a5a1596f9373a9446fdc314627a9ff28161077f0072c8b41",
+      "width": 404,
+      "height": 400
+    },
+    {
+      "file": "UT_HandCard_10014.png",
+      "sha256": "686e5b3b49e20afdefa4eaebb2e545dadf98b87873eab3cfba24453cf36bbf4e",
       "width": 404,
       "height": 400
     },
@@ -727,6 +745,24 @@
     {
       "file": "UT_HandCard_21031.png",
       "sha256": "b7d040d2342421167c7c315c95b0443a4c76847f20ba35c3e41cca32ca176e34",
+      "width": 404,
+      "height": 400
+    },
+    {
+      "file": "UT_HandCard_21032.png",
+      "sha256": "92368ffe988e29a57017c15d484f978ffc86e98d296a509dcd9fc29b681ae6a3",
+      "width": 404,
+      "height": 400
+    },
+    {
+      "file": "UT_HandCard_21033.png",
+      "sha256": "a3596de2578777adef62a97335d8c811c085d9ee6bff02cad6bd3f2e7579bf33",
+      "width": 404,
+      "height": 400
+    },
+    {
+      "file": "UT_HandCard_21034.png",
+      "sha256": "32876034f50f260022c2240e450bbe78878a0e8840db7ca09843c155078b2520",
       "width": 404,
       "height": 400
     },
@@ -1117,6 +1153,12 @@
     {
       "file": "UT_MapEvent_32123.png",
       "sha256": "68ffae4c5c60adc4f6f075093a721999250907e1f32edea73d5538839f37c589",
+      "width": 404,
+      "height": 400
+    },
+    {
+      "file": "UT_MapEvent_32124.png",
+      "sha256": "2db646361840a354ce8576389a0832de99979dd1f1c4762ef4fc618727a0cdcf",
       "width": 404,
       "height": 400
     },

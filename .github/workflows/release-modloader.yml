@@ -167,15 +167,6 @@ jobs:
           Copy-Item "dist/modloader/AstralParty_ModLoader/sdk/CesiumLoader.SDK.xml" "staging/AstralParty_ModLoader/sdk/CesiumLoader.SDK.xml" -Force
           Copy-Item "CHANGELOG.md" "staging/CHANGELOG.md" -Force
 
-          foreach ($p in @(
-              @{ From = "bin/Release/version.pdb";                                                              To = "staging/version.pdb" },
-              @{ From = "bin/Release/CesiumLoader.pdb";                                                         To = "staging/CesiumLoader.pdb" },
-              @{ From = "dist/modloader/AstralParty_ModLoader/bootstrap/CesiumLoader.Bootstrap.pdb";           To = "staging/AstralParty_ModLoader/bootstrap/CesiumLoader.Bootstrap.pdb" },
-              @{ From = "dist/modloader/AstralParty_ModLoader/sdk/CesiumLoader.SDK.pdb";                       To = "staging/AstralParty_ModLoader/sdk/CesiumLoader.SDK.pdb" }
-            )) {
-            if (Test-Path $p.From) { Copy-Item $p.From $p.To -Force } else { Write-Warning "符号缺失, 本次发布不含: $($p.From)" }
-          }
-
           $builtInMods = @(Get-Content "tools/builtin-mods.json" -Raw | ConvertFrom-Json)
           $modNames = @{
             "ActivityLogMod" = "行为日志"
@@ -197,11 +188,6 @@ jobs:
             New-Item -ItemType Directory -Path "staging/AstralParty_ModLoader/mods/$mod" -Force | Out-Null
             Copy-Item "dist/modloader/AstralParty_ModLoader/mods/$mod/$mod.dll" "staging/AstralParty_ModLoader/mods/$mod/$mod.dll" -Force
             Copy-Item "dist/modloader/AstralParty_ModLoader/mods/$mod/$mod.json" "staging/AstralParty_ModLoader/mods/$mod/$mod.json" -Force
-            if (Test-Path "dist/modloader/AstralParty_ModLoader/mods/$mod/$mod.pdb") {
-              Copy-Item "dist/modloader/AstralParty_ModLoader/mods/$mod/$mod.pdb" "staging/AstralParty_ModLoader/mods/$mod/$mod.pdb" -Force
-            } else {
-              Write-Warning "符号缺失, 本次发布不含: mods/$mod/$mod.pdb"
-            }
             if (Test-Path "dist/modloader/AstralParty_ModLoader/mods/$mod/sounds") {
               Copy-Item "dist/modloader/AstralParty_ModLoader/mods/$mod/sounds" "staging/AstralParty_ModLoader/mods/$mod/sounds" -Recurse -Force
             }
@@ -224,7 +210,7 @@ jobs:
             "- AstralParty_ModLoader\sdk\           → SDK 依赖",
             "- AstralParty_ModLoader\mods\          → 用户 mod (每 mod 一个文件夹: mods\{ModId}\{ModId}.dll)",
             "- AstralParty_ModLoader\mods\{ModId}\{ModId}.json → mod sidecar (id/版本/权限/enabled 开关/依赖)",
-            "- *.pdb (version / CesiumLoader / bootstrap / sdk / mods\*) → 符号文件(与同名 dll 配对): 把崩溃栈还原成文件行号用, 删掉不影响运行",
+            "- 符号文件 (*.pdb): 正式包不内置 .pdb；如需符号调试，请使用 cesium-loader-debug.zip（SDK 符号另随 cesium-sdk-tools.zip 提供）",
             "- AstralParty_ModLoader\sdk\CesiumLoader.SDK.xml → SDK 的 XML 文档(与 dll 同名): 写 mod 时 IDE 里可见类型/成员注释, 删掉不影响运行",
             "  随包内置: " + ($modList -join " / "),
             "TurnFocusMod 默认不播放提示音; 在 mods\TurnFocusMod\config.json 的 soundFile 填 WAV 路径后启用(随包示例 sounds\your-turn.wav)。",
@@ -254,25 +240,20 @@ jobs:
         run: |
           $files = @(
             "staging/version.dll",
-            "staging/version.pdb",
             "staging/CesiumLoader.dll",
-            "staging/CesiumLoader.pdb",
             "staging/CesiumLoader-NOTICE.txt",
             "staging/CesiumLoader-LICENSE.txt",
             "staging/AstralParty_ModLoader/CesiumLoader-NOTICE.txt",
             "staging/AstralParty_ModLoader/CesiumLoader-LICENSE.txt",
             "staging/AstralParty_ModLoader/doorstop_config.json",
             "staging/AstralParty_ModLoader/bootstrap/CesiumLoader.Bootstrap.dll",
-            "staging/AstralParty_ModLoader/bootstrap/CesiumLoader.Bootstrap.pdb",
             "staging/AstralParty_ModLoader/sdk/CesiumLoader.SDK.dll",
-            "staging/AstralParty_ModLoader/sdk/CesiumLoader.SDK.pdb",
             "staging/AstralParty_ModLoader/sdk/CesiumLoader.SDK.xml"
           )
           $builtInMods = @(Get-Content "tools/builtin-mods.json" -Raw | ConvertFrom-Json)
           foreach ($mod in $builtInMods) {
             $files += "staging/AstralParty_ModLoader/mods/$mod/$mod.dll"
             $files += "staging/AstralParty_ModLoader/mods/$mod/$mod.json"
-            $files += "staging/AstralParty_ModLoader/mods/$mod/$mod.pdb"
             if (Test-Path "staging/AstralParty_ModLoader/mods/$mod/sounds") {
               $files += Get-ChildItem "staging/AstralParty_ModLoader/mods/$mod/sounds" -File |
                 ForEach-Object { "staging/AstralParty_ModLoader/mods/$mod/sounds/$($_.Name)" }
@@ -281,6 +262,10 @@ jobs:
               $files += Get-ChildItem "staging/AstralParty_ModLoader/mods/$mod/data" -File |
                 ForEach-Object { "staging/AstralParty_ModLoader/mods/$mod/data/$($_.Name)" }
             }
+          }
+          $strayReleasePdbs = @(Get-ChildItem "staging" -Recurse -File -Filter "*.pdb")
+          if ($strayReleasePdbs.Count -gt 0) {
+            throw "正式包 staging 不应包含 .pdb: $(($strayReleasePdbs | ForEach-Object { $_.FullName }) -join ', ')"
           }
           $files = @($files | Where-Object { Test-Path $_ })
           $fileMap = @{}
@@ -303,9 +288,9 @@ jobs:
           Write-Host "manifest: $($fileMap.Count) 个文件, 其中符号 $symbols 个"
           Get-Content "staging/cesium-loader.json"
 
-      # Debug 版加载器包: 与正式包同布局, 把 version.dll/pdb 与 CesiumLoader.dll/pdb 都换成 Debug 构建,
-      # 并用同一份清单改写出 debug-staging/cesium-loader.json(替换这四个文件的哈希 + channel=debug)。
-      # 有清单 Toys 的「导入发布包」才会接受; 哈希必须与包内 Debug dll/pdb 一致。
+      # Debug 版加载器包: 在正式包基础上换掉两个原生 Debug DLL，并补齐原生与托管全部 .pdb 符号文件；
+      # 并改写 debug-staging/cesium-loader.json(替换/追加对应文件哈希 + channel=debug)。
+      # 有清单 Toys 的「导入发布包」才会接受; 哈希必须与包内实际文件一致。
       - name: Stage debug loader layout
         shell: pwsh
         run: |
@@ -316,27 +301,40 @@ jobs:
             if (-not (Test-Path "bin/Debug/$debugName")) { throw "缺少 Debug 版 $debugName" }
             Copy-Item "bin/Debug/$debugName" "debug-staging/$debugName" -Force
           }
-          foreach ($debugSym in 'version.pdb', 'CesiumLoader.pdb') {
-            if (Test-Path "bin/Debug/$debugSym") {
-              Copy-Item "bin/Debug/$debugSym" "debug-staging/$debugSym" -Force
+          $builtInMods = @(Get-Content "tools/builtin-mods.json" -Raw | ConvertFrom-Json)
+          $debugPdbPairs = @(
+            @{ From = "bin/Debug/version.pdb";                                                      Rel = "version.pdb" },
+            @{ From = "bin/Debug/CesiumLoader.pdb";                                                 Rel = "CesiumLoader.pdb" },
+            @{ From = "dist/modloader/AstralParty_ModLoader/bootstrap/CesiumLoader.Bootstrap.pdb";  Rel = "AstralParty_ModLoader/bootstrap/CesiumLoader.Bootstrap.pdb" },
+            @{ From = "dist/modloader/AstralParty_ModLoader/sdk/CesiumLoader.SDK.pdb";              Rel = "AstralParty_ModLoader/sdk/CesiumLoader.SDK.pdb" }
+          )
+          foreach ($mod in $builtInMods) {
+            $debugPdbPairs += @{ From = "dist/modloader/AstralParty_ModLoader/mods/$mod/$mod.pdb"; Rel = "AstralParty_ModLoader/mods/$mod/$mod.pdb" }
+          }
+          $debugManifestEntries = @('version.dll', 'CesiumLoader.dll')
+          foreach ($pair in $debugPdbPairs) {
+            if (Test-Path $pair.From) {
+              Copy-Item $pair.From "debug-staging/$($pair.Rel)" -Force
+              $debugManifestEntries += $pair.Rel
             } else {
-              Write-Warning "Debug 版 $debugSym 缺失: 调试包不含该符号"
+              Write-Warning "Debug 版符号缺失: $($pair.From)"
             }
           }
           $debugReadme = (Get-Content "tools/debug-loader-README.txt" -Raw).Replace('{{VERSION}}', "${{ steps.version.outputs.version }}")
           Set-Content -Path "debug-staging/README.txt" -Value $debugReadme -Encoding UTF8
 
-          # 四个文件(两个 dll + 两个 pdb)的哈希都要重写 —— 漏一个 Toys 就会因为哈希对不上拒绝安装。
+          # 重写原生 DLL 哈希并追加所有 .pdb 哈希 —— 漏一个 Toys 就会因为哈希对不上拒绝安装。
           $debugManifest = Get-Content "staging/cesium-loader.json" -Raw | ConvertFrom-Json
-          foreach ($debugName in 'version.dll', 'version.pdb', 'CesiumLoader.dll', 'CesiumLoader.pdb') {
-            if (Test-Path "debug-staging/$debugName") {
-              $debugManifest.files | Add-Member -NotePropertyName $debugName `
-                -NotePropertyValue (Get-FileHash "debug-staging/$debugName" -Algorithm SHA256).Hash.ToLowerInvariant() -Force
+          foreach ($debugRel in $debugManifestEntries) {
+            if (Test-Path "debug-staging/$debugRel") {
+              $debugManifest.files | Add-Member -NotePropertyName $debugRel `
+                -NotePropertyValue (Get-FileHash "debug-staging/$debugRel" -Algorithm SHA256).Hash.ToLowerInvariant() -Force
             }
           }
           $debugManifest | Add-Member -NotePropertyName "channel" -NotePropertyValue "debug" -Force
           $debugManifest | ConvertTo-Json -Depth 4 | Set-Content -Path "debug-staging/cesium-loader.json" -Encoding UTF8
-          Write-Host "debug manifest: version.dll=$($debugManifest.files.'version.dll'.Substring(0,12))… CesiumLoader.dll=$($debugManifest.files.'CesiumLoader.dll'.Substring(0,12))… channel=debug"
+          $debugSymCount = @($debugManifestEntries | Where-Object { $_.EndsWith('.pdb') }).Count
+          Write-Host "debug manifest: version.dll=$($debugManifest.files.'version.dll'.Substring(0,12))… CesiumLoader.dll=$($debugManifest.files.'CesiumLoader.dll'.Substring(0,12))… symbols=$debugSymCount channel=debug"
 
       - name: Stage AI agent bridge package (optional add-on)
         shell: pwsh

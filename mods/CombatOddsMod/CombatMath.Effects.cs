@@ -212,6 +212,7 @@ namespace CombatOddsMod
             // —— 免疫/护盾(这一击归零) ——
             Add(new BuffDamageEffect(1071101, "护盾",     0, false, true,  true,  "下次受到伤害-99, 视为挡下这一击", consumedOnHit: true));
             Add(new BuffDamageEffect(1071102, "护盾",    -3, false, true,  false, "下次受到伤害-3", consumedOnHit: true));
+            Add(new BuffDamageEffect(6020102, "餐点护盾", -3, false, true,  false, "受到伤害-3，抵挡一次伤害后消失", consumedOnHit: true));
             Add(new BuffDamageEffect(20000,   "无敌",     0, false, true,  true,  "不会受到伤害"));
             Add(new BuffDamageEffect(20001,   "格挡",     0, false, true,  true,  "不会受到伤害，被挑战后解除"));
             Add(new BuffDamageEffect(1030201, "遮蔽气息", 0, false, true,  true,  "不会受到伤害"));

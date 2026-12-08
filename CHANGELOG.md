@@ -2,6 +2,26 @@
 
 欢迎您使用 **CesiumLoader** 模组加载器，衷心感谢您的信任与支持！如果您在游戏或模组加载过程中遇到任何异常、兼容问题或有改进建议，非常欢迎前往 [GitHub Issues](https://github.com/higashitaniyume/CesiumLoader/issues) 反馈，也可以加入企鹅群 **1078464597**（[点击加群](https://qm.qq.com/cgi-bin/qm/qr?k=tYrqev4U2Xr2PPAA4EkILA0NKmP3zgeU&jump_from=webapi&authKey=jHiIqsg0jEV53dBtQ9V3qXohKKHwLDGmfWprcrg7gueM9pU9iz+ST/QHR6d1j3wa)）或 [Discord 频道](https://discord.gg/SZaYSwGX94) 与我们联系交流，我们会认真倾听并尽力协助处理。
 
+## [4.2.0] - 2026-12-08
+
+### 游戏适配与资源
+
+- 适配游戏 `3.3.0-2.0.0` 热更版本：同步最新游戏热更引用程序集并全量重编 SDK 与全部 28 个内置模组。
+- 更新默认卡面皮肤包（`cesium-default-skins.zip`）：新增 7 张卡面与事件图（`UT_HandCard_10014`、`21032`、`21033`、`21034`、`UT_Event_30208`、`30209`、`UT_MapEvent_32124`），总计 205 张。
+
+### 加载器与分发
+
+- 精简正式版发布包（`cesium-loader.zip`）：不再内置 `.pdb` 符号文件；完整原生与托管 `.pdb` 符号随调试版发布包（`cesium-loader-debug.zip`）提供，SDK 符号另随 `cesium-sdk-tools.zip` 提供。
+
+### SDK
+
+- `AssetGateway` 贴图加载新增 PNG 尺寸预检：在解码前对照当前图形设备的最大纹理边长，自动拦截超限自制贴图并输出清晰提示。
+
+### 模组
+
+- `ToysBadgeMod 1.0.3`、`HubBridgeMod 1.0.2`：适配 `3.3.0-2.0.0` 移除 `StaticGlobalData.GAME_ZONE_TYPE` 后的区服判定，兼容新旧游戏版本。
+- `CombatOddsMod 2.9.1`：同步 `3.3.0-2.0.0` 卡牌点数下限调整（`10003`/`10004` 为 `2~6`、`10005`/`10006` 为 `3~10`、`10007` 为 `4~20`），并支持新 Buff `6020102`【餐点护盾】（下次受到伤害 `-3`）。
+
 ## [4.1.20] - 2026-12-07
 
 ### 模组

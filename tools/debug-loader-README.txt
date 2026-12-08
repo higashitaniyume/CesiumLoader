@@ -10,7 +10,8 @@ cesium-loader-debug-{{VERSION}}
 - version.pdb / CesiumLoader.pdb 与各自的 dll 同目录: 首次断点 VS 会询问源码位置，选本仓库
   modding\msvc\loader\CesiumLoader.Proxy\ (代理) 或 modding\msvc\loader\CesiumLoader\ (核心)
   下的对应文件即可(CI 构建记录的不是你本机的路径)。
-- 其余目录(sdk / bootstrap / mods / 配置 / 说明)与正式包完全一致。
+- 附带完整符号文件（*.pdb，含 version / CesiumLoader / bootstrap / sdk / 全部内置 mods）；正式包不含 .pdb。
+- 其余目录(sdk / bootstrap / mods / 配置 / 说明)与正式包一致。
 
 安装(两种任选):
 1. AstralParty.Toys「模组与工具 → 加载器 → 选择 CesiumLoader 发布包」直接选这个 zip:

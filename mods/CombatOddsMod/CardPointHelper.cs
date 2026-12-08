@@ -25,11 +25,11 @@ namespace CombatOddsMod
             {
                 case 10001: return new PointRange { Min = 1, Max = 3, IsAttack = true, IsValid = true };
                 case 10002: return new PointRange { Min = 1, Max = 3, IsAttack = false, IsValid = true };
-                case 10003: return new PointRange { Min = 1, Max = 6, IsAttack = true, IsValid = true };
-                case 10004: return new PointRange { Min = 1, Max = 6, IsAttack = false, IsValid = true };
-                case 10005: return new PointRange { Min = 1, Max = 10, IsAttack = true, IsValid = true };
-                case 10006: return new PointRange { Min = 1, Max = 10, IsAttack = false, IsValid = true };
-                case 10007: return new PointRange { Min = 1, Max = 20, IsAttack = true, IsValid = true };
+                case 10003: return new PointRange { Min = 2, Max = 6, IsAttack = true, IsValid = true };
+                case 10004: return new PointRange { Min = 2, Max = 6, IsAttack = false, IsValid = true };
+                case 10005: return new PointRange { Min = 3, Max = 10, IsAttack = true, IsValid = true };
+                case 10006: return new PointRange { Min = 3, Max = 10, IsAttack = false, IsValid = true };
+                case 10007: return new PointRange { Min = 4, Max = 20, IsAttack = true, IsValid = true };
                 case 10008: return new PointRange { Min = 3, Max = 3, IsAttack = true, IsValid = true }; // 暗影突袭
                 case 10009: return new PointRange { Min = 5, Max = 5, IsAttack = true, IsValid = true }; // 蓄力
                 case CombatMath.PowerfulAttackCardId: return new PointRange { Min = 6, Max = 6, IsAttack = true, IsValid = true };

@@ -19,9 +19,9 @@
     所有程序集都在本机现场构建: 编译期需要的游戏程序集随仓库放在 refs\game\, 所以
     git clone 之后不需要任何本地提取目录就能跑完整条流程。
 
-    符号(.pdb): 每一份随包 dll 都配一个同目录同名 .pdb(version.pdb / bootstrap / SDK / 各 mod),
-    并且都进清单做哈希校验。理由: 用户端崩溃只有一个栈帧地址时, 没有 pdb 就只能看到偏移;
-    有了 pdb 才能把 mod 的异常栈还原到具体文件行。缺符号只警告不阻塞发布(见 tools\stage-modloader-dist.ps1)。
+    符号(.pdb): 正式包 (cesium-loader.zip) 不再内置 .pdb 符号文件以减小体积；
+    Debug 版加载器包 (cesium-loader-debug.zip) 完整随包附带原生与托管 .pdb(version / CesiumLoader /
+    bootstrap / SDK / 各内置 mod)并写入清单哈希校验；SDK 工具包 (cesium-sdk-tools.zip) 保留 CesiumLoader.SDK.pdb。
 
     XML 文档: SDK 同时随包附带 CesiumLoader.SDK.xml, 与 dll 同名同目录, 这样第三方 mod 作者
     在 IDE 里引用 SDK 时能看到类型/成员的注释。加载器包与 SDK 工具包都包含它。
@@ -180,34 +180,17 @@ Copy-Item 'dist\modloader\AstralParty_ModLoader\sdk\CesiumLoader.SDK.xml' 'stagi
 # 更新日志随包：Toys CI 从这里同步进程序集做离线兜底，不进 SHA256 清单（同 README.txt）。
 Copy-Item 'CHANGELOG.md' 'staging\CHANGELOG.md' -Force
 
-# 符号: dist 里已经和 dll 配好对了(见第 3 步), 这里原样搬进 staging。
-# 缺哪个就在下面的清单过滤里统一警告 —— 符号不全不该拦住发布。
-foreach ($pdb in @(
-        'dist\modloader\version.pdb',
-        'dist\modloader\CesiumLoader.pdb',
-        'dist\modloader\AstralParty_ModLoader\bootstrap\CesiumLoader.Bootstrap.pdb',
-        'dist\modloader\AstralParty_ModLoader\sdk\CesiumLoader.SDK.pdb'))
-{
-    if (Test-Path -LiteralPath $pdb)
-    {
-        Copy-Item -LiteralPath $pdb -Destination ('staging\' + $pdb.Substring('dist\modloader\'.Length)) -Force
-    }
-}
-
+# 正式包不含 .pdb 符号文件（符号仅随 Debug 包与 SDK 工具包分发）。
 $manifestFiles = @(
     'staging/version.dll',
-    'staging/version.pdb',
     'staging/CesiumLoader.dll',
-    'staging/CesiumLoader.pdb',
     'staging/CesiumLoader-NOTICE.txt',
     'staging/CesiumLoader-LICENSE.txt',
     'staging/AstralParty_ModLoader/CesiumLoader-NOTICE.txt',
     'staging/AstralParty_ModLoader/CesiumLoader-LICENSE.txt',
     'staging/AstralParty_ModLoader/doorstop_config.json',
     'staging/AstralParty_ModLoader/bootstrap/CesiumLoader.Bootstrap.dll',
-    'staging/AstralParty_ModLoader/bootstrap/CesiumLoader.Bootstrap.pdb',
     'staging/AstralParty_ModLoader/sdk/CesiumLoader.SDK.dll',
-    'staging/AstralParty_ModLoader/sdk/CesiumLoader.SDK.pdb',
     'staging/AstralParty_ModLoader/sdk/CesiumLoader.SDK.xml'
 )
 foreach ($mod in $BuiltInMods)
@@ -217,10 +200,8 @@ foreach ($mod in $BuiltInMods)
     New-Item -ItemType Directory -Path $to -Force | Out-Null
     Copy-Item "$from\$mod.dll" "$to\$mod.dll" -Force
     Copy-Item "$from\$mod.json" "$to\$mod.json" -Force
-    if (Test-Path -LiteralPath "$from\$mod.pdb") { Copy-Item "$from\$mod.pdb" "$to\$mod.pdb" -Force }
     $manifestFiles += "staging/AstralParty_ModLoader/mods/$mod/$mod.dll"
     $manifestFiles += "staging/AstralParty_ModLoader/mods/$mod/$mod.json"
-    $manifestFiles += "staging/AstralParty_ModLoader/mods/$mod/$mod.pdb"
     if (Test-Path -LiteralPath "$from\sounds") {
         $toSounds = "$to\sounds"
         if (Test-Path -LiteralPath $toSounds) { Remove-Item -LiteralPath $toSounds -Recurse -Force }
@@ -241,13 +222,14 @@ foreach ($mod in $BuiltInMods)
     }
 }
 
-# 只把真正落盘的文件写进清单。两个理由:
-#   1) 符号缺失时不会让 Get-FileHash 崩掉, 也不会在清单里留一个 zip 里没有的条目;
-#   2) 清单必须与 zip 内容严格一致 —— Toys 安装时会按清单逐个校验 mods/** 的 SHA256。
-$missingSymbols = @($manifestFiles | Where-Object { $_.EndsWith('.pdb') -and -not (Test-Path -LiteralPath $_) })
+# 校验正式包不包含任何 .pdb，且清单仅记录真实落盘的文件。
+$strayReleasePdbs = @(Get-ChildItem 'staging' -Recurse -File -Filter '*.pdb')
+if ($strayReleasePdbs.Count -gt 0)
+{
+    throw "正式包 staging 不应包含 .pdb: $(($strayReleasePdbs | ForEach-Object { $_.FullName }) -join ', ')"
+}
 $manifestFiles = @($manifestFiles | Where-Object { Test-Path -LiteralPath $_ })
-foreach ($m in $missingSymbols) { Write-Warning "符号缺失, 本次发布不含: $m" }
-$symbolCount = @($manifestFiles | Where-Object { $_.EndsWith('.pdb') }).Count
+$symbolCount = 0
 
 $modList = ($BuiltInMods | ForEach-Object { "mods\{$_}\{$_}.dll" }) -join ' / '
 $readme = @(
@@ -269,8 +251,7 @@ $readme = @(
     "HomeBottomBarMod 默认启用: 主页底栏隐藏公告，设置左移一位，最右侧增加退出按钮（沿用游戏原生退出确认）。",
     "UnlockFrameRateMod 默认启用: 在游戏「设置→屏幕→帧率」列表追加 144/165/240/360/不限帧 选项，选中后由游戏自己应用。",
     "- AstralParty_ModLoader\mods\{ModId}\{ModId}.json → mod sidecar (id/版本/权限/enabled 开关/依赖)",
-    "- *.pdb (version.pdb / CesiumLoader.pdb / bootstrap / sdk / mods\*) → 符号文件(与同名 dll 配对):",
-    "  把 dll 的崩溃栈还原成文件行号用, 删掉不影响运行; 调试器会自动在 dll 同目录找它。",
+    "- 符号文件 (*.pdb): 正式包不内置 .pdb；如需符号调试，请使用 cesium-loader-debug.zip（SDK 符号另随 cesium-sdk-tools.zip 提供）。",
     "- AstralParty_ModLoader\sdk\CesiumLoader.SDK.xml → SDK 的 XML 文档(与 dll 同名):",
     "  写 mod 时在 IDE 里悬停/补全即可看到类型与成员注释; 删掉不影响加载器运行。",
     "- AstralParty_ModLoader\logs\          → 日志目录",
@@ -320,8 +301,10 @@ $manifest = [ordered]@{
 $manifest | ConvertTo-Json -Depth 4 | Set-Content -Path 'staging\cesium-loader.json' -Encoding UTF8
 
 # ---------------------------------------------------------------- 5b Debug 包布局
-# 与正式包同布局, 换掉两个 dll + 两个 pdb + 一份说明; 清单也用同一份, 把这四个文件的哈希
-# 换成 Debug 版本, 并标记 channel=debug。这样 Toys 的「导入发布包」能正常校验并安装。
+# 在正式包基础上换掉两个原生 Debug DLL，并补齐原生与托管全部 .pdb 符号文件；
+# 同时把新增/替换的文件哈希写入 debug-staging/cesium-loader.json 并标记 channel=debug，
+# 这样 Toys 的「导入发布包」能正常校验并安装。
+$debugSymbolCount = 0
 if ($debugAvailable)
 {
     Write-Step '5b. 组装 Debug 版布局 (debug-staging)'
@@ -330,34 +313,53 @@ if ($debugAvailable)
     Copy-Item 'staging\*' 'debug-staging\' -Recurse -Force
     Copy-Item $debugProxyDll 'debug-staging\version.dll' -Force
     Copy-Item $debugCoreDll 'debug-staging\CesiumLoader.dll' -Force
-    foreach ($pair in @(@($debugProxyPdb, 'debug-staging\version.pdb'), @($debugCorePdb, 'debug-staging\CesiumLoader.pdb')))
+
+    $debugPdbPairs = @(
+        @($debugProxyPdb, 'version.pdb'),
+        @($debugCorePdb, 'CesiumLoader.pdb'),
+        @('dist\modloader\AstralParty_ModLoader\bootstrap\CesiumLoader.Bootstrap.pdb', 'AstralParty_ModLoader/bootstrap/CesiumLoader.Bootstrap.pdb'),
+        @('dist\modloader\AstralParty_ModLoader\sdk\CesiumLoader.SDK.pdb', 'AstralParty_ModLoader/sdk/CesiumLoader.SDK.pdb')
+    )
+    foreach ($mod in $BuiltInMods)
     {
-        if (Test-Path -LiteralPath $pair[0]) { Copy-Item $pair[0] $pair[1] -Force }
-        else { Write-Warning "Debug 版符号缺失: $($pair[0])" }
+        $debugPdbPairs += ,@("dist\modloader\AstralParty_ModLoader\mods\$mod\$mod.pdb", "AstralParty_ModLoader/mods/$mod/$mod.pdb")
+    }
+
+    $debugManifestEntries = @('version.dll', 'CesiumLoader.dll')
+    foreach ($pair in $debugPdbPairs)
+    {
+        $srcPdb = $pair[0]
+        $relPdb = $pair[1]
+        if (Test-Path -LiteralPath $srcPdb)
+        {
+            $dstPdb = Join-Path 'debug-staging' ($relPdb -replace '/', '\')
+            Copy-Item -LiteralPath $srcPdb -Destination $dstPdb -Force
+            $debugManifestEntries += $relPdb
+            $debugSymbolCount++
+        }
+        else
+        {
+            Write-Warning "Debug 版符号缺失: $srcPdb"
+        }
     }
     $debugReadme = (Get-Content (Join-Path $PSScriptRoot 'debug-loader-README.txt') -Raw).Replace('{{VERSION}}', $version)
     Set-Content -Path 'debug-staging\README.txt' -Value $debugReadme -Encoding UTF8
 
-    # 用 Debug 文件的实际哈希重写清单: Toys 会逐个校验 required 项, 哈希不一致会拒绝安装。
-    # 代理与核心四个文件(两个 dll + 同名 pdb)都要重写 —— 漏一个就会因为哈希对不上被拒装。
+    # 用 Debug 文件的实际哈希重写清单: Toys 会逐个校验清单项, 哈希不一致会拒绝安装。
     $debugManifest = Get-Content 'staging\cesium-loader.json' -Raw | ConvertFrom-Json
-    foreach ($debugName in 'version.dll', 'version.pdb', 'CesiumLoader.dll', 'CesiumLoader.pdb')
+    foreach ($debugRel in $debugManifestEntries)
     {
-        $debugFile = "debug-staging\$debugName"
+        $debugFile = Join-Path 'debug-staging' ($debugRel -replace '/', '\')
         if (Test-Path -LiteralPath $debugFile)
         {
-            $debugManifest.files | Add-Member -NotePropertyName $debugName `
+            $debugManifest.files | Add-Member -NotePropertyName $debugRel `
                 -NotePropertyValue (Get-FileHash $debugFile -Algorithm SHA256).Hash.ToLowerInvariant() -Force
-        }
-        else
-        {
-            Write-Warning "Debug 包不含 $debugName"
         }
     }
     $debugManifest | Add-Member -NotePropertyName 'channel' -NotePropertyValue 'debug' -Force
     $debugManifest | ConvertTo-Json -Depth 4 | Set-Content -Path 'debug-staging\cesium-loader.json' -Encoding UTF8
 
-    Write-Host "  Debug 包已组装: version.dll $((Get-Item $debugProxyDll).Length) bytes + CesiumLoader.dll $((Get-Item $debugCoreDll).Length) bytes + 说明 + 专用清单"
+    Write-Host "  Debug 包已组装: version.dll $((Get-Item $debugProxyDll).Length) bytes + CesiumLoader.dll $((Get-Item $debugCoreDll).Length) bytes + $debugSymbolCount 个符号(.pdb) + 说明 + 专用清单"
 }
 
 # ---------------------------------------------------------------- 6 SDK 工具包
@@ -450,6 +452,6 @@ Write-Host ''
 Get-ChildItem $OutputDir -File | Select-Object Name, @{n='KB';e={[math]::Round($_.Length/1KB,1)}}, @{n='SHA256';e={(Get-FileHash $_.FullName -Algorithm SHA256).Hash.Substring(0,16)}} | Format-Table -AutoSize | Out-String -Width 200 | Write-Host
 Write-Host "打包完成: $OutputDir" -ForegroundColor Green
 Write-Host "  清单版本: $((Get-Content 'staging\cesium-loader.json' -Raw | ConvertFrom-Json).version)"
-Write-Host "  符号文件: $symbolCount 个 (.pdb 与对应 dll 同目录, 并已写进清单)"
+Write-Host "  符号文件: 正式包 $symbolCount 个 (.pdb 仅随 Debug 包 $debugSymbolCount 个与 SDK 工具包提供)"
 Write-Host "  发布提示: 打 tag 后 CI 会用同一套步骤构建并发布 GitHub Release:"
 Write-Host "    git tag modloader-$version && git push origin modloader-$version"

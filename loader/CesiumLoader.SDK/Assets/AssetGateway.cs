@@ -2,6 +2,7 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Threading;
 using CesiumLoader.SDK.Audio;
 using CesiumLoader.SDK.Logging;
@@ -655,6 +656,15 @@ namespace CesiumLoader.SDK.Assets
         public static NTexture CreateNTexture(byte[] imageBytes, string assetKey, bool readable = false)
         {
             if (imageBytes == null || imageBytes.Length == 0) return null;
+            if (TryReadPngDimensions(imageBytes, out int pngW, out int pngH))
+            {
+                int maxTex = GetMaxTextureSizeSafe();
+                if (pngW <= 0 || pngH <= 0 || pngW > maxTex || pngH > maxTex)
+                {
+                    SdkLog.Warn("ASSETS", $"贴图尺寸超出 GPU 上限，已跳过: {assetKey} ({pngW}x{pngH}, 上限 {maxTex})");
+                    return null;
+                }
+            }
             EnsureTextureReflection();
             if (_loadImageMethod == null) return null;
 
@@ -681,6 +691,36 @@ namespace CesiumLoader.SDK.Assets
                 return null;
             }
         }
+
+        private static bool TryReadPngDimensions(byte[] data, out int width, out int height)
+        {
+            width = 0;
+            height = 0;
+            if (data == null || data.Length < 24) return false;
+            // PNG signature + IHDR chunk
+            if (data[0] != 0x89 || data[1] != 0x50 || data[2] != 0x4E || data[3] != 0x47
+                || data[4] != 0x0D || data[5] != 0x0A || data[6] != 0x1A || data[7] != 0x0A)
+                return false;
+            width = (data[16] << 24) | (data[17] << 16) | (data[18] << 8) | data[19];
+            height = (data[20] << 24) | (data[21] << 16) | (data[22] << 8) | data[23];
+            return true;
+        }
+
+        private static int GetMaxTextureSizeSafe()
+        {
+            try
+            {
+                int limit = ReadSystemMaxTextureSize();
+                return limit > 0 ? limit : 16384;
+            }
+            catch
+            {
+                return 16384;
+            }
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static int ReadSystemMaxTextureSize() => SystemInfo.maxTextureSize;
 
         /// <summary>
         /// 把叠加纹理合成到基础纹理上（供 EditImage 使用；自动兼容 isReadable=false 的原版 Addressables 纹理）。

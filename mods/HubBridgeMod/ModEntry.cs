@@ -20,7 +20,7 @@ namespace HubBridgeMod
         private volatile bool _configReloaded;
 
         public override string Name { get { return "组队大厅联动"; } }
-        public override string Version { get { return "1.0.0"; } }
+        public override string Version { get { return "1.0.2"; } }
         public override string Author { get { return "CesiumLoader"; } }
 
         public override string Description
