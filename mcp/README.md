@@ -4,11 +4,11 @@
 >
 > - **不在发布包里**：`tools\builtin-mods.json` 只有四个内置 mod（`ActivityLogMod` / `FreeCameraMod` /
 >   `SpeedHackMod` / `CombatOddsMod`），所以**装加载器、装内置 mod 都不会带上它**。
->   想用必须自己跑 `tools\deploy-agentmod.ps1`（可选安装；删掉 `mods\AstralParty.AgentMod\` 即卸载）。
+>   想用必须自己跑 `tools\deploy-agentmod.ps1`（可选安装；删掉 `mods\AstralParty.Toys.MCP.Mod\` 即卸载）。
 >   加载器 CI 也**默认不产出** `cesium-agent-mcp*.zip`（`.github\workflows\release-modloader.yml`
 >   顶部 `env.PUBLISH_AGENT_PACKAGE: 'false'`，改成 `'true'` 才发这个可选包）。
 > - **默认只读**：mod 首次运行写出的 `config.json` 里 `enableActions` 默认 **`false`** ——
->   此时任何动作命令都会被拒绝，只有 `astral_status` / `astral_state` / `astral_pending` 这类只读工具可用。
+>   此时任何动作命令都会被拒绝，只有 `aptmcp_status` / `aptmcp_state` / `aptmcp_pending` 这类只读工具可用。
 >   要放开动作得自己改成 `true`，并自负风险（服务器权威，违规操作可能被处罚）。
 > - **验证状态（2026-10-02）**：**只读链路已真机实测通过**（心跳、场景/房间识别、只读闸门确实拒绝动作、
 >   命令/结果目录零残留）；**窗口级与真实下发没有验完** —— 用户主动叫停。
@@ -22,7 +22,7 @@ MCP 工具，并让 agent 的操作合法地落到游戏里。
 ```
 mcp\
 ├── Shared\AgentBridgeLayout.cs          ← mod 与 server 共用的唯一契约(文件通道布局/字段名/工具名)
-├── AstralParty.AgentMod\                ← 游戏内 mod(netstandard2.0, 走 CesiumLoader SDK)
+├── AstralParty.Toys.MCP.Mod\                ← 游戏内 mod(netstandard2.0, 走 CesiumLoader SDK)
 │   ├── AgentBridgeModule.cs             ← ModBase 模块: 节流轮询/写状态/写心跳/清垃圾
 │   ├── Bridge\AgentStateModels.cs        ← 状态 DTO(纯字段, CesiumJson 直接序列化)
 │   ├── Bridge\StateProbe.cs              ← 主线程读场景/单位/自己/手牌/buff/回合
@@ -30,14 +30,14 @@ mcp\
 │   ├── Bridge\PendingTracker.cs          ← "现在服务器在等我做什么" 的单窗口状态机
 │   ├── Bridge\RawActionObserver.cs       ← 从 1002 的原始动作流解出各种窗口(cmd 5027/5029/5215/5249/5377…)
 │   ├── Bridge\CommandRunner.cs           ← 工具 → 游戏 RPC(唯一真正动游戏的地方)
-│   ├── Bridge\BridgeSettings.cs          ← mods\AstralParty.AgentMod\config.json
+│   ├── Bridge\BridgeSettings.cs          ← mods\AstralParty.Toys.MCP.Mod\config.json
 │   ├── Bridge\BridgeJournal.cs           ← events.jsonl / actions.jsonl
-│   └── AstralParty.AgentMod.json         ← sidecar(id/版本/权限)
-├── AstralParty.Mcp.Core\                ← MCP 协议 + 工具面(net8.0 类库, 零 NuGet 依赖)
+│   └── AstralParty.Toys.MCP.Mod.json         ← sidecar(id/版本/权限)
+├── AstralParty.Toys.MCP.Core\                ← MCP 协议 + 工具面(net8.0 类库, 零 NuGet 依赖)
 │   ├── McpServer.cs                      ← 手写 JSON-RPC 2.0 / stdio(initialize/tools/list/tools/call…)
-│   ├── AstralToolHost.cs                 ← 43 个 astral_* 工具(38 对局 + 5 astral_dev_* 开发诊断)
+│   ├── AptMcpToolHost.cs                 ← 43 个 aptmcp_* 工具(38 对局 + 5 aptmcp_dev_* 开发诊断)
 │   └── AgentBridgeClient.cs              ← 读写桥接目录 + 命令往返 + 开关控制
-└── AstralParty.Mcp\                     ← stdio 可执行入口(AstralParty.Mcp.exe)
+└── AstralParty.Toys.MCP\                     ← stdio 可执行入口(AstralParty.Toys.MCP.exe)
 ```
 
 ## 为什么要"文件通道"而不是命名管道
@@ -94,96 +94,101 @@ MCP host（Claude Desktop、自研 agent、脚本），而不用把 agent 塞进
 
 ```powershell
 # 游戏内 mod(编译期用 refs\game\ 里随仓库提供的游戏程序集)
-dotnet build mcp\AstralParty.AgentMod\AstralParty.AgentMod.csproj -c Release
+dotnet build mcp\AstralParty.Toys.MCP.Mod\AstralParty.Toys.MCP.Mod.csproj -c Release
 
 # MCP server
-dotnet build mcp\AstralParty.Mcp\AstralParty.Mcp.csproj -c Release
+dotnet build mcp\AstralParty.Toys.MCP\AstralParty.Toys.MCP.csproj -c Release
 ```
 
 ## 部署
 
 1. 先装好 CesiumLoader 本体的加载器（`version.dll` + `AstralParty_ModLoader\`）。
-2. 把 mod 放进 `AstralParty_ModLoader\mods\AstralParty.AgentMod\`：
-   `AstralParty.AgentMod.dll` + `AstralParty.AgentMod.json`。
+2. 把 mod 放进 `AstralParty_ModLoader\mods\AstralParty.Toys.MCP.Mod\`：
+   `AstralParty.Toys.MCP.Mod.dll` + `AstralParty.Toys.MCP.Mod.json`。
 3. 起游戏（mod 会自己建桥接目录并开始写 `state.json` / `bridge.json`）。
 4. 起 MCP server，或用一条命令直接排障：
 
 ```powershell
 # 看清楚它连的是哪个目录、桥接是否活着、有哪些工具
-.\mcp\AstralParty.Mcp\bin\Release\net8.0\AstralParty.Mcp.exe --print-config
+.\mcp\AstralParty.Toys.MCP\bin\Release\net8.0\AstralParty.Toys.MCP.exe --print-config
 ```
 
 5. 在 MCP 客户端里配置（Claude Desktop / 任意 MCP host）：
 
 ```json
-{ "mcpServers": { "astral-party": { "command": "C:\\...\\AstralParty.Mcp.exe" } } }
+{ "mcpServers": { "astralparty-toys": { "command": "C:\\...\\AstralParty.Toys.MCP.exe" } } }
 ```
 
-> `AstralParty.Mcp.exe` 是**标准输入输出协议进程**：stdout 只有 JSON-RPC，日志一律走 stderr。
+> `AstralParty.Toys.MCP.exe` 是**标准输入输出协议进程**：stdout 只有 JSON-RPC，日志一律走 stderr。
 
 一键部署脚本：`tools\deploy-agentmod.ps1`（构建 → 拷贝到游戏目录 → 打印 MCP 客户端配置片段）。
 
-## 工具一览（43 个）
+## 工具一览（48 个）
 
 读（只读，不改游戏）：
 
 | 工具 | 说明 |
 |---|---|
-| `astral_status` | 桥接是否活着 + 场景/房间/开关 + 此刻待响应的窗口(先看这个) |
-| `astral_state` | 完整状态快照 JSON |
-| `astral_pending` | 只取"待响应窗口"，含候选(带价格/售罄/免费)、剩余时间、可用的操作列表 |
-| `astral_events` | 最近 N 条事件 |
-| `astral_actions` | 最近 N 条自己发过的动作 + 回执 |
-| `astral_dev_mods` | 查询游戏内 `ModRegistry` 模组状态、配置键数与最近错误 |
-| `astral_dev_diagnostics` | 主线程采集 `SdkDiagnostics.DumpJson()` 完整诊断快照 |
-| `astral_dev_inspect_ui` | 主线程实时检视当前 FairyGUI `GRoot` 窗口与组件树 |
-| `astral_dev_logs` | 进程外读取加载器最新会话引导与错误日志 |
-| `astral_dev_shell` | 向原生 Debug Shell 管道发送只读或热改配置命令 |
+| `aptmcp_status` | 桥接是否活着 + 场景/房间/开关 + 此刻待响应的窗口(先看这个) |
+| `aptmcp_state` | 完整状态快照 JSON |
+| `aptmcp_pending` | 只取"待响应窗口"，含候选(带价格/售罄/免费)、剩余时间、可用的操作列表 |
+| `aptmcp_events` | 最近 N 条事件 |
+| `aptmcp_actions` | 最近 N 条自己发过的动作 + 回执 |
+| `aptmcp_dev_mods` | 查询游戏内 `ModRegistry` 模组状态、配置键数与最近错误 |
+| `aptmcp_dev_diagnostics` | 主线程采集 `SdkDiagnostics.DumpJson()` 完整诊断快照 |
+| `aptmcp_dev_inspect_ui` | 主线程实时检视当前 FairyGUI `GRoot` 窗口与组件树 |
+| `aptmcp_dev_logs` | 进程外读取加载器最新会话引导与错误日志 |
+| `aptmcp_dev_shell` | 向原生 Debug Shell 管道发送只读或热改配置命令 |
 
 写（会动游戏，全部走服务器合法 C2S）：
 
 | 工具 | 关键参数 | 对应协议 |
 |---|---|---|
-| `astral_throw_dice` | `battle` / `noOper` / `moveNow` / `sn` | 掷骰动作 |
-| `astral_move` | `landId`(取 `pending` 候选) | `MoveC2S`(5027) |
-| `astral_use_card` | `cardId` 或 `cardGuid`(手牌 Guid!)/`pass` | `BattleUseCardC2S`(5035) |
-| `astral_ask_battle` | `accept` | `AskBattleC2S`(5047) |
-| `astral_battle_choice` | `dodge` | `BattleChoiceC2S`(5039) |
-| `astral_use_effect_card` | `cardId`,`targetIds`,`landIds`,`effectIndex` | 效果牌 |
-| `astral_use_quick_card` | `cardId`,`targetId` | 快速牌 |
-| `astral_abandon_card` | `cardIds` | 弃牌 |
-| `astral_select_relic` | `index` 或 `relicId` | `SelectRelicC2S`(5211) |
-| `astral_select_reward_card` | `index` | `SelectRewardCardC2S`(5377) |
-| `astral_select_event` | `index` | `SelectEventC2S`(5317) |
-| `astral_shop_buy` | `indexes`(槽位下标; 不传=离店) | `ShopBuyC2S`(5029, PVP) / `PVEShopBuyC2S`(5215, PVE) |
-| `astral_atm_transfer` | `targetId` | `PVEShopBuyC2S{AssistPlayer=targetId}` |
-| `astral_buy_relic` | `confirm` | `BuyRelicC2S`(5249, `Select=2` 买 / `0` 离开) |
-| `astral_stop_or_continue` | `stop` | `StopOrContinueC2S`(5077) |
-| `astral_pursue_monster` | `monsterId`(取候选 `LongId`) / `pass` | `MonsterPursuitC2S`(5213) |
-| `astral_vendor_buy_card` | `buy` | `VendorBuyCardC2S`(5323) |
-| `astral_select_point` | `point`(1..`pending.MaxPoint`) | `ThrowDiceResultC2S`(5067) |
-| `astral_revive_teammate` | `revive` | `AskReviveTeammateC2S`(5233) |
-| `astral_select_mechanism` | `select` | `SelectMechanismC2S`(5259) |
-| `astral_hospital_check` | 无(该窗口只有一个合法上行) | `TriggerHospitalC2S`(5093) |
-| `astral_battery_pick` | `targetIds`(候选 `LongId`, 1..`pending.TargetNum` 个) / `leave` | `LandChoiceTargetC2S`(5063) |
-| `astral_divination_pick` | `index`(0/1) 或 `divinationId` | `TriggerDivinationC2S`(5069) |
-| `astral_gamble_guess` | `guessCode`(1 奇/2 偶) 或 `guess`(`odd`/`even`) | `StartGambleC2S`(5081) |
-| `astral_gamble_dice` | 无(该窗口只有一个合法上行) | `GambleThrowDicC2S`(5083) |
-| `astral_lottery_pick` | `numbers`(取候选, 个数 = `pending.TargetNum`) | `LotteryChoiceC2S`(5041) |
-| `astral_pursue_player` | `playerId`(取候选 `LongId`) / `stay` | `PursuitC2S`(5033, 与 5213 追怪不同) |
-| `astral_assist_vote_select` | `side`(`left`/`right`/`center`) 或 `monsterId` | `VoteSelectC2S`(5309 第一步, **不带 sn、可反复改**) |
-| `astral_assist_vote_sure` | 无(第二步就是确认) | `VoteC2S`(5309 第二步) |
-| `astral_speed` | `speed` | 变速(1.0–100.0) |
-| `astral_control` | `enableActions`/`dryRun`/`pause`/`reason` | 写 `control.json` |
-| `astral_emergency_stop` | `reason` | 急停 |
-| `astral_resume` | — | 解除急停 |
+| `aptmcp_throw_dice` | `battle` / `noOper` / `moveNow` / `sn` | 掷骰动作 |
+| `aptmcp_move` | `landId`(取 `pending` 候选) | `MoveC2S`(5027) |
+| `aptmcp_use_card` | `cardId` 或 `cardGuid`(手牌 Guid!)/`pass` | `BattleUseCardC2S`(5035) |
+| `aptmcp_ask_battle` | `accept` | `AskBattleC2S`(5047) |
+| `aptmcp_battle_choice` | `dodge` | `BattleChoiceC2S`(5039) |
+| `aptmcp_use_effect_card` | `cardId`,`targetIds`,`landIds`,`effectIndex` | 效果牌 |
+| `aptmcp_use_quick_card` | `cardId`,`targetId` | 快速牌 |
+| `aptmcp_abandon_card` | `cardIds` | 弃牌 |
+| `aptmcp_select_relic` | `index` 或 `relicId` | `SelectRelicC2S`(5211) |
+| `aptmcp_select_reward_card` | `index` | `SelectRewardCardC2S`(5377) |
+| `aptmcp_select_event` | `index` | `SelectEventC2S`(5317) |
+| `aptmcp_shop_buy` | `indexes`(槽位下标; 不传=离店) | `ShopBuyC2S`(5029, PVP) / `PVEShopBuyC2S`(5215, PVE) |
+| `aptmcp_atm_transfer` | `targetId` | `PVEShopBuyC2S{AssistPlayer=targetId}` |
+| `aptmcp_buy_relic` | `confirm` | `BuyRelicC2S`(5249, `Select=2` 买 / `0` 离开) |
+| `aptmcp_stop_or_continue` | `stop` | `StopOrContinueC2S`(5077) |
+| `aptmcp_pursue_monster` | `monsterId`(取候选 `LongId`) / `pass` | `MonsterPursuitC2S`(5213) |
+| `aptmcp_vendor_buy_card` | `buy` | `VendorBuyCardC2S`(5323) |
+| `aptmcp_select_point` | `point`(1..`pending.MaxPoint`) | `ThrowDiceResultC2S`(5067) |
+| `aptmcp_revive_teammate` | `revive` | `AskReviveTeammateC2S`(5233) |
+| `aptmcp_select_mechanism` | `select` | `SelectMechanismC2S`(5259) |
+| `aptmcp_hospital_check` | 无(该窗口只有一个合法上行) | `TriggerHospitalC2S`(5093) |
+| `aptmcp_battery_pick` | `targetIds`(候选 `LongId`, 1..`pending.TargetNum` 个) / `leave` | `LandChoiceTargetC2S`(5063) |
+| `aptmcp_divination_pick` | `index`(0/1) 或 `divinationId` | `TriggerDivinationC2S`(5069) |
+| `aptmcp_gamble_guess` | `guessCode`(1 奇/2 偶) 或 `guess`(`odd`/`even`) | `StartGambleC2S`(5081) |
+| `aptmcp_gamble_dice` | 无(该窗口只有一个合法上行) | `GambleThrowDicC2S`(5083) |
+| `aptmcp_lottery_pick` | `numbers`(取候选, 个数 = `pending.TargetNum`) | `LotteryChoiceC2S`(5041) |
+| `aptmcp_pursue_player` | `playerId`(取候选 `LongId`) / `stay` | `PursuitC2S`(5033, 与 5213 追怪不同) |
+| `aptmcp_assist_vote_select` | `side`(`left`/`right`/`center`) 或 `monsterId` | `VoteSelectC2S`(5309 第一步, **不带 sn、可反复改**) |
+| `aptmcp_assist_vote_sure` | 无(第二步就是确认) | `VoteC2S`(5309 第二步) |
+| `aptmcp_buy_plant` | `buy` | `BuyPlantC2S`(5399 建筑商店购买) |
+| `aptmcp_select_plant_card` | `index` / `cardId` | `SelectPlantCardC2S`(5401 建筑商店选卡) |
+| `aptmcp_select_card` | `index` / `cardId` | `SelectCardC2S`(5403 通用选卡) |
+| `aptmcp_relic_contend_select` | `relicId` / `index` | `RelicContendSelectC2S`(5413 第一步, 不带 sn) |
+| `aptmcp_relic_contend_confirm` | `sn`(可选) | `RelicContendC2S`(5413 第二步) |
+| `aptmcp_speed` | `speed` | 变速(1.0–100.0) |
+| `aptmcp_control` | `enableActions`/`dryRun`/`pause`/`reason` | 写 `control.json` |
+| `aptmcp_emergency_stop` | `reason` | 急停 |
+| `aptmcp_resume` | — | 解除急停 |
 
 ## 安全开关
 
 | 开关 | 默认 | 作用 |
 |---|---|---|
 | `enableActions` | `true` | `false` = 只读模式，任何写操作都被 `rejected` |
-| `pauseActions` | `false` | 急停；`astral_emergency_stop` 置位，`astral_resume` 清除 |
+| `pauseActions` | `false` | 急停；`aptmcp_emergency_stop` 置位，`aptmcp_resume` 清除 |
 | `dryRun` | `false` | 只记流水、不真发 RPC |
 | `commandTtlMs` | `10000` | 超过 TTL 的命令回 `expired` 并丢弃（避免过期操作打乱当前回合） |
 
@@ -208,12 +213,12 @@ dotnet build mcp\AstralParty.Mcp\AstralParty.Mcp.csproj -c Release
 ## 测试
 
 ```powershell
-dotnet test tests\AstralParty.AgentMod.Tests\AstralParty.AgentMod.Tests.csproj -c Release   # 144 个
-dotnet test tests\AstralParty.Mcp.Tests\AstralParty.Mcp.Tests.csproj -c Release             # 67 个
+dotnet test tests\AstralParty.Toys.MCP.Mod.Tests\AstralParty.Toys.MCP.Mod.Tests.csproj -c Release   # 144 个
+dotnet test tests\AstralParty.Toys.MCP.Tests\AstralParty.Toys.MCP.Tests.csproj -c Release             # 67 个
 ```
 
-不需要开游戏：`AstralParty.Mcp.Tests` 用假桥接目录（真写 `state.json`、扮演游戏侧消费 `commands` 并回
-`results`）覆盖了整条命令往返链路；`AstralParty.AgentMod.Tests` 直接编译桥接里的纯逻辑
+不需要开游戏：`AstralParty.Toys.MCP.Tests` 用假桥接目录（真写 `state.json`、扮演游戏侧消费 `commands` 并回
+`results`）覆盖了整条命令往返链路；`AstralParty.Toys.MCP.Mod.Tests` 直接编译桥接里的纯逻辑
 （布局/状态机/命令解析/control.json 读取）离线跑。
 
 端到端冒烟（拿**真正发布出来的 server exe** + 一个临时桥接目录扮演游戏，不需要游戏/加载器）：

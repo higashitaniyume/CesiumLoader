@@ -63,7 +63,7 @@ bool resolve_key(const std::string& raw, Target& target, std::string& err)
         return true;
     }
 
-    // ModId 自身可能带点(AstralParty.AgentMod), 所以从右往左试前缀。
+    // ModId 自身可能带点(AstralParty.Toys.MCP.Mod), 所以从右往左试前缀。
     size_t search = key.size();
     while (search > 0)
     {

@@ -155,4 +155,4 @@ FairyGuiInspectionSnapshot tree = FairyGuiHelper.InspectTree(maxDepth: 4, maxNod
 FairyGuiNodeInfo hovered = FairyGuiHelper.InspectHovered();
 ```
 
-- `InspectTree` 与 `InspectHovered` 返回纯托管快照对象，可在日志转储、游戏内调试探针以及开发态 MCP 工具 `astral_dev_inspect_ui` 中直接使用。
+- `InspectTree` 与 `InspectHovered` 返回纯托管快照对象，可在日志转储、游戏内调试探针以及开发态 MCP 工具 `aptmcp_dev_inspect_ui` 中直接使用。

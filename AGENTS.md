@@ -139,12 +139,12 @@ Unity 的引擎原生调用（`Time.*`、`Camera.*`、`Transform.*`、`Screen.*`
   - `apcsm shell status --json`（查版本、运行状态与会话）
   - `apcsm shell mods --all --json`（查所有模组加载状态与失败原因）
   - `apcsm shell "set <ModId>.<key> <value>"`（运行期热改配置）
-- **开发态 MCP 工具**：若环境接入了 `AstralParty.Mcp`，在默认安全只读模式（`enableActions=false`）下可直接调用以下只读开发工具：
-  - `astral_dev_mods`：查询游戏内 `ModRegistry` 模组状态、配置键数与最近错误；
-  - `astral_dev_diagnostics`：在主线程采集 `SdkDiagnostics.DumpJson()`（运行时、场景根对象、相机、UI）；
-  - `astral_dev_inspect_ui`：在主线程实时检视当前 FairyGUI `GRoot` 窗口树、坐标、文本与悬停节点；
-  - `astral_dev_logs`：进程外直接读取最新会话日志；
-  - `astral_dev_shell`：向原生 Debug Shell 发送只读/配置命令。
+- **开发态 MCP 工具**：若环境接入了 `AstralParty.Toys.MCP`，在默认安全只读模式（`enableActions=false`）下可直接调用以下只读开发工具：
+  - `aptmcp_dev_mods`：查询游戏内 `ModRegistry` 模组状态、配置键数与最近错误；
+  - `aptmcp_dev_diagnostics`：在主线程采集 `SdkDiagnostics.DumpJson()`（运行时、场景根对象、相机、UI）；
+  - `aptmcp_dev_inspect_ui`：在主线程实时检视当前 FairyGUI `GRoot` 窗口树、坐标、文本与悬停节点；
+  - `aptmcp_dev_logs`：进程外直接读取最新会话日志；
+  - `aptmcp_dev_shell`：向原生 Debug Shell 发送只读/配置命令。
 
 ---
 

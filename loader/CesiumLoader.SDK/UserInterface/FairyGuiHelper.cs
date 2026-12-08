@@ -94,7 +94,7 @@ namespace CesiumLoader.SDK.UserInterface
         }
 
         /// <summary>
-        /// 枚举当前 GRoot 下的窗口/组件树，供开发诊断、调试探针与 Dev MCP (<c>astral_dev_inspect_ui</c>) 使用。
+        /// 枚举当前 GRoot 下的窗口/组件树，供开发诊断、调试探针与 Dev MCP (<c>aptmcp_dev_inspect_ui</c>) 使用。
         /// </summary>
         public static FairyGuiInspectionSnapshot InspectTree(int maxDepth = 4, int maxNodes = 200, string nameFilter = null)
         {

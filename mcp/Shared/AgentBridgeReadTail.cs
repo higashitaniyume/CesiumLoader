@@ -2,11 +2,11 @@ using System;
 using System.IO;
 using System.Text;
 
-namespace AstralParty.Agent
+namespace AstralParty.Toys.MCP.Shared
 {
     /// <summary>
     /// <see cref="AgentBridgeLayout"/> 的 **server-only** 分片: 只被
-    /// <c>mcp\AstralParty.Mcp.Core</c>(net8.0) 编进去, 游戏内的 AgentMod 不包含本文件。
+    /// <c>mcp\AstralParty.Toys.MCP.Core</c>(net8.0) 编进去, 游戏内的 AgentMod 不包含本文件。
     ///
     /// 为什么单独拆一个文件: 热更程序集(HybridCLR/IL2CPP)的 BCL 是残缺的。真机实测
     /// <c>FileStream.Flush(true)</c> 直接抛 <c>MethodNotFind System.IO.FileStream::Flush</c>,
@@ -14,7 +14,7 @@ namespace AstralParty.Agent
     /// 既然这里用的 <c>FileStream.Seek</c> / <c>Encoding.UTF8.GetString</c> 没在游戏内验证过,
     /// 就让 mod 侧"看不到也调不到"它, 把风险挡在编译期而不是运行期。
     ///
-    /// 规则(由 <c>tests\AstralParty.AgentMod.Tests\BclCompatibilityTests</c> 把关):
+    /// 规则(由 <c>tests\AstralParty.Toys.MCP.Mod.Tests\BclCompatibilityTests</c> 把关):
     /// **凡是编进 mod 的源码, 只用游戏内已被证明可用的 BCL 成员**(见 AGENTS.md §12.1)。
     /// </summary>
     public static partial class AgentBridgeLayout

@@ -1,6 +1,6 @@
 ﻿<#
 .SYNOPSIS
-    构建并部署"AI agent 接管桥接"(AstralParty.AgentMod) + MCP server 到本机, 并打印 MCP 客户端配置。
+    构建并部署"AI agent 接管桥接"(AstralParty.Toys.MCP.Mod) + MCP server 到本机, 并打印 MCP 客户端配置。
 
 .NOTES
     ⚠ 实验性/未完成功能, **不在**加载器发布包里(tools\builtin-mods.json 只有四个内置 mod):
@@ -10,18 +10,18 @@
 
 .DESCRIPTION
     这是 mcp\ 这一块的部署入口(与加载器本体、其它内置 mod 分开)。步骤:
-      1. dotnet build mcp\AstralParty.AgentMod (Release)  → 游戏内 mod
-      2. dotnet build mcp\AstralParty.Mcp      (Release)  → stdio MCP server
+      1. dotnet build mcp\AstralParty.Toys.MCP.Mod (Release)  → 游戏内 mod
+      2. dotnet build mcp\AstralParty.Toys.MCP      (Release)  → stdio MCP server
       3. 校验游戏目录已装加载器(version.dll + AstralParty_ModLoader\)
-      4. 复制 AstralParty.AgentMod.dll/.json 到 <游戏exe目录>\AstralParty_ModLoader\mods\AstralParty.AgentMod\
+      4. 复制 AstralParty.Toys.MCP.Mod.dll/.json 到 <游戏exe目录>\AstralParty_ModLoader\mods\AstralParty.Toys.MCP.Mod\
       5. 打印可直接粘进 MCP 客户端的 JSON 配置
 
     注意:
       - 游戏目录多在 Program Files, 可能需要管理员身份运行; 部署前请先退出游戏。
       - 这个 mod **不在** tools\builtin-mods.json 里(发布包默认不带 AI 接管能力),
-        所以它是"可选安装": 想用就部署, 不想用就删掉 mods\AstralParty.AgentMod\ 目录。
+        所以它是"可选安装": 想用就部署, 不想用就删掉 mods\AstralParty.Toys.MCP.Mod\ 目录。
       - 部署完记得确认动作总开关: enableActions 默认 **false**(只读)。
-        想让 agent 动手操作，用 astral_control 或改 mod 的 config.json 把 enableActions 设成 true。
+        想让 agent 动手操作，用 aptmcp_control 或改 mod 的 config.json 把 enableActions 设成 true。
 
 .PARAMETER GameDir
     游戏 exe 所在目录(含 AstralParty_CN.exe 与 version.dll)。默认国服 Steam 安装路径。
@@ -38,24 +38,24 @@ param(
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path -Parent $PSScriptRoot   # modding\msvc
 
-Write-Host "== 构建 AstralParty.AgentMod (Release) =="
-dotnet build (Join-Path $repo 'mcp\AstralParty.AgentMod\AstralParty.AgentMod.csproj') -c Release --nologo | Out-Null
+Write-Host "== 构建 AstralParty.Toys.MCP.Mod (Release) =="
+dotnet build (Join-Path $repo 'mcp\AstralParty.Toys.MCP.Mod\AstralParty.Toys.MCP.Mod.csproj') -c Release --nologo | Out-Null
 if ($LASTEXITCODE -ne 0) { throw "AgentMod 构建失败" }
 
-Write-Host "== 构建 AstralParty.Mcp (Release) =="
-$mcpProj = Join-Path $repo 'mcp\AstralParty.Mcp\AstralParty.Mcp.csproj'
+Write-Host "== 构建 AstralParty.Toys.MCP (Release) =="
+$mcpProj = Join-Path $repo 'mcp\AstralParty.Toys.MCP\AstralParty.Toys.MCP.csproj'
 $mcpArgs = @('publish', $mcpProj, '-c', 'Release', '--nologo')
 if ($SelfContained) { $mcpArgs += @('-r', 'win-x64', '--self-contained', 'true') }
 else { $mcpArgs += @('-r', 'win-x64', '--self-contained', 'false') }
 dotnet @mcpArgs | Out-Null
 if ($LASTEXITCODE -ne 0) { throw "MCP server 发布失败" }
 
-$dll = Join-Path $repo 'mcp\AstralParty.AgentMod\bin\Release\netstandard2.0\AstralParty.AgentMod.dll'
-$json = Join-Path $repo 'mcp\AstralParty.AgentMod\AstralParty.AgentMod.json'
+$dll = Join-Path $repo 'mcp\AstralParty.Toys.MCP.Mod\bin\Release\netstandard2.0\AstralParty.Toys.MCP.Mod.dll'
+$json = Join-Path $repo 'mcp\AstralParty.Toys.MCP.Mod\AstralParty.Toys.MCP.Mod.json'
 if (-not (Test-Path $dll)) { throw "找不到产物: $dll" }
 if (-not (Test-Path $json)) { throw "找不到 sidecar: $json" }
 
-$mcpExe = Join-Path $repo 'mcp\AstralParty.Mcp\bin\Release\net8.0\win-x64\publish\AstralParty.Mcp.exe'
+$mcpExe = Join-Path $repo 'mcp\AstralParty.Toys.MCP\bin\Release\net8.0\win-x64\publish\AstralParty.Toys.MCP.exe'
 if (-not (Test-Path $mcpExe)) { throw "找不到 MCP server: $mcpExe" }
 
 # 加载器是两个原生 DLL(代理 version.dll + 核心 CesiumLoader.dll), 必须成对存在:
@@ -71,13 +71,26 @@ if (-not (Test-Path $loaderDir)) { throw "找不到加载器目录: $loaderDir (
 $proc = Get-Process -Name 'AstralParty_CN' -ErrorAction SilentlyContinue
 if ($proc) { Write-Warning "检测到游戏正在运行 —— 新 DLL 需重启游戏才加载, 且可能占用文件导致复制失败。" }
 
-$modDir = Join-Path $loaderDir 'mods\AstralParty.AgentMod'
+$modDir = Join-Path $loaderDir 'mods\AstralParty.Toys.MCP.Mod'
+$legacyModDir = Join-Path $loaderDir 'mods\AstralParty.AgentMod'
+$cfgDst = Join-Path $modDir 'config.json'
+$legacyCfg = Join-Path $legacyModDir 'config.json'
 New-Item -ItemType Directory -Path $modDir -Force | Out-Null
-Copy-Item $dll  (Join-Path $modDir 'AstralParty.AgentMod.dll')  -Force
-Copy-Item $json (Join-Path $modDir 'AstralParty.AgentMod.json') -Force
+Copy-Item $dll  (Join-Path $modDir 'AstralParty.Toys.MCP.Mod.dll')  -Force
+Copy-Item $json (Join-Path $modDir 'AstralParty.Toys.MCP.Mod.json') -Force
 # 符号: 桥接是实验性代码, 排障基本都要看栈行号(存在才复制, 不影响部署)
-$pdb = Join-Path $repo 'mcp\AstralParty.AgentMod\bin\Release\netstandard2.0\AstralParty.AgentMod.pdb'
-if (Test-Path $pdb) { Copy-Item $pdb (Join-Path $modDir 'AstralParty.AgentMod.pdb') -Force }
+$pdb = Join-Path $repo 'mcp\AstralParty.Toys.MCP.Mod\bin\Release\netstandard2.0\AstralParty.Toys.MCP.Mod.pdb'
+if (Test-Path $pdb) { Copy-Item $pdb (Join-Path $modDir 'AstralParty.Toys.MCP.Mod.pdb') -Force }
+# 若首次迁移且目标无 config.json，优先沿用旧版目录的 config.json，其次写入默认配置。
+if (-not (Test-Path $cfgDst)) {
+    $defaultCfg = Join-Path $repo 'mcp\AstralParty.Toys.MCP.Mod\config.json'
+    if (Test-Path $legacyCfg) { Copy-Item $legacyCfg $cfgDst -Force }
+    elseif (Test-Path $defaultCfg) { Copy-Item $defaultCfg $cfgDst -Force }
+}
+if (Test-Path $legacyModDir) {
+    Remove-Item $legacyModDir -Recurse -Force -ErrorAction SilentlyContinue
+    Write-Host "== 已清理旧版目录: $legacyModDir =="
+}
 
 # 桥接用的是 SDK 的 GameEvents.RawAction(第 16 个事件)。SDK 旧了会 MissingMethodException,
 # 所以和其它 mod 的部署脚本一样, 顺手把 SDK 同步过去。

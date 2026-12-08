@@ -1,14 +1,14 @@
 ﻿<#
 .SYNOPSIS
-  AI 接管桥接的离线端到端冒烟: 真的 AstralParty.Mcp.exe + 假游戏。
+  AI 接管桥接的离线端到端冒烟: 真的 AstralParty.Toys.MCP.exe + 假游戏。
 
 .DESCRIPTION
   不需要游戏、不需要加载器、不需要对局 —— 用一个临时桥接目录扮演"游戏内 mod",
   然后拿**真正发布出来的 MCP server** 走一遍完整 stdio 会话:
 
-    initialize → tools/list → astral_status/state/pending(读假状态)
-      → astral_move(真写命令文件) → 假游戏回执 → 工具返回 ok
-      → astral_control / astral_emergency_stop / astral_resume(真写 control.json)
+    initialize → tools/list → aptmcp_status/state/pending(读假状态)
+      → aptmcp_move(真写命令文件) → 假游戏回执 → 工具返回 ok
+      → aptmcp_control / aptmcp_emergency_stop / aptmcp_resume(真写 control.json)
       → 心跳过期后动作工具必须拒绝下发
 
   覆盖的是"文件契约 + JSON-RPC 协议"这两层最容易在真机上翻车的地方:
@@ -23,7 +23,7 @@
   失败时列出每条断言, 并以退出码 1 结束。
 
 .PARAMETER Exe
-  指定 AstralParty.Mcp.exe。默认取仓库里已发布的 framework-dependent 产物;
+  指定 AstralParty.Toys.MCP.exe。默认取仓库里已发布的 framework-dependent 产物;
   不存在就现场 dotnet publish 一份到临时目录。
 
 .PARAMETER Keep
@@ -83,15 +83,15 @@ Write-Host $bridge -ForegroundColor Cyan
 
 # ============================== 找 server ==============================
 
-$published = Join-Path $repo 'mcp\AstralParty.Mcp\bin\Release\net8.0\win-x64\publish\AstralParty.Mcp.exe'
+$published = Join-Path $repo 'mcp\AstralParty.Toys.MCP\bin\Release\net8.0\win-x64\publish\AstralParty.Toys.MCP.exe'
 if (-not $Exe) { $Exe = $published }
 if (-not (Test-Path $Exe)) {
     Write-Host '[smoke] 没找到已发布的 server, 现场 publish(framework-dependent)...'
     $out = Join-Path $bridge '_publish'
-    & dotnet publish (Join-Path $repo 'mcp\AstralParty.Mcp\AstralParty.Mcp.csproj') -c Release -r win-x64 `
+    & dotnet publish (Join-Path $repo 'mcp\AstralParty.Toys.MCP\AstralParty.Toys.MCP.csproj') -c Release -r win-x64 `
         --self-contained false -o $out --nologo | Out-Null
-    if ($LASTEXITCODE -ne 0) { throw 'AstralParty.Mcp 发布失败' }
-    $Exe = Join-Path $out 'AstralParty.Mcp.exe'
+    if ($LASTEXITCODE -ne 0) { throw 'AstralParty.Toys.MCP 发布失败' }
+    $Exe = Join-Path $out 'AstralParty.Toys.MCP.exe'
 }
 if (-not (Test-Path $Exe)) { throw "找不到 MCP server: $Exe" }
 Write-Host "[smoke] server: $Exe"
@@ -165,7 +165,7 @@ function Write-State {
                 [ordered]@{ Id = 7; Name = '地块 7'; Kind = 'land'; Price = 3 },
                 [ordered]@{ Id = 11; Name = '地块 11'; Kind = 'land'; SoldOut = $true }
             )
-            Options = @('astral_move {"landId":<id>}')
+            Options = @('aptmcp_move {"landId":<id>}')
             Notes = @('离线冒烟夹具')
         }
     }
@@ -232,60 +232,64 @@ try {
 
     $list = Invoke-Mcp -Method 'tools/list' -Params ([ordered]@{})
     $tools = @($list.result.tools)
-    Assert-That 'tools/list 返回 43 个工具(38 对局 + 5 开发诊断)' ($tools.Count -eq 43) "实际 $($tools.Count)"
-    Assert-That '包含 5 个 astral_dev_* 只读开发诊断工具' `
-        (((@($tools.name) -contains 'astral_dev_mods') -and (@($tools.name) -contains 'astral_dev_diagnostics') -and
-          (@($tools.name) -contains 'astral_dev_inspect_ui') -and (@($tools.name) -contains 'astral_dev_logs') -and
-          (@($tools.name) -contains 'astral_dev_shell'))) ''
-    Assert-That '工具名统一 astral_ 前缀' (@($tools | Where-Object { $_.name -notlike 'astral_*' }).Count -eq 0) ''
-    Assert-That '包含 astral_move 与 astral_emergency_stop' `
-        ((@($tools.name) -contains 'astral_move') -and (@($tools.name) -contains 'astral_emergency_stop')) ''
+    Assert-That 'tools/list 返回 48 个工具(43 对局 + 5 开发诊断)' ($tools.Count -eq 48) "实际 $($tools.Count)"
+    Assert-That '包含 3.3.0-2.0.0 新增窗口工具(建筑商店/选卡/筹码争夺)' `
+        (((@($tools.name) -contains 'aptmcp_buy_plant') -and (@($tools.name) -contains 'aptmcp_select_plant_card') -and
+          (@($tools.name) -contains 'aptmcp_select_card') -and (@($tools.name) -contains 'aptmcp_relic_contend_select') -and
+          (@($tools.name) -contains 'aptmcp_relic_contend_confirm'))) ''
+    Assert-That '包含 5 个 aptmcp_dev_* 只读开发诊断工具' `
+        (((@($tools.name) -contains 'aptmcp_dev_mods') -and (@($tools.name) -contains 'aptmcp_dev_diagnostics') -and
+          (@($tools.name) -contains 'aptmcp_dev_inspect_ui') -and (@($tools.name) -contains 'aptmcp_dev_logs') -and
+          (@($tools.name) -contains 'aptmcp_dev_shell'))) ''
+    Assert-That '工具名统一 aptmcp_ 前缀' (@($tools | Where-Object { $_.name -notlike 'aptmcp_*' }).Count -eq 0) ''
+    Assert-That '包含 aptmcp_move 与 aptmcp_emergency_stop' `
+        ((@($tools.name) -contains 'aptmcp_move') -and (@($tools.name) -contains 'aptmcp_emergency_stop')) ''
     Assert-That '包含战斗三件套(询问/出牌/闪避)' `
-        (((@($tools.name) -contains 'astral_ask_battle') -and (@($tools.name) -contains 'astral_use_card') -and
-          (@($tools.name) -contains 'astral_battle_choice'))) ''
+        (((@($tools.name) -contains 'aptmcp_ask_battle') -and (@($tools.name) -contains 'aptmcp_use_card') -and
+          (@($tools.name) -contains 'aptmcp_battle_choice'))) ''
     Assert-That '包含地块/选点四件套(加油站/追击/商人/选点)' `
-        (((@($tools.name) -contains 'astral_stop_or_continue') -and (@($tools.name) -contains 'astral_pursue_monster') -and
-          (@($tools.name) -contains 'astral_vendor_buy_card') -and (@($tools.name) -contains 'astral_select_point'))) ''
+        (((@($tools.name) -contains 'aptmcp_stop_or_continue') -and (@($tools.name) -contains 'aptmcp_pursue_monster') -and
+          (@($tools.name) -contains 'aptmcp_vendor_buy_card') -and (@($tools.name) -contains 'aptmcp_select_point'))) ''
     Assert-That '包含地块应答三件套(复活队友/机制选择/医院) + 炮台/占卜/赌场/抽奖/追地/投票' `
-        (((@($tools.name) -contains 'astral_revive_teammate') -and (@($tools.name) -contains 'astral_select_mechanism') -and
-          (@($tools.name) -contains 'astral_hospital_check') -and (@($tools.name) -contains 'astral_battery_pick') -and
-          (@($tools.name) -contains 'astral_divination_pick') -and (@($tools.name) -contains 'astral_gamble_guess') -and
-          (@($tools.name) -contains 'astral_gamble_dice') -and (@($tools.name) -contains 'astral_lottery_pick') -and
-          (@($tools.name) -contains 'astral_pursue_player') -and (@($tools.name) -contains 'astral_assist_vote_select') -and
-          (@($tools.name) -contains 'astral_assist_vote_sure'))) ''
+        (((@($tools.name) -contains 'aptmcp_revive_teammate') -and (@($tools.name) -contains 'aptmcp_select_mechanism') -and
+          (@($tools.name) -contains 'aptmcp_hospital_check') -and (@($tools.name) -contains 'aptmcp_battery_pick') -and
+          (@($tools.name) -contains 'aptmcp_divination_pick') -and (@($tools.name) -contains 'aptmcp_gamble_guess') -and
+          (@($tools.name) -contains 'aptmcp_gamble_dice') -and (@($tools.name) -contains 'aptmcp_lottery_pick') -and
+          (@($tools.name) -contains 'aptmcp_pursue_player') -and (@($tools.name) -contains 'aptmcp_assist_vote_select') -and
+          (@($tools.name) -contains 'aptmcp_assist_vote_sure'))) ''
 
     # ------------------------------ 2. 只读工具读假状态 ------------------------------
     Write-Host '[smoke] --- 只读工具 ---'
-    $status = Invoke-Tool 'astral_status'
-    Assert-That 'astral_status 判定桥接活着' ($status.Text -match '桥接活着') $status.Text
-    Assert-That 'astral_status 报出场景' ($status.Text -match 'RoomScene') ''
+    $status = Invoke-Tool 'aptmcp_status'
+    Assert-That 'aptmcp_status 判定桥接活着' ($status.Text -match '桥接活着') $status.Text
+    Assert-That 'aptmcp_status 报出场景' ($status.Text -match 'RoomScene') ''
 
-    $state = Invoke-Tool 'astral_state'
-    Assert-That 'astral_state 原样回状态' ($state.Text -match 'StateSeq"\s*:\s*7') ''
-    Assert-That 'astral_state 带出玩家昵称' ($state.Text -match '冒烟夹具') ''
+    $state = Invoke-Tool 'aptmcp_state'
+    Assert-That 'aptmcp_state 原样回状态' ($state.Text -match 'StateSeq"\s*:\s*7') ''
+    Assert-That 'aptmcp_state 带出玩家昵称' ($state.Text -match '冒烟夹具') ''
 
-    $pending = Invoke-Tool 'astral_pending'
-    Assert-That 'astral_pending 识别出移动窗口' ($pending.Text -match '待响应:\s*move') $pending.Text
-    Assert-That 'astral_pending 列出候选与价格' (($pending.Text -match '\[0\] 3') -and ($pending.Text -match '价格 3')) ''
-    Assert-That 'astral_pending 标出售罄' ($pending.Text -match '已售罄') ''
-    Assert-That 'astral_pending 给出可用操作' ($pending.Text -match 'astral_move') ''
+    $pending = Invoke-Tool 'aptmcp_pending'
+    Assert-That 'aptmcp_pending 识别出移动窗口' ($pending.Text -match '待响应:\s*move') $pending.Text
+    Assert-That 'aptmcp_pending 列出候选与价格' (($pending.Text -match '\[0\] 3') -and ($pending.Text -match '价格 3')) ''
+    Assert-That 'aptmcp_pending 标出售罄' ($pending.Text -match '已售罄') ''
+    Assert-That 'aptmcp_pending 给出可用操作' ($pending.Text -match 'aptmcp_move') ''
 
     # 真机契约: 没有窗口时 Kind = 'none'(小写, 实测值)
     Write-State -Kind 'none' -Sn 0
-    $none = Invoke-Tool 'astral_pending'
+    $none = Invoke-Tool 'aptmcp_pending'
     Assert-That 'Kind=none 判为没有窗口' ($none.Text -match '没有需要你响应') $none.Text
 
     # 大小写容错(防御): 哪一侧哪天写成 PascalCase, 也不该被当成一个名叫 None 的真窗口
     Write-State -Kind 'None' -Sn 0
-    $nonePc = Invoke-Tool 'astral_pending'
+    $nonePc = Invoke-Tool 'aptmcp_pending'
     Assert-That 'Kind=None(大小写容错) 同样判为没有窗口' ($nonePc.Text -match '没有需要你响应') $nonePc.Text
     Write-State -Kind 'move' -Sn 5027
 
     # ------------------------------ 3. 动作工具真往返 ------------------------------
     Write-Host '[smoke] --- 命令通道往返 ---'
-    $move = Invoke-Tool 'astral_move' '{"landId":7,"sn":5027}'
-    Assert-That 'astral_move 拿到假游戏回执' ($move.Text -match '已发送\(假游戏\)') $move.Text
-    Assert-That 'astral_move 未报错' (-not $move.IsError) ''
+    $move = Invoke-Tool 'aptmcp_move' '{"landId":7,"sn":5027}'
+    Assert-That 'aptmcp_move 拿到假游戏回执' ($move.Text -match '已发送\(假游戏\)') $move.Text
+    Assert-That 'aptmcp_move 未报错' (-not $move.IsError) ''
 
     $cmdLog = Join-Path $bridge 'fakegame.log'
     $logged = if (Test-Path $cmdLog) { Get-Content -LiteralPath $cmdLog -Raw -Encoding UTF8 } else { '' }
@@ -296,205 +300,205 @@ try {
     Assert-That '结果文件也被接走(不残留)' (@(Get-ChildItem $results -Filter '*.json' -ErrorAction SilentlyContinue).Count -eq 0) ''
 
     # 战斗三件套也各走一次真往返(参数必须原样落到命令文件里)
-    $ask = Invoke-Tool 'astral_ask_battle' '{"accept":true,"sn":5047}'
-    Assert-That 'astral_ask_battle 往返成功' ((-not $ask.IsError) -and ($ask.Text -match '已发送\(假游戏\)')) $ask.Text
+    $ask = Invoke-Tool 'aptmcp_ask_battle' '{"accept":true,"sn":5047}'
+    Assert-That 'aptmcp_ask_battle 往返成功' ((-not $ask.IsError) -and ($ask.Text -match '已发送\(假游戏\)')) $ask.Text
     $logged = Get-Content -LiteralPath $cmdLog -Raw -Encoding UTF8
     Assert-That '命令文件里 tool=ask_battle 且 accept=true' `
         (($logged -match '"tool"\s*:\s*"ask_battle"') -and ($logged -match '"accept"\s*:\s*true')) $logged
 
-    $choice = Invoke-Tool 'astral_battle_choice' '{"dodge":false,"sn":5039}'
-    Assert-That 'astral_battle_choice 往返成功' ((-not $choice.IsError) -and ($choice.Text -match '已发送\(假游戏\)')) $choice.Text
+    $choice = Invoke-Tool 'aptmcp_battle_choice' '{"dodge":false,"sn":5039}'
+    Assert-That 'aptmcp_battle_choice 往返成功' ((-not $choice.IsError) -and ($choice.Text -match '已发送\(假游戏\)')) $choice.Text
     $logged = Get-Content -LiteralPath $cmdLog -Raw -Encoding UTF8
     Assert-That '命令文件里 tool=battle_choice 且 dodge=false' `
         (($logged -match '"tool"\s*:\s*"battle_choice"') -and ($logged -match '"dodge"\s*:\s*false')) $logged
 
-    $pass = Invoke-Tool 'astral_use_card' '{"pass":true,"sn":5035}'
-    Assert-That 'astral_use_card pass 往返成功' ((-not $pass.IsError) -and ($pass.Text -match '已发送\(假游戏\)')) $pass.Text
+    $pass = Invoke-Tool 'aptmcp_use_card' '{"pass":true,"sn":5035}'
+    Assert-That 'aptmcp_use_card pass 往返成功' ((-not $pass.IsError) -and ($pass.Text -match '已发送\(假游戏\)')) $pass.Text
     $logged = Get-Content -LiteralPath $cmdLog -Raw -Encoding UTF8
     Assert-That '命令文件里 tool=use_card 且 pass=true' `
         (($logged -match '"tool"\s*:\s*"use_card"') -and ($logged -match '"pass"\s*:\s*true')) $logged
 
-    $noArg = Invoke-Tool 'astral_ask_battle' '{}'
-    Assert-That 'astral_ask_battle 缺 accept 时直接报错(不下发)' ($noArg.IsError -eq $true) $noArg.Text
+    $noArg = Invoke-Tool 'aptmcp_ask_battle' '{}'
+    Assert-That 'aptmcp_ask_battle 缺 accept 时直接报错(不下发)' ($noArg.IsError -eq $true) $noArg.Text
 
     # 地块/选点四件套(5077 加油站 / 5213 追击 / 5323 商人买卡 / 5067 控移选点)也各走一次真往返
-    $soc = Invoke-Tool 'astral_stop_or_continue' '{"stop":true,"sn":5077}'
-    Assert-That 'astral_stop_or_continue 往返成功' ((-not $soc.IsError) -and ($soc.Text -match '已发送\(假游戏\)')) $soc.Text
+    $soc = Invoke-Tool 'aptmcp_stop_or_continue' '{"stop":true,"sn":5077}'
+    Assert-That 'aptmcp_stop_or_continue 往返成功' ((-not $soc.IsError) -and ($soc.Text -match '已发送\(假游戏\)')) $soc.Text
     $logged = Get-Content -LiteralPath $cmdLog -Raw -Encoding UTF8
     Assert-That '命令文件里 tool=stop_or_continue 且 stop=true' `
         (($logged -match '"tool"\s*:\s*"stop_or_continue"') -and ($logged -match '"stop"\s*:\s*true')) $logged
 
-    $pur = Invoke-Tool 'astral_pursue_monster' '{"monsterId":1080857,"sn":5213}'
-    Assert-That 'astral_pursue_monster 往返成功' ((-not $pur.IsError) -and ($pur.Text -match '已发送\(假游戏\)')) $pur.Text
+    $pur = Invoke-Tool 'aptmcp_pursue_monster' '{"monsterId":1080857,"sn":5213}'
+    Assert-That 'aptmcp_pursue_monster 往返成功' ((-not $pur.IsError) -and ($pur.Text -match '已发送\(假游戏\)')) $pur.Text
     $logged = Get-Content -LiteralPath $cmdLog -Raw -Encoding UTF8
     Assert-That '命令文件里 tool=pursue_monster 且 monsterId 原样(64 位)' `
         (($logged -match '"tool"\s*:\s*"pursue_monster"') -and ($logged -match '"monsterId"\s*:\s*1080857')) $logged
 
-    $ven = Invoke-Tool 'astral_vendor_buy_card' '{"buy":true,"sn":5323}'
-    Assert-That 'astral_vendor_buy_card 往返成功' ((-not $ven.IsError) -and ($ven.Text -match '已发送\(假游戏\)')) $ven.Text
+    $ven = Invoke-Tool 'aptmcp_vendor_buy_card' '{"buy":true,"sn":5323}'
+    Assert-That 'aptmcp_vendor_buy_card 往返成功' ((-not $ven.IsError) -and ($ven.Text -match '已发送\(假游戏\)')) $ven.Text
     $logged = Get-Content -LiteralPath $cmdLog -Raw -Encoding UTF8
     Assert-That '命令文件里 tool=vendor_buy_card 且 buy=true' `
         (($logged -match '"tool"\s*:\s*"vendor_buy_card"') -and ($logged -match '"buy"\s*:\s*true')) $logged
 
-    $pt = Invoke-Tool 'astral_select_point' '{"point":4,"sn":5067}'
-    Assert-That 'astral_select_point 往返成功' ((-not $pt.IsError) -and ($pt.Text -match '已发送\(假游戏\)')) $pt.Text
+    $pt = Invoke-Tool 'aptmcp_select_point' '{"point":4,"sn":5067}'
+    Assert-That 'aptmcp_select_point 往返成功' ((-not $pt.IsError) -and ($pt.Text -match '已发送\(假游戏\)')) $pt.Text
     $logged = Get-Content -LiteralPath $cmdLog -Raw -Encoding UTF8
     Assert-That '命令文件里 tool=select_point 且 point=4' `
         (($logged -match '"tool"\s*:\s*"select_point"') -and ($logged -match '"point"\s*:\s*4')) $logged
 
-    $purNoArg = Invoke-Tool 'astral_pursue_monster' '{}'
-    Assert-That 'astral_pursue_monster 缺 monsterId/pass 时报错(不下发)' ($purNoArg.IsError -eq $true) $purNoArg.Text
+    $purNoArg = Invoke-Tool 'aptmcp_pursue_monster' '{}'
+    Assert-That 'aptmcp_pursue_monster 缺 monsterId/pass 时报错(不下发)' ($purNoArg.IsError -eq $true) $purNoArg.Text
 
     # 地块应答三件套(5233 复活队友 / 5259 机制选择 / 5093 医院)也各走一次真往返
-    $rev = Invoke-Tool 'astral_revive_teammate' '{"revive":true,"sn":5233}'
-    Assert-That 'astral_revive_teammate 往返成功' ((-not $rev.IsError) -and ($rev.Text -match '已发送\(假游戏\)')) $rev.Text
+    $rev = Invoke-Tool 'aptmcp_revive_teammate' '{"revive":true,"sn":5233}'
+    Assert-That 'aptmcp_revive_teammate 往返成功' ((-not $rev.IsError) -and ($rev.Text -match '已发送\(假游戏\)')) $rev.Text
     $logged = Get-Content -LiteralPath $cmdLog -Raw -Encoding UTF8
     Assert-That '命令文件里 tool=revive_teammate 且 revive=true' `
         (($logged -match '"tool"\s*:\s*"revive_teammate"') -and ($logged -match '"revive"\s*:\s*true')) $logged
 
-    $mech = Invoke-Tool 'astral_select_mechanism' '{"select":true,"sn":5259}'
-    Assert-That 'astral_select_mechanism 往返成功' ((-not $mech.IsError) -and ($mech.Text -match '已发送\(假游戏\)')) $mech.Text
+    $mech = Invoke-Tool 'aptmcp_select_mechanism' '{"select":true,"sn":5259}'
+    Assert-That 'aptmcp_select_mechanism 往返成功' ((-not $mech.IsError) -and ($mech.Text -match '已发送\(假游戏\)')) $mech.Text
     $logged = Get-Content -LiteralPath $cmdLog -Raw -Encoding UTF8
     Assert-That '命令文件里 tool=select_mechanism 且 select=true' `
         (($logged -match '"tool"\s*:\s*"select_mechanism"') -and ($logged -match '"select"\s*:\s*true')) $logged
 
-    $hos = Invoke-Tool 'astral_hospital_check' '{"sn":5093}'
-    Assert-That 'astral_hospital_check 往返成功' ((-not $hos.IsError) -and ($hos.Text -match '已发送\(假游戏\)')) $hos.Text
+    $hos = Invoke-Tool 'aptmcp_hospital_check' '{"sn":5093}'
+    Assert-That 'aptmcp_hospital_check 往返成功' ((-not $hos.IsError) -and ($hos.Text -match '已发送\(假游戏\)')) $hos.Text
     $logged = Get-Content -LiteralPath $cmdLog -Raw -Encoding UTF8
     Assert-That '命令文件里 tool=hospital_check 且不带业务参数(唯一合法上行)' `
         (($logged -match '"tool"\s*:\s*"hospital_check"') -and ($logged -notmatch '"check"')) $logged
 
     # 炮台选目标(5063): 两种上行各走一次
-    $bat = Invoke-Tool 'astral_battery_pick' '{"targetIds":[1001,2002],"sn":5063}'
-    Assert-That 'astral_battery_pick(选目标) 往返成功' ((-not $bat.IsError) -and ($bat.Text -match '已发送\(假游戏\)')) $bat.Text
+    $bat = Invoke-Tool 'aptmcp_battery_pick' '{"targetIds":[1001,2002],"sn":5063}'
+    Assert-That 'aptmcp_battery_pick(选目标) 往返成功' ((-not $bat.IsError) -and ($bat.Text -match '已发送\(假游戏\)')) $bat.Text
     $logged = Get-Content -LiteralPath $cmdLog -Raw -Encoding UTF8
     Assert-That '命令文件里 tool=battery_pick 且 targetIds 原样(数组)' `
         (($logged -match '"tool"\s*:\s*"battery_pick"') -and ($logged -match '"targetIds"\s*:\s*\[\s*1001\s*,\s*2002\s*\]')) $logged
 
-    $batLeave = Invoke-Tool 'astral_battery_pick' '{"leave":true,"sn":5063}'
-    Assert-That 'astral_battery_pick(离开) 往返成功' ((-not $batLeave.IsError) -and ($batLeave.Text -match '已发送\(假游戏\)')) $batLeave.Text
+    $batLeave = Invoke-Tool 'aptmcp_battery_pick' '{"leave":true,"sn":5063}'
+    Assert-That 'aptmcp_battery_pick(离开) 往返成功' ((-not $batLeave.IsError) -and ($batLeave.Text -match '已发送\(假游戏\)')) $batLeave.Text
     $logged = Get-Content -LiteralPath $cmdLog -Raw -Encoding UTF8
     Assert-That '命令文件里 tool=battery_pick 且 leave=true' `
         (($logged -match '"tool"\s*:\s*"battery_pick"') -and ($logged -match '"leave"\s*:\s*true')) $logged
 
-    $batNoArg = Invoke-Tool 'astral_battery_pick' '{}'
-    Assert-That 'astral_battery_pick 缺 targetIds/leave 时报错(不下发)' ($batNoArg.IsError -eq $true) $batNoArg.Text
+    $batNoArg = Invoke-Tool 'aptmcp_battery_pick' '{}'
+    Assert-That 'aptmcp_battery_pick 缺 targetIds/leave 时报错(不下发)' ($batNoArg.IsError -eq $true) $batNoArg.Text
 
     # 占卜(5069): 带下标与不带参数(默认第 0 张)各走一次
     # 注意 fakegame.log 是**累积**日志(每个命令一行), 所以要只看最后一行
-    $div = Invoke-Tool 'astral_divination_pick' '{"index":1,"sn":5069}'
-    Assert-That 'astral_divination_pick(选下标) 往返成功' ((-not $div.IsError) -and ($div.Text -match '已发送\(假游戏\)')) $div.Text
+    $div = Invoke-Tool 'aptmcp_divination_pick' '{"index":1,"sn":5069}'
+    Assert-That 'aptmcp_divination_pick(选下标) 往返成功' ((-not $div.IsError) -and ($div.Text -match '已发送\(假游戏\)')) $div.Text
     $lastLine = @(Get-Content -LiteralPath $cmdLog -Encoding UTF8) | Select-Object -Last 1
     Assert-That '命令文件里 tool=divination_pick 且 index=1' `
         (($lastLine -match '"tool"\s*:\s*"divination_pick"') -and ($lastLine -match '"index"\s*:\s*1')) $lastLine
 
-    $divDef = Invoke-Tool 'astral_divination_pick' '{}'
-    Assert-That 'astral_divination_pick 不传参数也往返成功(默认第 0 张)' `
+    $divDef = Invoke-Tool 'aptmcp_divination_pick' '{}'
+    Assert-That 'aptmcp_divination_pick 不传参数也往返成功(默认第 0 张)' `
         ((-not $divDef.IsError) -and ($divDef.Text -match '已发送\(假游戏\)')) $divDef.Text
     $lastLine = @(Get-Content -LiteralPath $cmdLog -Encoding UTF8) | Select-Object -Last 1
     Assert-That '命令文件里 tool=divination_pick 且不带业务参数(默认第 0 张)' `
         (($lastLine -match '"tool"\s*:\s*"divination_pick"') -and ($lastLine -notmatch '"index"')) $lastLine
 
     # 赌场(5081 押注 / 5083 掷骰): 押注三种写法 + 不选边报错 + 掷骰
-    $gg = Invoke-Tool 'astral_gamble_guess' '{"guessCode":2,"sn":5081}'
-    Assert-That 'astral_gamble_guess(guessCode) 往返成功' ((-not $gg.IsError) -and ($gg.Text -match '已发送\(假游戏\)')) $gg.Text
+    $gg = Invoke-Tool 'aptmcp_gamble_guess' '{"guessCode":2,"sn":5081}'
+    Assert-That 'aptmcp_gamble_guess(guessCode) 往返成功' ((-not $gg.IsError) -and ($gg.Text -match '已发送\(假游戏\)')) $gg.Text
     $lastLine = @(Get-Content -LiteralPath $cmdLog -Encoding UTF8) | Select-Object -Last 1
     Assert-That '命令文件里 tool=gamble_guess 且 guessCode=2' `
         (($lastLine -match '"tool"\s*:\s*"gamble_guess"') -and ($lastLine -match '"guessCode"\s*:\s*2')) $lastLine
 
-    $gge = Invoke-Tool 'astral_gamble_guess' '{"guess":"even","sn":5081}'
-    Assert-That 'astral_gamble_guess(guess=even) 往返成功' ((-not $gge.IsError) -and ($gge.Text -match '已发送\(假游戏\)')) $gge.Text
+    $gge = Invoke-Tool 'aptmcp_gamble_guess' '{"guess":"even","sn":5081}'
+    Assert-That 'aptmcp_gamble_guess(guess=even) 往返成功' ((-not $gge.IsError) -and ($gge.Text -match '已发送\(假游戏\)')) $gge.Text
     $lastLine = @(Get-Content -LiteralPath $cmdLog -Encoding UTF8) | Select-Object -Last 1
     Assert-That '命令文件里 tool=gamble_guess 且 guess=even 原样落盘' `
         (($lastLine -match '"tool"\s*:\s*"gamble_guess"') -and ($lastLine -match '"guess"\s*:\s*"even"')) $lastLine
 
-    $ggNoArg = Invoke-Tool 'astral_gamble_guess' '{}'
-    Assert-That 'astral_gamble_guess 不选边就报错(要花星币, 不下发)' ($ggNoArg.IsError -eq $true) $ggNoArg.Text
+    $ggNoArg = Invoke-Tool 'aptmcp_gamble_guess' '{}'
+    Assert-That 'aptmcp_gamble_guess 不选边就报错(要花星币, 不下发)' ($ggNoArg.IsError -eq $true) $ggNoArg.Text
 
-    $gd = Invoke-Tool 'astral_gamble_dice' '{"sn":5083}'
-    Assert-That 'astral_gamble_dice 往返成功' ((-not $gd.IsError) -and ($gd.Text -match '已发送\(假游戏\)')) $gd.Text
+    $gd = Invoke-Tool 'aptmcp_gamble_dice' '{"sn":5083}'
+    Assert-That 'aptmcp_gamble_dice 往返成功' ((-not $gd.IsError) -and ($gd.Text -match '已发送\(假游戏\)')) $gd.Text
     $lastLine = @(Get-Content -LiteralPath $cmdLog -Encoding UTF8) | Select-Object -Last 1
     Assert-That '命令文件里 tool=gamble_dice 且不带业务参数' `
         (($lastLine -match '"tool"\s*:\s*"gamble_dice"') -and ($lastLine -notmatch '"guess')) $lastLine
 
     # 抽奖(5041): 指定号码 / 不传(让桥接按超时口径补)
-    $lp = Invoke-Tool 'astral_lottery_pick' '{"numbers":[3,5],"sn":5041}'
-    Assert-That 'astral_lottery_pick(指定号码) 往返成功' ((-not $lp.IsError) -and ($lp.Text -match '已发送\(假游戏\)')) $lp.Text
+    $lp = Invoke-Tool 'aptmcp_lottery_pick' '{"numbers":[3,5],"sn":5041}'
+    Assert-That 'aptmcp_lottery_pick(指定号码) 往返成功' ((-not $lp.IsError) -and ($lp.Text -match '已发送\(假游戏\)')) $lp.Text
     $lastLine = @(Get-Content -LiteralPath $cmdLog -Encoding UTF8) | Select-Object -Last 1
     Assert-That '命令文件里 tool=lottery_pick 且 numbers 原样(数组)' `
         (($lastLine -match '"tool"\s*:\s*"lottery_pick"') -and ($lastLine -match '"numbers"\s*:\s*\[\s*3\s*,\s*5\s*\]')) $lastLine
 
-    $lpDef = Invoke-Tool 'astral_lottery_pick' '{}'
-    Assert-That 'astral_lottery_pick 不传号码也往返成功(按超时口径补)' `
+    $lpDef = Invoke-Tool 'aptmcp_lottery_pick' '{}'
+    Assert-That 'aptmcp_lottery_pick 不传号码也往返成功(按超时口径补)' `
         ((-not $lpDef.IsError) -and ($lpDef.Text -match '已发送\(假游戏\)')) $lpDef.Text
     $lastLine = @(Get-Content -LiteralPath $cmdLog -Encoding UTF8) | Select-Object -Last 1
     Assert-That '命令文件里 tool=lottery_pick 且不带 numbers' `
         (($lastLine -match '"tool"\s*:\s*"lottery_pick"') -and ($lastLine -notmatch '"numbers"')) $lastLine
 
     # 追击地块(5033): 追人 / 停留 / 两个都不给就报错
-    $pp = Invoke-Tool 'astral_pursue_player' '{"playerId":2002,"sn":5033}'
-    Assert-That 'astral_pursue_player(追人) 往返成功' ((-not $pp.IsError) -and ($pp.Text -match '已发送\(假游戏\)')) $pp.Text
+    $pp = Invoke-Tool 'aptmcp_pursue_player' '{"playerId":2002,"sn":5033}'
+    Assert-That 'aptmcp_pursue_player(追人) 往返成功' ((-not $pp.IsError) -and ($pp.Text -match '已发送\(假游戏\)')) $pp.Text
     $lastLine = @(Get-Content -LiteralPath $cmdLog -Encoding UTF8) | Select-Object -Last 1
     Assert-That '命令文件里 tool=pursue_player 且 playerId 原样(64 位)' `
         (($lastLine -match '"tool"\s*:\s*"pursue_player"') -and ($lastLine -match '"playerId"\s*:\s*2002')) $lastLine
 
-    $ppStay = Invoke-Tool 'astral_pursue_player' '{"stay":true,"sn":5033}'
-    Assert-That 'astral_pursue_player(停留) 往返成功' ((-not $ppStay.IsError) -and ($ppStay.Text -match '已发送\(假游戏\)')) $ppStay.Text
+    $ppStay = Invoke-Tool 'aptmcp_pursue_player' '{"stay":true,"sn":5033}'
+    Assert-That 'aptmcp_pursue_player(停留) 往返成功' ((-not $ppStay.IsError) -and ($ppStay.Text -match '已发送\(假游戏\)')) $ppStay.Text
     $lastLine = @(Get-Content -LiteralPath $cmdLog -Encoding UTF8) | Select-Object -Last 1
     Assert-That '命令文件里 tool=pursue_player 且 stay=true' `
         (($lastLine -match '"tool"\s*:\s*"pursue_player"') -and ($lastLine -match '"stay"\s*:\s*true')) $lastLine
 
-    $ppNoArg = Invoke-Tool 'astral_pursue_player' '{}'
-    Assert-That 'astral_pursue_player 缺 playerId/stay 时报错(不下发)' ($ppNoArg.IsError -eq $true) $ppNoArg.Text
+    $ppNoArg = Invoke-Tool 'aptmcp_pursue_player' '{}'
+    Assert-That 'aptmcp_pursue_player 缺 playerId/stay 时报错(不下发)' ($ppNoArg.IsError -eq $true) $ppNoArg.Text
 
     # 助力投票(5309 两步): 选路(side / monsterId) + 确认 + 不选就报错
-    $avs = Invoke-Tool 'astral_assist_vote_select' '{"side":"left","sn":5309}'
-    Assert-That 'astral_assist_vote_select(side) 往返成功' ((-not $avs.IsError) -and ($avs.Text -match '已发送\(假游戏\)')) $avs.Text
+    $avs = Invoke-Tool 'aptmcp_assist_vote_select' '{"side":"left","sn":5309}'
+    Assert-That 'aptmcp_assist_vote_select(side) 往返成功' ((-not $avs.IsError) -and ($avs.Text -match '已发送\(假游戏\)')) $avs.Text
     $lastLine = @(Get-Content -LiteralPath $cmdLog -Encoding UTF8) | Select-Object -Last 1
     Assert-That '命令文件里 tool=assist_vote_select 且 side=left 原样落盘' `
         (($lastLine -match '"tool"\s*:\s*"assist_vote_select"') -and ($lastLine -match '"side"\s*:\s*"left"')) $lastLine
 
-    $avm = Invoke-Tool 'astral_assist_vote_select' '{"monsterId":8201301,"sn":5309}'
-    Assert-That 'astral_assist_vote_select(monsterId) 往返成功' ((-not $avm.IsError) -and ($avm.Text -match '已发送\(假游戏\)')) $avm.Text
+    $avm = Invoke-Tool 'aptmcp_assist_vote_select' '{"monsterId":8201301,"sn":5309}'
+    Assert-That 'aptmcp_assist_vote_select(monsterId) 往返成功' ((-not $avm.IsError) -and ($avm.Text -match '已发送\(假游戏\)')) $avm.Text
     $lastLine = @(Get-Content -LiteralPath $cmdLog -Encoding UTF8) | Select-Object -Last 1
     Assert-That '命令文件里 tool=assist_vote_select 且 monsterId 原样(64 位)' `
         (($lastLine -match '"tool"\s*:\s*"assist_vote_select"') -and ($lastLine -match '"monsterId"\s*:\s*8201301')) $lastLine
 
-    $avNoArg = Invoke-Tool 'astral_assist_vote_select' '{}'
-    Assert-That 'astral_assist_vote_select 缺 side/monsterId 时报错(不下发)' ($avNoArg.IsError -eq $true) $avNoArg.Text
+    $avNoArg = Invoke-Tool 'aptmcp_assist_vote_select' '{}'
+    Assert-That 'aptmcp_assist_vote_select 缺 side/monsterId 时报错(不下发)' ($avNoArg.IsError -eq $true) $avNoArg.Text
 
-    $avSure = Invoke-Tool 'astral_assist_vote_sure' '{"sn":5309}'
-    Assert-That 'astral_assist_vote_sure 往返成功' ((-not $avSure.IsError) -and ($avSure.Text -match '已发送\(假游戏\)')) $avSure.Text
+    $avSure = Invoke-Tool 'aptmcp_assist_vote_sure' '{"sn":5309}'
+    Assert-That 'aptmcp_assist_vote_sure 往返成功' ((-not $avSure.IsError) -and ($avSure.Text -match '已发送\(假游戏\)')) $avSure.Text
     $lastLine = @(Get-Content -LiteralPath $cmdLog -Encoding UTF8) | Select-Object -Last 1
     Assert-That '命令文件里 tool=assist_vote_sure 且不带业务参数' `
         (($lastLine -match '"tool"\s*:\s*"assist_vote_sure"') -and ($lastLine -notmatch '"side"')) $lastLine
 
     # ------------------------------ 4. 开关闸门 ------------------------------
     Write-Host '[smoke] --- 安全开关(control.json) ---'
-    $null = Invoke-Tool 'astral_control' '{"enableActions":false,"reason":"冒烟"}'
+    $null = Invoke-Tool 'aptmcp_control' '{"enableActions":false,"reason":"冒烟"}'
     $ctl = Get-Content -LiteralPath (Join-Path $bridge 'control.json') -Raw -Encoding UTF8 | ConvertFrom-Json
-    Assert-That 'astral_control 写只读开关' ($ctl.EnableActions -eq $false) ($ctl | ConvertTo-Json -Compress)
+    Assert-That 'aptmcp_control 写只读开关' ($ctl.EnableActions -eq $false) ($ctl | ConvertTo-Json -Compress)
     Assert-That 'control.json 保持 PascalCase(两侧契约)' ((Get-Content -LiteralPath (Join-Path $bridge 'control.json') -Raw) -match '"EnableActions"') ''
 
-    $null = Invoke-Tool 'astral_emergency_stop' '{"reason":"冒烟急停"}'
+    $null = Invoke-Tool 'aptmcp_emergency_stop' '{"reason":"冒烟急停"}'
     $ctl = Get-Content -LiteralPath (Join-Path $bridge 'control.json') -Raw -Encoding UTF8 | ConvertFrom-Json
-    Assert-That 'astral_emergency_stop 置 PauseActions' ($ctl.PauseActions -eq $true) ''
+    Assert-That 'aptmcp_emergency_stop 置 PauseActions' ($ctl.PauseActions -eq $true) ''
 
-    $null = Invoke-Tool 'astral_resume'
+    $null = Invoke-Tool 'aptmcp_resume'
     $ctl = Get-Content -LiteralPath (Join-Path $bridge 'control.json') -Raw -Encoding UTF8 | ConvertFrom-Json
-    Assert-That 'astral_resume 清 PauseActions' ($ctl.PauseActions -eq $false) ''
-    Assert-That 'astral_resume 不动只读开关' ($ctl.EnableActions -eq $false) ''
+    Assert-That 'aptmcp_resume 清 PauseActions' ($ctl.PauseActions -eq $false) ''
+    Assert-That 'aptmcp_resume 不动只读开关' ($ctl.EnableActions -eq $false) ''
 
     # ------------------------------ 5. 心跳过期必须拒绝下发 ------------------------------
     Write-Host '[smoke] --- 心跳过期保护 ---'
     Write-Heartbeat -AgeMs 60000
-    $stale = Invoke-Tool 'astral_move' '{"landId":7,"sn":5027}'
+    $stale = Invoke-Tool 'aptmcp_move' '{"landId":7,"sn":5027}'
     Assert-That '心跳过期时动作工具报错' ($stale.IsError -eq $true) $stale.Text
     Assert-That '错误里说明是心跳问题' ($stale.Text -match '心跳') $stale.Text
     Assert-That '心跳过期时没有留下命令文件' (@(Get-ChildItem $commands -Filter '*.json' -ErrorAction SilentlyContinue).Count -eq 0) ''
 
     Write-Heartbeat   # 恢复
-    $again = Invoke-Tool 'astral_move' '{"landId":11,"sn":5027}'
+    $again = Invoke-Tool 'aptmcp_move' '{"landId":11,"sn":5027}'
     Assert-That '心跳恢复后又能下发' ($again.Text -match '已发送\(假游戏\)') $again.Text
 }
 finally {
