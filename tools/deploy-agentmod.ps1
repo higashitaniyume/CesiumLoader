@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     构建并部署"AI agent 接管桥接"(AstralParty.AgentMod) + MCP server 到本机, 并打印 MCP 客户端配置。
 
@@ -20,8 +20,8 @@
       - 游戏目录多在 Program Files, 可能需要管理员身份运行; 部署前请先退出游戏。
       - 这个 mod **不在** tools\builtin-mods.json 里(发布包默认不带 AI 接管能力),
         所以它是"可选安装": 想用就部署, 不想用就删掉 mods\AstralParty.AgentMod\ 目录。
-      - 部署完记得确认动作总开关: enableActions 默认 true(能被 agent 操作)。
-        只想让 agent 看、不让它动, 用 astral_control 或直接改 mod 的 config.json 把 enableActions 设成 false。
+      - 部署完记得确认动作总开关: enableActions 默认 **false**(只读)。
+        想让 agent 动手操作，用 astral_control 或改 mod 的 config.json 把 enableActions 设成 true。
 
 .PARAMETER GameDir
     游戏 exe 所在目录(含 AstralParty_CN.exe 与 version.dll)。默认国服 Steam 安装路径。

@@ -13,6 +13,7 @@ using CesiumLoader.SDK.Speed;
 //                    状态/事件/命令/结果文件都写在那里, 所以必须如实声明这一位。
 // 不申请 ModifyGameState(内存改写)与 Camera/Input/UI: 这个 mod 只做"像玩家一样操作"。
 [assembly: ModManifest("AI Agent 桥接", "1.0.0", "CesiumLoader",
-    "把对局暴露成文件通道(bridge): 状态快照 + 事件流 + 原始动作流 + 命令执行, 供外部 MCP server 让 AI agent 接管对局",
+    "把对局暴露成文件通道(bridge): 状态快照 + 事件流 + 原始动作流 + 命令执行, 供外部 MCP server 让 AI agent 接管对局（默认只读，enableActions=false）",
     Permissions = ModPermission.ReadGameState | ModPermission.GameActions | ModPermission.SpeedHack | ModPermission.FileWrite | ModPermission.FileSystem,
-    SdkVersion = "2.3.0")]
+    SdkVersion = "4.2.1",
+    Platforms = ModPlatform.Windows)]

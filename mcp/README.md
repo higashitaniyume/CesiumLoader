@@ -35,7 +35,7 @@ mcp\
 │   └── AstralParty.AgentMod.json         ← sidecar(id/版本/权限)
 ├── AstralParty.Mcp.Core\                ← MCP 协议 + 工具面(net8.0 类库, 零 NuGet 依赖)
 │   ├── McpServer.cs                      ← 手写 JSON-RPC 2.0 / stdio(initialize/tools/list/tools/call…)
-│   ├── AstralToolHost.cs                 ← 38 个 astral_* 工具(name/title/schema/annotations/dispatch)
+│   ├── AstralToolHost.cs                 ← 43 个 astral_* 工具(38 对局 + 5 astral_dev_* 开发诊断)
 │   └── AgentBridgeClient.cs              ← 读写桥接目录 + 命令往返 + 开关控制
 └── AstralParty.Mcp\                     ← stdio 可执行入口(AstralParty.Mcp.exe)
 ```
@@ -123,7 +123,7 @@ dotnet build mcp\AstralParty.Mcp\AstralParty.Mcp.csproj -c Release
 
 一键部署脚本：`tools\deploy-agentmod.ps1`（构建 → 拷贝到游戏目录 → 打印 MCP 客户端配置片段）。
 
-## 工具一览（38 个）
+## 工具一览（43 个）
 
 读（只读，不改游戏）：
 
@@ -134,6 +134,11 @@ dotnet build mcp\AstralParty.Mcp\AstralParty.Mcp.csproj -c Release
 | `astral_pending` | 只取"待响应窗口"，含候选(带价格/售罄/免费)、剩余时间、可用的操作列表 |
 | `astral_events` | 最近 N 条事件 |
 | `astral_actions` | 最近 N 条自己发过的动作 + 回执 |
+| `astral_dev_mods` | 查询游戏内 `ModRegistry` 模组状态、配置键数与最近错误 |
+| `astral_dev_diagnostics` | 主线程采集 `SdkDiagnostics.DumpJson()` 完整诊断快照 |
+| `astral_dev_inspect_ui` | 主线程实时检视当前 FairyGUI `GRoot` 窗口与组件树 |
+| `astral_dev_logs` | 进程外读取加载器最新会话引导与错误日志 |
+| `astral_dev_shell` | 向原生 Debug Shell 管道发送只读或热改配置命令 |
 
 写（会动游戏，全部走服务器合法 C2S）：
 

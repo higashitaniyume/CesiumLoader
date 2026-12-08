@@ -7,17 +7,11 @@ using CesiumLoader.SDK.Gameplay;
 using CesiumLoader.SDK.Mods;
 using CesiumLoader.SDK.Speed;
 using CesiumLoader.SDK.UserInterface;
-using Core.Net;
-using GameLogic;
-using party.model;
-using party.protocol;
-using Tools;
 
 namespace AstralParty.AgentMod.Bridge
 {
     /// <summary>
-    /// 命令执行: 把外部 MCP server 下发的命令翻译成 SDK 的 <see cref="GameActions"/> 调用,
-    /// 以及 GameActions 没封装的那几个窗口(商店 / ATM / 筹码地块)的直接 RPC 调用。
+    /// 命令执行: 把外部 MCP server 下发的命令翻译成 SDK 的 <see cref="GameActions"/> 调用。
     ///
     /// 位置很关键: 全部方法都必须在**主线程**调用(由 mod 的 OnUpdate 驱动),
     /// 与玩家手动点 UI 走同一条 C2S 链路, 服务器按正常规则处理。
@@ -337,13 +331,16 @@ namespace AstralParty.AgentMod.Bridge
                 foreach (int v in cmd.GetIntList("targetIds")) targetIds.Add(v);
             }
             List<int> landIds = cmd.Has("landIds") ? cmd.GetIntList("landIds") : null;
+            List<int> buildingIds = cmd.Has("buildingIds") ? cmd.GetIntList("buildingIds") : null;
             int effectIndex = cmd.GetInt("effectIndex", 0);
 
             long? sn = ResolveSn(cmd, AgentPendingKind.CardChoice);
-            if (!GameActions.UseEffectCard(cardId, targetIds, landIds, effectIndex, sn)) return NotSent(cmd, "效果牌");
+            if (!GameActions.UseEffectCard(cardId, targetIds, landIds, buildingIds, effectIndex, sn))
+                return NotSent(cmd, "效果牌");
             OnSent(sn);
             return Done(cmd, started, "已发送 效果牌 UseEffectCard(cardId=" + cardId +
-                ", targets=[" + Join(targetIds) + "], lands=[" + Join(landIds) + "], effect=" + effectIndex +
+                ", targets=[" + Join(targetIds) + "], lands=[" + Join(landIds) +
+                "], buildings=[" + Join(buildingIds) + "], effect=" + effectIndex +
                 ", sn=" + Show(sn) + ")");
         }
 
@@ -485,7 +482,7 @@ namespace AstralParty.AgentMod.Bridge
                 ", eventId=" + window[index] + ", sn=" + Show(sn) + ")");
         }
 
-        // ============================== 商店 / ATM / 筹码地块(GameActions 未封装, 直接走 RPC) ==============================
+        // ============================== 商店 / ATM / 筹码地块(全部经 SDK GameActions 发送) ==============================
 
         /// <summary>
         /// 卡牌商店购买 / 离店。indexes 是**槽位下标**(不是卡牌 id), 空 = 空手离店。
@@ -507,30 +504,17 @@ namespace AstralParty.AgentMod.Bridge
             }
 
             long? sn = ResolveSn(cmd, AgentPendingKind.Shop);
-            long useSn = sn.HasValue ? sn.Value : 0;
             bool close = indexes.Count == 0;
-
-            var net = MonoSingletonProvider<NetManager>.inst;
-            if (net == null || net.RPC == null) return NotSent(cmd, "商店购买(网络未就绪)");
-
-            if (pve)
-            {
-                var req = new PVEShopBuyC2S { Info = MakeInfo(useSn), AssistPlayer = 0, IsClose = close };
-                foreach (int i in indexes) req.BuyCards.Add(i);
-                net.RPC.PVEShopBuyC2S.PVEShopBuyC2SCall(req);
-            }
-            else
-            {
-                var req = new ShopBuyC2S { Info = MakeInfo(useSn) };
-                foreach (int i in indexes) req.BuyCards.Add(i);
-                net.RPC.ShopBuyC2S.ShopBuyC2SCall(req);
-            }
+            bool ok = pve
+                ? GameActions.PveShopBuy(indexes, close, sn)
+                : GameActions.ShopBuy(indexes, sn);
+            if (!ok) return NotSent(cmd, "商店购买");
 
             OnSent(sn);
             var mode = pve ? "PVE" : "PVP";
             return Done(cmd, started, close
-                ? "已发送 " + mode + " 商店离店(空手), sn=" + useSn
-                : "已发送 " + mode + " 商店购买 BuyCards=[" + Join(indexes) + "], sn=" + useSn);
+                ? "已发送 " + mode + " 商店离店(空手), sn=" + Show(sn)
+                : "已发送 " + mode + " 商店购买 BuyCards=[" + Join(indexes) + "], sn=" + Show(sn));
         }
 
         /// <summary>ATM 转账: PVE 商店里的"给队友转 5 星币", 复用 PVEShopBuyC2S(AssistPlayer=目标)。</summary>
@@ -546,16 +530,10 @@ namespace AstralParty.AgentMod.Bridge
             if (!pve) return BadArgs(cmd, "这是 PVP 商店(5029): 没有 ATM 转账, 只能买/离店");
 
             long? sn = ResolveSn(cmd, AgentPendingKind.Shop);
-            long useSn = sn.HasValue ? sn.Value : 0;
-
-            var net = MonoSingletonProvider<NetManager>.inst;
-            if (net == null || net.RPC == null) return NotSent(cmd, "ATM 转账(网络未就绪)");
-
-            var req = new PVEShopBuyC2S { Info = MakeInfo(useSn), AssistPlayer = targetId, IsClose = false };
-            net.RPC.PVEShopBuyC2S.PVEShopBuyC2SCall(req);
+            if (!GameActions.AtmTransfer(targetId, sn)) return NotSent(cmd, "ATM 转账");
 
             // 转账不结束商店窗口(还能继续买), 所以不取消倒计时
-            return Done(cmd, started, "已发送 ATM 转账 AssistPlayer=" + targetId + ", sn=" + useSn);
+            return Done(cmd, started, "已发送 ATM 转账 AssistPlayer=" + targetId + ", sn=" + Show(sn));
         }
 
         /// <summary>
@@ -572,19 +550,9 @@ namespace AstralParty.AgentMod.Bridge
 
             long? sn = ResolveSn(cmd, AgentPendingKind.BuyRelic);
             long useSn = sn.HasValue ? sn.Value : windowSn;
+            if (!GameActions.BuyRelic(confirm, useSn)) return NotSent(cmd, "买筹码");
 
-            var net = MonoSingletonProvider<NetManager>.inst;
-            if (net == null || net.RPC == null) return NotSent(cmd, "买筹码(网络未就绪)");
-
-            var req = new BuyRelicC2S
-            {
-                Info = MakeInfo(useSn),
-                Select = confirm ? 2 : 0,
-                Exit = true
-            };
-            net.RPC.BuyRelicC2S.BuyRelicC2SCall(req);
-
-            OnSent(sn);
+            OnSent(useSn);
             return Done(cmd, started, confirm
                 ? "已发送 买下筹码 BuyRelic(Select=2), sn=" + useSn
                 : "已发送 放弃筹码(离开) BuyRelic(Select=0), sn=" + useSn);
@@ -1058,16 +1026,6 @@ namespace AstralParty.AgentMod.Bridge
         }
 
         // ============================== 辅助 ==============================
-
-        /// <summary>与 SDK 的 GameActions.MakeInfo 完全一致(它是 private, 这里复制一份)。</summary>
-        private static ActionInfo MakeInfo(long sn)
-        {
-            return new ActionInfo
-            {
-                Sn = sn,
-                UseTime = OperationTimer.GetExtraTime()
-            };
-        }
 
         /// <summary>
         /// 解析这条命令该用哪个 sn: agent 显式给的优先, 否则按窗口类型查 PendingTracker。

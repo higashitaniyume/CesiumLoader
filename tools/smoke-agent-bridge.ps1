@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
   AI 接管桥接的离线端到端冒烟: 真的 AstralParty.Mcp.exe + 假游戏。
 
@@ -232,7 +232,11 @@ try {
 
     $list = Invoke-Mcp -Method 'tools/list' -Params ([ordered]@{})
     $tools = @($list.result.tools)
-    Assert-That 'tools/list 返回 38 个工具' ($tools.Count -eq 38) "实际 $($tools.Count)"
+    Assert-That 'tools/list 返回 43 个工具(38 对局 + 5 开发诊断)' ($tools.Count -eq 43) "实际 $($tools.Count)"
+    Assert-That '包含 5 个 astral_dev_* 只读开发诊断工具' `
+        (((@($tools.name) -contains 'astral_dev_mods') -and (@($tools.name) -contains 'astral_dev_diagnostics') -and
+          (@($tools.name) -contains 'astral_dev_inspect_ui') -and (@($tools.name) -contains 'astral_dev_logs') -and
+          (@($tools.name) -contains 'astral_dev_shell'))) ''
     Assert-That '工具名统一 astral_ 前缀' (@($tools | Where-Object { $_.name -notlike 'astral_*' }).Count -eq 0) ''
     Assert-That '包含 astral_move 与 astral_emergency_stop' `
         ((@($tools.name) -contains 'astral_move') -and (@($tools.name) -contains 'astral_emergency_stop')) ''

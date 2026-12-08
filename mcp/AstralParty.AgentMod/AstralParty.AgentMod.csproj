@@ -13,6 +13,9 @@
   <ItemGroup>
     <!-- SDK: 生命周期 / 事件 / 数据访问 / 操作 / 名字解析 / 变速 -->
     <ProjectReference Include="..\..\loader\CesiumLoader.SDK\CesiumLoader.SDK.csproj" />
+    <ProjectReference Include="..\..\loader\CesiumLoader.Analyzers\CesiumLoader.Analyzers.csproj"
+                      OutputItemType="Analyzer"
+                      ReferenceOutputAssembly="false" />
   </ItemGroup>
 
   <ItemGroup>

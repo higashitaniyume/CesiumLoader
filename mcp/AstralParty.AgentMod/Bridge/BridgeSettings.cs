@@ -72,25 +72,64 @@ namespace AstralParty.AgentMod.Bridge
             return s;
         }
 
-        /// <summary>把默认值写进 config.json(首次运行时), 并留下自解释的说明字段。</summary>
-        public static void WriteDefaults(ModConfig config, string agentDir)
+        /// <summary>供 apcsm sync 离线调用及模组初始化调用：补全默认配置与四语言说明。</summary>
+        [ModConfigDefaults]
+        public static bool PopulateDefaults(ModConfig config)
         {
-            if (config == null) return;
+            return WriteDefaults(config, null);
+        }
+
+        /// <summary>把默认值与四语言说明补进 config.json（保留已有键的用户值）。</summary>
+        public static bool WriteDefaults(ModConfig config, string agentDir)
+        {
+            if (config == null) return false;
+            bool changed = false;
             try
             {
-                if (config.Has("agentDir")) return;
-                config.Set("_说明", "AI Agent 桥接(实验性/未完成, 真机只验过只读链路)。桥接目录放 state.json/events.jsonl/actions.jsonl/commands/。**默认只读**: enableActions=false 时任何操作都拒绝执行; 想放开动作要自己改成 true 并自负风险。");
-                config.Set("agentDir", agentDir ?? string.Empty);
-                config.Set("enableActions", false);
-                config.Set("pauseActions", false);
-                config.Set("dryRun", false);
-                config.Set("stateIntervalMs", 250);
-                config.Set("pollIntervalMs", 120);
-                config.Set("logEvents", true);
-                config.Set("logActions", true);
-                config.Save();
+                changed |= config.SetDefault("agentDir", agentDir ?? string.Empty, ConfigDoc.Of(
+                    "可选自定义桥接目录；留空时自动使用 CESIUM_AGENT_DIR 或 %LocalAppData%\\AstralParty_ModLoader\\agent。",
+                    "可選自訂橋接目錄；留空時自動使用 CESIUM_AGENT_DIR 或 %LocalAppData%\\AstralParty_ModLoader\\agent。",
+                    "Optional custom bridge directory; leave empty to use CESIUM_AGENT_DIR or %LocalAppData%\\AstralParty_ModLoader\\agent.",
+                    "任意のブリッジディレクトリ；空の場合は CESIUM_AGENT_DIR または %LocalAppData%\\AstralParty_ModLoader\\agent を使用します。"));
+                changed |= config.SetDefault("enableActions", false, ConfigDoc.Of(
+                    "动作总开关（默认 false 只读）：false 时拒绝一切对局操作仅保留状态与诊断读取；设为 true 才允许外部 MCP 发送合法操作。",
+                    "動作總開關（預設 false 只讀）：false 時拒絕一切對局操作僅保留狀態與診斷讀取；設為 true 才允許外部 MCP 發送合法操作。",
+                    "Master action switch (default false = read-only): rejects gameplay actions until explicitly set to true.",
+                    "操作マスタースイッチ（既定 false = 読み取り専用）：true に変更するまでゲーム内操作を拒否します。"));
+                changed |= config.SetDefault("pauseActions", false, ConfigDoc.Of(
+                    "急停开关：为 true 时暂停执行动作命令（可由 astral_emergency_stop / astral_resume 控制）。",
+                    "急停開關：為 true 時暫停執行動作命令（可由 astral_emergency_stop / astral_resume 控制）。",
+                    "Emergency pause switch: when true, pauses action execution without disabling read-only inspection.",
+                    "緊急停止スイッチ：true の間は読み取りを維持したままアクション実行を一時停止します。"));
+                changed |= config.SetDefault("dryRun", false, ConfigDoc.Of(
+                    "演练模式：为 true 时解析并校验命令但不实际向服务器发送 C2S 请求。",
+                    "演練模式：為 true 時解析並校驗命令但不實際向伺服器發送 C2S 請求。",
+                    "Dry-run mode: validates commands without sending C2S requests to the game server.",
+                    "ドライランモード：コマンド検証のみを行い、サーバーへ C2S リクエストを送信しません。"));
+                changed |= config.SetDefault("stateIntervalMs", 250, ConfigDoc.Of(
+                    "写入 state.json 局面快照的间隔（毫秒，范围 50–5000，默认 250）。",
+                    "寫入 state.json 局面快照的間隔（毫秒，範圍 50–5000，預設 250）。",
+                    "Interval in milliseconds for writing state.json snapshots (50–5000, default 250).",
+                    "state.json スナップショットの書き出し間隔（ミリ秒、50～5000、既定 250）。"));
+                changed |= config.SetDefault("pollIntervalMs", 120, ConfigDoc.Of(
+                    "主线程轮询 commands 目录的间隔（毫秒，范围 20–2000，默认 120）。",
+                    "主執行緒輪詢 commands 目錄的間隔（毫秒，範圍 20–2000，預設 120）。",
+                    "Main-thread polling interval for incoming commands in milliseconds (20–2000, default 120).",
+                    "メインスレッドで commands ディレクトリをポーリングする間隔（ミリ秒、20～2000、既定 120）。"));
+                changed |= config.SetDefault("logEvents", true, ConfigDoc.Of(
+                    "是否记录 SDK 强类型对局事件到 events.jsonl。",
+                    "是否記錄 SDK 強型別對局事件到 events.jsonl。",
+                    "Whether to append strongly-typed SDK gameplay events to events.jsonl.",
+                    "SDK の型付きゲームイベントを events.jsonl に記録するかどうか。"));
+                changed |= config.SetDefault("logActions", true, ConfigDoc.Of(
+                    "是否记录服务器 1002 原始动作流到 actions.jsonl 与 state.json。",
+                    "是否記錄伺服器 1002 原始動作流到 actions.jsonl 與 state.json。",
+                    "Whether to record raw server 1002 actions to actions.jsonl and recent snapshots.",
+                    "サーバー 1002 の生アクションストリームを actions.jsonl と state.json に記録するかどうか。"));
+                if (changed) config.Save();
             }
             catch { }
+            return changed;
         }
 
         /// <summary>读 control.json(存在就覆盖运行时开关)。</summary>

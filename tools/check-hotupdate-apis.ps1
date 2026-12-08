@@ -47,8 +47,8 @@ $forbidden = @(
     @{ Pattern = '\bMonitor\.TryEnter\b';                   Why = 'Monitor.TryEnter 在热更环境被 AOT 裁剪(请改用标准 lock 语句)' }
 )
 
-# 扫描范围: SDK + Bootstrap + 全部内置模组(与打包时的模组清单一致)。
-$roots = @('loader\CesiumLoader.SDK', 'loader\CesiumLoader.Bootstrap')
+# 扫描范围: SDK + Bootstrap + 全部内置模组 + AI Agent 桥接(仅 mod 侧源码，排除 server-only 分片)。
+$roots = @('loader\CesiumLoader.SDK', 'loader\CesiumLoader.Bootstrap', 'mcp\AstralParty.AgentMod')
 $builtInMods = @(
     (Get-Content (Join-Path $PSScriptRoot 'builtin-mods.json') -Raw | ConvertFrom-Json) |
         ForEach-Object { [string]$_ }
@@ -56,6 +56,9 @@ $builtInMods = @(
 foreach ($mod in $builtInMods) { $roots += "mods\$mod" }
 
 $files = @()
+if (Test-Path -LiteralPath 'mcp\Shared\AgentBridgeLayout.cs') {
+    $files += Get-Item -LiteralPath 'mcp\Shared\AgentBridgeLayout.cs'
+}
 foreach ($root in $roots) {
     if (-not (Test-Path -LiteralPath $root)) { continue }
     $files += Get-ChildItem -LiteralPath $root -Recurse -File -Filter '*.cs' |

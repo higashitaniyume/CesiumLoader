@@ -6,6 +6,7 @@ using AstralParty.Agent;
 using AstralParty.AgentMod.Bridge;
 using CesiumLoader.SDK.Configuration;
 using CesiumLoader.SDK.Gameplay;
+using CesiumLoader.SDK.Manifests;
 using CesiumLoader.SDK.Mods;
 using CesiumLoader.SDK.Scenes;
 using UnityEngine.SceneManagement;
@@ -17,6 +18,7 @@ namespace AstralParty.AgentMod
     {
         public static void Main()
         {
+            SdkManifest.ExportSidecar();
             ModBase.Run(new AgentBridgeModule());
         }
     }
@@ -59,6 +61,8 @@ namespace AstralParty.AgentMod
         private long _nextHeartbeatAt;
         private long _nextControlAt;
 
+        private Action<party.model.Battle> _onBattleUpdate;
+        private Action<long, IReadOnlyList<party.model.CardInfo>> _onHandChanged;
         private bool _eventsSubscribed;
 
         public override string Name { get { return "AI Agent 桥接"; } }
@@ -68,7 +72,7 @@ namespace AstralParty.AgentMod
         {
             _settings = BridgeSettings.FromConfig(Config);
             _root = string.IsNullOrEmpty(_settings.AgentDir) ? AgentBridgeLayout.ResolveRoot() : _settings.AgentDir;
-            BridgeSettings.WriteDefaults(Config, _root);
+            BridgeSettings.WriteDefaults(Config, null);
 
             _startedAtMs = AgentBridgeLayout.NowMs();
             _tracker = new PendingTracker();
@@ -142,17 +146,39 @@ namespace AstralParty.AgentMod
             try
             {
                 var extra = new Dictionary<string, object>();
-                try { extra["Scene"] = scene.name; } catch { }
+                string sceneName = SafeSceneName();
+                if (!string.IsNullOrEmpty(sceneName)) extra["Scene"] = sceneName;
                 _journal.AddEvent("SceneLoaded", 0, extra);
                 WriteState(false);
             }
             catch { }
         }
 
+        public override void OnConfigChanged()
+        {
+            try
+            {
+                var next = BridgeSettings.FromConfig(Config);
+                if (next == null) return;
+                _settings = next;
+                _root = string.IsNullOrEmpty(_settings.AgentDir) ? AgentBridgeLayout.ResolveRoot() : _settings.AgentDir;
+                _settings.ApplyControl(_root);
+                _runner = new CommandRunner(_settings, _tracker, SelfIdReader);
+                Log.Info("AI Agent 桥接配置已热重载: enableActions=" + _settings.EnableActions +
+                         ", pauseActions=" + _settings.PauseActions +
+                         ", dryRun=" + _settings.DryRun);
+            }
+            catch (Exception e)
+            {
+                Log.ReportCrash("AgentBridge/OnConfigChanged", e);
+            }
+        }
+
         public override void OnUnload()
         {
             try
             {
+                UnsubscribeEvents();
                 _observer?.Unsubscribe();
                 _journal?.Flush(_root, _settings.MaxJournalBytes);
                 WriteState(true);
@@ -166,8 +192,8 @@ namespace AstralParty.AgentMod
         // ============================== 事件订阅 ==============================
 
         /// <summary>
-        /// 订阅 SDK 的强类型事件, 全部只做"入队"(回调可能来自网络线程)。
-        /// 不反订阅: mod 在进程内只初始化一次, 订阅随进程结束; 若将来支持热重载需要补 Unsubscribe。
+        /// 订阅 SDK 的强类型事件, 全部只做"入队"(回调可能来自网络线程),
+        /// 并显式启动 <see cref="GameEvents.StartAutoHook"/> 以确保单独加载本 mod 时也会挂钩 RPC。
         /// </summary>
         private void SubscribeEvents()
         {
@@ -188,21 +214,45 @@ namespace AstralParty.AgentMod
                 GameEvents.RelicSelected += OnRelicSelected;
                 GameEvents.RelicsSynced += OnRelicsSynced;
 
-                // 这两个事件的负载类型来自游戏程序集, 用 lambda 让编译器推断, 免得在这里写死类型名
-                GameEvents.BattleUpdate += b => _journal.AddEvent("BattleUpdate", 0, null);
-                GameEvents.HandChanged += (pid, cards) =>
+                // 这两个事件的负载类型来自游戏程序集, 保存委托以便卸载时退订
+                _onBattleUpdate = b => _journal.AddEvent("BattleUpdate", 0, null);
+                _onHandChanged = (pid, cards) =>
                 {
                     var extra = new Dictionary<string, object>();
                     try { extra["Count"] = cards == null ? 0 : cards.Count; } catch { }
                     _journal.AddEvent("HandChanged", pid, extra);
                 };
+                GameEvents.BattleUpdate += _onBattleUpdate;
+                GameEvents.HandChanged += _onHandChanged;
 
+                GameEvents.StartAutoHook();
                 _eventsSubscribed = true;
             }
             catch (Exception e)
             {
                 Log.ReportCrash("AgentBridge/SubscribeEvents", e);
             }
+        }
+
+        private void UnsubscribeEvents()
+        {
+            if (!_eventsSubscribed) return;
+            try { GameEvents.CardUsed -= OnCardUsed; } catch { }
+            try { GameEvents.NoCard -= OnNoCard; } catch { }
+            try { GameEvents.EffectCardUsed -= OnEffectCardUsed; } catch { }
+            try { GameEvents.SkillUsed -= OnSkillUsed; } catch { }
+            try { GameEvents.QuickCardUsed -= OnQuickCardUsed; } catch { }
+            try { GameEvents.DiceResult -= OnDiceResult; } catch { }
+            try { GameEvents.Move -= OnMove; } catch { }
+            try { GameEvents.BattleDice -= OnBattleDice; } catch { }
+            try { GameEvents.RewardCardSelected -= OnRewardCardSelected; } catch { }
+            try { GameEvents.ShopCandidates -= OnShopCandidates; } catch { }
+            try { GameEvents.RelicCandidates -= OnRelicCandidates; } catch { }
+            try { GameEvents.RelicSelected -= OnRelicSelected; } catch { }
+            try { GameEvents.RelicsSynced -= OnRelicsSynced; } catch { }
+            if (_onBattleUpdate != null) { try { GameEvents.BattleUpdate -= _onBattleUpdate; } catch { } _onBattleUpdate = null; }
+            if (_onHandChanged != null) { try { GameEvents.HandChanged -= _onHandChanged; } catch { } _onHandChanged = null; }
+            _eventsSubscribed = false;
         }
 
         private void OnCardUsed(long pid, int cardId, int remain) { _journal.AddEvent("CardUsed", pid, Pack("CardId", cardId, "RemainHand", remain)); }
