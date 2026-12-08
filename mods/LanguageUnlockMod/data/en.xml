@@ -7,6 +7,7 @@
   <string name="lv54en7xbnngd-n37_bnng" mz="btn_Transfer">Return to the store</string>
   <string name="lv54en7xbnngd-n29_qpnt" mz="n29">Hide</string>
   <string name="lv54en7xbnngd-n30_qpnt" mz="n30">Show</string>
+  <string name="iepldke7x20l20-n74_drr5" mz="btn_GameProgression">Progression Guide</string>
   <string name="iepldke7x20l20-n71_mdt4" mz="btn_RefreshSkin">Change</string>
   <string name="iepldke7x20l20-n23_zhzt" mz="btn_Data">Stats</string>
   <string name="iepldke7x20l20-n24_zhzt" mz="btn_Battle">Match</string>
@@ -33,6 +34,8 @@
   <string name="iepldke7zhzti-n23_lw7s" mz="btn_ReplaySave">Save</string>
   <string name="iepldke7zhztv-n21_mdt4" mz="n21">-WIN-</string>
   <string name="iepldke7zhztv-n22_mdt4" mz="n22">-LOSE-</string>
+  <string name="iepldke7pnol35-n46_pnol" mz="n46">Progression Guide</string>
+  <string name="iepldke7f3tl14-n46_pnol" mz="n46">Custom</string>
   <string name="iepldke7hni02-n9_f3tl" mz="btn_Sure">Confirm</string>
   <string name="iepldke77h6s24-n66_7h6s" mz="title">Confirm</string>
   <string name="vckl96ksbakuq-n22_ru20" mz="btn_TaskToggle">Overview</string>
@@ -106,6 +109,26 @@
   <string name="1pgen0em6brr19-n160_i817" mz="n160">Claimed</string>
   <string name="inpepupsk0vv0-n13_l38o" mz="txt_activityTime">Event Time Remaining: {time=XX Days XX Hours}</string>
   <string name="inpepupsk0vv6-n11_micc" mz="title">Go Get It</string>
+  <string name="f3f7m7vnacg001-n2_confirm" mz="title">Confirm</string>
+  <string name="f3f7m7vnbf1u1-n11_acgi" mz="txt_Duplicate">Duplicate</string>
+  <string name="f3f7m7vnbf1u1-n4_acgi" mz="txt_Transform">Duplicate converted into {count=3}</string>
+  <string name="fvr0c7p3bf1u0-n3_acc" mz="txt_Title">Pixel Card Showdown</string>
+  <string name="fvr0c7p3bf1u0-n4_acc" mz="txt_Date">12.31—01.27</string>
+  <string name="fvr0c7p3acc004-n4_compose" mz="txt_CostTitle">Cost</string>
+  <string name="fvr0c7p3acc004-n3_compose" mz="title">Craft</string>
+  <string name="fvr0c7p3acc005-n1_albumReward" mz="txt_Locked">Completion Reward</string>
+  <string name="fvr0c7p3acc005-n2_albumReward" mz="txt_Claimable">Claim Rewards</string>
+  <string name="fvr0c7p3acc005-n3_albumReward" mz="txt_Claimed">Claimed</string>
+  <string name="fvr0c7p3acc00g-n1_nav" mz="title">Next Album</string>
+  <string name="fvr0c7p3acc00e-n1_nav" mz="title">Album Overview</string>
+  <string name="fvr0c7p3acc00f-n1_nav" mz="title">Previous Album</string>
+  <string name="fvr0c7p3acc008-n157_thbm" mz="txt_Claim">Claim</string>
+  <string name="fvr0c7p3acc008-n165_8fw5" mz="txt_Go">Go Complete</string>
+  <string name="fvr0c7p3acc002-n7_album" mz="txt_CollectedTotal">/{count=8} Collected</string>
+  <string name="fvr0c7p3acc003-n3_card" mz="txt_Unowned">Not Obtained</string>
+  <string name="fvr0c7p3acc007-n32_ot0w" mz="txt_RefreshType">Daily Refresh</string>
+  <string name="fvr0c7p3acc00a-n1_total" mz="txt_Title">Collection Milestone Rewards</string>
+  <string name="fvr0c7p3acc00a-n3_total" mz="txt_CollectedTotal">/{count=32} Collected</string>
   <string name="hconmwfcy9qn7-n14_y9qn" mz="n14">New Character, Usable for a Limited Time!</string>
   <string name="hconmwfcy9qn8-n7_vjqj" mz="n7">Basic Rewards</string>
   <string name="hconmwfcy9qn8-n8_vjqj" mz="n8">Advanced Rewards</string>
@@ -213,14 +236,17 @@ Tap to Enter</string>
   <string name="rel5h9izuytmd-n156_thbm" mz="n156">Ongoing</string>
   <string name="rel5h9izuytmd-n157_thbm" mz="n157">Claim</string>
   <string name="rel5h9izuytm1-n22_ru20" mz="btn_TaskToggle">Overview</string>
-  <string name="rx1j3reajos31a-n4_dzvf" mz="txt_title">Phase {level}</string>
   <string name="rx1j3reajos31a-n11_i817" mz="txt_finalRewardName">Item Name ×1</string>
   <string name="rx1j3reajos31a-n12_i817" mz="txt_rewardLevelTip">Rewards for Completing This Phase</string>
   <string name="rx1j3reajos31a-n3_dzvf" mz="btn_finalReward">Receive</string>
-  <string name="rx1j3reajos31a-n15_gzhq" mz="n15">View All Rewards</string>
-  <string name="rx1j3readzvf4-n156_thbm" mz="n156">Ongoing</string>
+  <string name="rx1j3reajos31a-n20_drr5" mz="btn_GetAllReward">Claim All</string>
+  <string name="rx1j3reajos31a-n21_drr5" mz="btn_GameProgression">Progression Guide</string>
+  <string name="rx1j3reapnol1m-n11_micc" mz="title">Confirm</string>
+  <string name="rx1j3reapnol1j-n27_pnol" mz="n27">Current</string>
+  <string name="rx1j3reapnol1o-n29_pnol" mz="n29">View All Rewards</string>
   <string name="rx1j3readzvf4-n157_thbm" mz="n157">Claim</string>
   <string name="rx1j3readzvf4-n160_i817" mz="n160">Claimed</string>
+  <string name="rx1j3readzvf4-n161_pnol" mz="n161">Go Complete</string>
   <string name="n11275v8l38o1m-n1_l38o" mz="n1">Back</string>
   <string name="n11275v8jqroc-n156_thbm" mz="n156">Ongoing</string>
   <string name="n11275v8jqroc-n157_thbm" mz="n157">Claim</string>
@@ -256,8 +282,8 @@ Tap to Enter</string>
   <string name="begz6gfv7vwm13-n13_xup8" mz="btn_Gacha_Detail">Detail</string>
   <string name="begz6gfv7vwm13-n14_xup8" mz="btn_Gacha_Recoard">Record</string>
   <string name="begz6gfv7vwmh-n58_ot0w" mz="txt_NextTime">Opens Next Season</string>
-  <string name="begz6gfv7vwmh-n6_xup8" mz="n6">Tasks</string>
   <string name="begz6gfv7vwmh-n69_ru20" mz="btn_TaskToggle">Overview</string>
+  <string name="begz6gfv7vwmh-n6_xup8" mz="n6">Tasks</string>
   <string name="begz6gfvok4t1m-n157_thbm" mz="n157">Claim</string>
   <string name="begz6gfvok4t1m-n165_8fw5" mz="n165">Go Complete</string>
   <string name="begz6gfv7vwm1-n85_ch0q" mz="txt_LeftName">Amakawa Souri </string>
@@ -273,7 +299,7 @@ Tap to Enter</string>
   <string name="6dt5s4htqw8hv-n186_v1vk" mz="n186">Claim</string>
   <string name="7lignf1bizzn0-n19_z8qc" mz="n19">Character Trial</string>
   <string name="7lignf1bizzn0-n8_z8qc" mz="txt_Time">Time Remaining: 10 Days 20 Hours</string>
-  <string name="7lignf1bizzn0-n21_z8qc" mz="n21">Win a stage using the specified trial character to claim the reward.</string>
+  <string name="7lignf1bizzn0-n21_z8qc" mz="txt_Desc">Win a stage using the specified trial character to claim the reward.</string>
   <string name="7lignf1bizzn0-n14_z8qc" mz="n14">Reward Preview</string>
   <string name="7lignf1bizzn0-n10_z8qc" mz="n10">Incomplete</string>
   <string name="7lignf1bizzn0-n11_z8qc" mz="btn_GetAward">Receive</string>
@@ -314,6 +340,8 @@ Tap to Enter</string>
   <string name="fxejlqlfcz3799-n90_cz37" mz="n90">Remaining Rounds</string>
   <string name="fxejlqlfmgj007-n69_g1i4" mz="txt_Title">Clues</string>
   <string name="fxejlqlfg1i48p-n69_g1i4" mz="txt_Title">Task</string>
+  <string name="fxejlqlfstypd2-n2_styp" mz="txt_Finsih">All tutorial content completed. You can exit the stage at any time to claim your rewards.</string>
+  <string name="fxejlqlfbf1udb-n2_bf1u" mz="task_Progress">Complete missions to earn rewards {count=1}/{max=3}</string>
   <string name="fxejlqlfvi802w-n51_qs18-texts_0" mz="n51">P2</string>
   <string name="fxejlqlfvi802w-n51_qs18-texts_1" mz="n51">P3</string>
   <string name="fxejlqlfvi802w-n51_qs18-texts_2" mz="n51">P4</string>
@@ -480,6 +508,7 @@ Tap to Enter</string>
   <string name="1ov1i0v9kqgjbm-n16_gd4d" mz="txt_maxLife">/{maxLife=00}</string>
   <string name="1ov1i0v9vehs95-n3_qb3s" mz="title">[b]LET GO![/b]</string>
   <string name="1ov1i0v9vehs92-n3_qb3s" mz="title">[b]ATTACK[/b]</string>
+  <string name="1ov1i0v9rmeybs-n45_bf1u" mz="txt_LockHp">Invulnerable</string>
   <string name="1ov1i0v9d45l9a-n88_d45l" mz="n88">Stun</string>
   <string name="1ov1i0v9imo37u-n91_cz37" mz="txt_Team">Gift Guardian</string>
   <string name="trgir7dot1xw0-n2_v4mo" mz="txt_desc">Due to recent violations of the code of conduct in your matches, your Fair Play Score has fallen below 90. A 3 minute cooldown will be applied to your next match. To restore your Fair Play Score, complete games as normal.</string>
@@ -498,6 +527,18 @@ Tap to Enter</string>
   <string name="mve1x02chfc02-n8_hfc0" mz="txt_content1">1: Allow the game to send notifications</string>
   <string name="mve1x02chfc02-n12_kr66" mz="txt_content2">No_Translate</string>
   <string name="mve1x02cl83j0-n1_l83j" mz="bottom">No_Translate</string>
+  <string name="tdkn7q83pvwt1-n2_tdkn" mz="txt_partyName">Sword and Shield Party</string>
+  <string name="tdkn7q83pvwt1-n2_tdkn-texts_0" mz="txt_partyName">Dessert Party</string>
+  <string name="tdkn7q83pvwt1-n2_tdkn-texts_1" mz="txt_partyName">Sword and Shield Party</string>
+  <string name="tdkn7q83pvwt1-n5_tdkn-texts_0" mz="txt_roleName">Acting Dean</string>
+  <string name="tdkn7q83pvwt1-n5_tdkn-texts_1" mz="txt_roleName">Security Officer</string>
+  <string name="tdkn7q83lk6xg015-n9_tdkn" mz="txt_voterLabel">Monster with Voting Rights</string>
+  <string name="tdkn7q83pvwt0-n10_tdkn" mz="txt_ruleTitle">Voting and Victory Rules</string>
+  <string name="tdkn7q83pvwt0-n11_tdkn" mz="txt_rule">Defeat monsters with voting rights to reduce their party's vote count and influence the election.
+At the start of the designated round, all votes are cast and tallied.
+Dessert Party votes &gt; Sword and Shield Party votes: [color=#f52278]Dessert Party wins[/color]
+Sword and Shield Party votes &gt; Dessert Party votes: [color=#00a9aa]Sword and Shield Party wins[/color]</string>
+  <string name="tdkn7q83pvwt0-n22_elec" mz="txt_tieRule">The Dessert Party wins ties.</string>
   <string name="5wai1nhyl6o6at-n28_6fw5" mz="bottom">Tips</string>
   <string name="5wai1nhyl6o6at-n25_7h6s" mz="txt_Page">&lt; {curIndex=4} /{maxIndex=4} &gt;</string>
   <string name="5wai1nhyl6o66-n112_6fw5" mz="bottom">Winning Condition</string>
@@ -621,6 +662,7 @@ Tap to Enter</string>
   <string name="j90wpcmnabqa1a-n49_grcm" mz="n49">Convert</string>
   <string name="j90wpcmni82zqq3b-n3_i82z" mz="n3">&lt;Tap to View All&gt;</string>
   <string name="j90wpcmni82zqq37-n3_i82z" mz="n3">Boost Giftpack</string>
+  <string name="j90wpcmnst79qq3p-n86_st79" mz="txt_conetnt">Bonus Rewards</string>
   <string name="j90wpcmnvjqjqq3l-n2_vjqj" mz="txt_UpDesc">-Rerun-</string>
   <string name="j90wpcmnabqa19-n62_thbm" mz="btn_Sure_Again">Lucky!!</string>
   <string name="j90wpcmnabqa19-n84_vlgj" mz="btn_Sure_NoAgain">Lucky!!</string>
@@ -672,6 +714,20 @@ Tap to Enter</string>
   <string name="d5a5wdik7wqn0-n29_ru20-2" mz="list_Labels">Monster</string>
   <string name="d5a5wdik7wqn0-n29_ru20-3" mz="list_Labels">Chips</string>
   <string name="d5a5wdik7wqn0-n29_ru20-4" mz="list_Labels">Event</string>
+  <string name="9zhtzwjcpnolm-n11_micc" mz="title">Confirm</string>
+  <string name="9zhtzwjcpnolp-n75_pnol" mz="txt_Lv">Account Level 3</string>
+  <string name="9zhtzwjcpnolp-n76_pnol" mz="txt_Title_Left">Deck 1</string>
+  <string name="9zhtzwjcpnolp-n80_pnol" mz="n80">Unlocked</string>
+  <string name="9zhtzwjcpnolp-n88_pnol" mz="n88">Unlocked</string>
+  <string name="9zhtzwjcpnolp-n89_pnol" mz="txt_Title_Right">Deck 1</string>
+  <string name="9zhtzwjcdrr58-n75_pnol" mz="txt_Lv">Account Level 3</string>
+  <string name="9zhtzwjcdrr58-n76_pnol" mz="txt_Title">Deck 1</string>
+  <string name="9zhtzwjcdrr58-n80_pnol" mz="n80">Unlocked</string>
+  <string name="9zhtzwjcdrr52-n54_jz24" mz="txt_Level">{level=1}</string>
+  <string name="9zhtzwjcdrr50-n11_pnol" mz="txt_Title">Progression Guide</string>
+  <string name="9uf5f2q3pnols-n11_micc" mz="title">Confirm</string>
+  <string name="9uf5f2q3drr52-n7_pnol" mz="n7">New Content Unlocked</string>
+  <string name="9uf5f2q3drr52-n22_pnol" mz="btn_Sure">Confirm</string>
   <string name="w5bj58pzz8qc3w-n5_z8qc" mz="n5">Approval Settings</string>
   <string name="w5bj58pzlwm12-n1_lwm1" mz="title">Back</string>
   <string name="w5bj58pzg04jk-n6_rc48" mz="title">Join</string>
@@ -816,6 +872,7 @@ Tap to Enter</string>
   <string name="vflhnh8dorg71-n69_imo3" mz="txt_CardState">Play Card {curCard=0}/{maxCard=0}</string>
   <string name="7qkd4lqxg1lk18-n96_j0fu" mz="txt_Num">[color=#{color=ff0000}]{curNum=00}[/color]/{target=00}</string>
   <string name="7qkd4lqxq93cq2t-n123_q93c" mz="n123">Using</string>
+  <string name="7qkd4lqxq93cq2t-n128_q93c" mz="btn_GetWay">Go Get It</string>
   <string name="7qkd4lqxg1lkm-n138_kp9f" mz="btn_Skill">Skill</string>
   <string name="7qkd4lqxg1lkm-n147_bfwl" mz="btn_Upgrade">Level up</string>
   <string name="7qkd4lqxg1lkm-n148_bfwl" mz="btn_Talent">Potential</string>
@@ -1065,6 +1122,8 @@ Sure, but it’s gonna cost ya.</string>
   <string name="2p754tqkilj51d-n3_ilj5-texts_1" mz="title">Expand All</string>
   <string name="2p754tqkilj51d-n3_ilj5-texts_def" mz="title">Collapse</string>
   <string name="2p754tqkrc482e-n4_hmn1" mz="n4">Gift</string>
+  <string name="2p754tqkilj518-n5_bf1u" mz="n5">Next Page</string>
+  <string name="2p754tqkilj518-n8_bf1u" mz="n8">Previous Page</string>
   <string name="2p754tqkilj517-n4_ilj5" mz="txt_Price">USD 0.00</string>
   <string name="2p754tqkilj517-n7_lwm1" mz="txt_OriginalPrice">USD 0.00</string>
   <string name="2p754tqkilj517-n6_lwm1" mz="n6">20%OFF</string>
@@ -1246,6 +1305,7 @@ Sure, but it’s gonna cost ya.</string>
   <string name="iy1joavto1n88-n1_u0xa" mz="lable_title">Refresh Rate</string>
   <string name="iy1joavtl38o2b-n1_l38o" mz="bottom">Custom Keybinds</string>
   <string name="iy1joavtl38o2b-n2_l38o" mz="txt_BingButton">Please enter the key you want to rebind to</string>
+  <string name="iy1joavtstyp2g-n91_styp" mz="n91">Exit Game</string>
   <string name="iy1joavtp5xi1s-n88_u0xa" mz="uid">UID：</string>
   <string name="iy1joavtl38o29-n5_l38o" mz="btn_reset">Default Settings</string>
   <string name="iy1joavtz8qc2c-n9_z8qc-cp-lable_title" mz="com_camera">Camera Controls</string>
@@ -1336,9 +1396,10 @@ Being removed from the game due to multiple AFK timeouts during a match: -10 poi
   <string name="zfulrgf7ofajqqd-n13_ofaj" mz="n13">Preview</string>
   <string name="zfulrgf7ofajqqd-n14_ofaj" mz="n14">Story</string>
   <string name="zfulrgf7cabpqqc-n6_qdq5" mz="txt_LabelName">Profile Card Preview</string>
-  <string name="zfulrgf7cabpqqc-n7_qdq5" mz="n7">Skin Preview</string>
+  <string name="zfulrgf7cabpqqc-n7_qdq5" mz="n7">Skin Effect Preview</string>
   <string name="zfulrgf7cabpqqc-n17_ofaj" mz="n17">Obtain Via</string>
-  <string name="zfulrgf7ofajqqe-n17_ofaj" mz="n17">Skin Description</string>
+  <string name="zfulrgf7ofajqqe-n20_rhh6" mz="n20">Skin Description</string>
+  <string name="zfulrgf7qdq50-n12_ofaj" mz="btn_CharacterDetail">Details</string>
   <string name="dqu5kxbpg9kn3-n9_q18c" mz="n9">Receive</string>
   <string name="dqu5kxbpg9kn3-n9_q18c-texts_0" mz="n9">Obtained</string>
   <string name="dqu5kxbpg9kn3-n9_q18c-texts_def" mz="n9">get</string>
@@ -1375,7 +1436,7 @@ Being removed from the game due to multiple AFK timeouts during a match: -10 poi
   <string name="r680i7z8qogv0-n40_gott" mz="btn_OpenSetting">Option</string>
   <string name="r680i7z8qogv0-n83_qogv" mz="btn_Reset">Restart</string>
   <string name="r680i7z8qogv0-n47_tu3p" mz="btn_LeaveRoom">Leave Match</string>
-  <string name="r680i7z8qogv0-n41_gott" mz="btn_QuitGame">Exit Game</string>
+  <string name="r680i7z8qogv0-n41_gott" mz="btn_QuitGame">Log Out</string>
   <string name="wwhrkd30f0pvq-n1_f0pv" mz="title">Play Again</string>
   <string name="wwhrkd30f0pvo-n1_f0pv" mz="title">Exit</string>
   <string name="wwhrkd30f0pvp-n1_f0pv" mz="title">Ranking</string>
@@ -1418,6 +1479,8 @@ Being removed from the game due to multiple AFK timeouts during a match: -10 poi
   <string name="xsairahjpmrnq8k-n171_hh8o" mz="btn_book">Gallery</string>
   <string name="xsairahjpmrnq8k-n151_pmrn" mz="btn_FriendRankList">Ranking</string>
   <string name="xsairahjpmrnq8k-n152_pmrn" mz="btn_Back">Exit</string>
+  <string name="9k6d9by2nu3za-n12_nu3z" mz="btn_SkipHero">Skip</string>
+  <string name="9k6d9by2mzc8t-n12_nu3z" mz="btn_SkipHero">Skip</string>
   <string name="hmljxqy1ub0x1-n33_gbr1" mz="n33">Preview</string>
   <string name="hmljxqy1ub0x4-n18_fu2t" mz="n18">Purchase Complete</string>
   <string name="hmljxqy1ub0x4-n29_k34r" mz="n29">Purchase</string>
@@ -1466,10 +1529,47 @@ Being removed from the game due to multiple AFK timeouts during a match: -10 poi
   <string name="zyd0rl00qdq5r-n47_11biq" mz="txt_soldout">Sold Out!</string>
   <string name="zyd0rl00qdq5r-n48_11biq" mz="n48">Owned</string>
   <string name="zyd0rl00h0atqq5b-n11_h0at" mz="title">No Translate-Ignore</string>
+  <string name="zyd0rl00bf1uqq65-n11_h0at" mz="title">No Translate-Ignore</string>
   <string name="zyd0rl00r3jjqq4h-n13_r3jj" mz="txt_timeTip">No Translate-Ignore</string>
   <string name="zyd0rl00r3jjqq4v-n13_r3jj" mz="txt_timeTip">No Translate-Ignore</string>
   <string name="zyd0rl00qdq50-n54_o1g0" mz="btn_SpecifiedCommercialTransactions">1</string>
   <string name="zyd0rl00qdq50-n55_o1g0" mz="btn_PaymentServicesAct">1</string>
+  <string name="4dcde1afsp04002-n16_11biq" mz="txt_DiscountPercent">{discount=35}% OFF</string>
+  <string name="4dcde1afsp04007-n23_11biq" mz="n23">Claim</string>
+  <string name="4dcde1afsp04001-n75_ekc0-cp-txt_OriginalCount" mz="btn_day1">x10</string>
+  <string name="4dcde1afsp04001-n76_ekc0-cp-txt_OriginalCount" mz="btn_day2">x5</string>
+  <string name="4dcde1afsp04001-n77_ekc0-cp-txt_OriginalCount" mz="btn_day3">x10</string>
+  <string name="4dcde1afsp04001-n78_ekc0-cp-txt_OriginalCount" mz="btn_day4">x5</string>
+  <string name="4dcde1afsp04001-n79_ekc0-cp-txt_OriginalCount" mz="btn_day5">x10</string>
+  <string name="4dcde1afsp04001-n80_ekc0-cp-txt_OriginalCount" mz="btn_day6">x5</string>
+  <string name="4dcde1afsp04001-n81_ekc0-cp-txt_OriginalCount" mz="btn_day7">x10</string>
+  <string name="d88af8efsp01009-n7_11biq" mz="txt_Time">Only 1 time</string>
+  <string name="313249e9sp03002-n16_11biq" mz="txt_DiscountPercent">{discount=35}% OFF</string>
+  <string name="313249e9sp03007-n23_11biq" mz="n23">Claim</string>
+  <string name="25b36362sp02002-n16_11biq" mz="txt_DiscountPercent">{discount=35}% OFF</string>
+  <string name="25b36362sp0201a-n23_11biq" mz="n23">Claim</string>
+  <string name="25b36362sp02003-n32_11biq" mz="txt_Day">Day {day=1}</string>
+  <string name="25b36362sp02003-n30_11biq" mz="txt_Name_2">Space Badge</string>
+  <string name="8a8e4532w3e71q-n8_w3e7" mz="n8">Purchase Complete</string>
+  <string name="8a8e4532w3e71q-n8_w3e7-texts_0" mz="n8">Purchase Complete</string>
+  <string name="8a8e4532w3e71q-n8_w3e7-texts_def" mz="n8">Buy All</string>
+  <string name="f48e05b6sp0600f-n9_vs31" mz="text_itemName">无需翻译</string>
+  <string name="f48e05b6sp0600f-n19_vs31" mz="n19">Great Value</string>
+  <string name="f48e05b6sp0600f-n15_vs31" mz="txt_Remaining">Limit  {remainingNum=1} / {limitNum=1}</string>
+  <string name="f48e05b6sp0600f-n18_vs31" mz="txt_timeTip">Refresh：{day=00}d{hour=00}h</string>
+  <string name="f48e05b6sp0600f-n20_vs31" mz="txt_soldout">Sold Out!</string>
+  <string name="f48e05b6bf1u14-n8_r3jj" mz="title">Profile Card</string>
+  <string name="pzl263bmstypr-n32_n9cw" mz="n32">Rules</string>
+  <string name="pzl263bmstypo-n22_csvx" mz="n22">Purchase</string>
+  <string name="pzl263bmstypo-n22_csvx-texts_0" mz="n22">Renew</string>
+  <string name="pzl263bmstypo-n22_csvx-texts_def" mz="n22">Purchase</string>
+  <string name="pzl263bmstyp1-n13_csvx" mz="n13"> Today’s Reward is Claimed</string>
+  <string name="2890678bsp09010-n8_r3jj" mz="title">Profile Card</string>
+  <string name="2890678bsp09001-n13_r3jj" mz="txt_timeTip">No Translate-Ignore</string>
+  <string name="8d461fd8sp05009-n16_11biq" mz="txt_DiscountPercent">{discount=35}% OFF</string>
+  <string name="e3bbf0a9sp07004-n50_rpwn" mz="n50">Limited Time Skin Sale</string>
+  <string name="e3bbf0a9sp07004-n47_11biq" mz="txt_soldout">Sold Out!</string>
+  <string name="e3bbf0a9sp07004-n48_11biq" mz="n48">Owned</string>
   <string name="s9p4q57hmyup3-n11_micc" mz="title">1</string>
   <string name="s9p4q57hmyup8-n13_dez3" mz="title">Novice Task</string>
   <string name="s9p4q57hmyup2-n14_myup" mz="n14">1</string>
@@ -1523,6 +1623,11 @@ Being removed from the game due to multiple AFK timeouts during a match: -10 poi
   <string name="6vzgbzmwot0w28-n41_esjw" mz="txt_Thirth">3rd</string>
   <string name="6vzgbzmwot0w28-n42_esjw" mz="txt_Forth">4th</string>
   <string name="6vzgbzmwot0w28-n38_esjw" mz="n38">got a [color=#FFDC92]new[/color] star</string>
+  <string name="p4t6g8ljnkveg-n7_o812" mz="n7">Please select a battle chip</string>
+  <string name="p4t6g8ljnkveg-n8_o812" mz="n8">Confirm</string>
+  <string name="p4t6g8ljrbkh0-n5_l6o6" mz="n5">Please select a battle chip</string>
+  <string name="p4t6g8ljrbkh0-n16_pj0z" mz="n16">Hide</string>
+  <string name="p4t6g8ljrbkh0-n17_pj0z" mz="n17">Show</string>
   <string name="sv6gwhbej6om1-n35_vagh" mz="n35">Selecting…</string>
   <string name="sv6gwhbej6om1-n36_vagh" mz="n36">Select your character!</string>
   <string name="sv6gwhbej6om1-n24_s6rj" mz="txt_progress">{progress=0}%</string>
@@ -1538,7 +1643,13 @@ Being removed from the game due to multiple AFK timeouts during a match: -10 poi
   <string name="hn2q98k6kqgji-n44_kqgj" mz="com_TaiDao">Misaki</string>
   <string name="hn2q98k6kqgji-n40_kqgj" mz="com_XiuNv">Alana</string>
   <string name="hn2q98k6kqgjm-n40_kqgj" mz="txt_Name">Witch's Weapon</string>
-  <string name="iy1joavtstyp2g-n91_styp" mz="n91">Exit Game</string>
-  <string name="9k6d9by2nu3za-n12_nu3z" mz="btn_SkipHero">Skip</string>
-  <string name="9k6d9by2mzc8t-n12_nu3z" mz="btn_SkipHero">Skip</string>
+  <string name="tdkn7q83lk6xg015-n12_tdkn" mz="txt_voterName"> </string>
+  <string name="tdkn7q83lk6xg015-n12_tdkn-texts_0" mz="txt_voterName"> </string>
+  <string name="tdkn7q83lk6xg015-n12_tdkn-texts_1" mz="txt_voterName"> </string>
+  <string name="vckl96ksize7sq4u-n6_at01" mz="n6"> </string>
+  <string name="vckl96kso812e2-n6_at01" mz="n6"> </string>
+  <string name="vckl96ksxcsllsq76-n6_at01" mz="n6"> </string>
+  <string name="vckl96ksyjnjlsq88-n6_at01" mz="n6"> </string>
+  <string name="n4exfankjqrov-n6_at01" mz="n6"> </string>
+  <string name="n4exfankjqro5-n9_jqro" mz="n9"> </string>
 </resources>

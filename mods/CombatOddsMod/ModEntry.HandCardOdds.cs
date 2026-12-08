@@ -125,6 +125,11 @@ namespace CombatOddsMod
                     pMaxDmg = pAdj.MaxDamagePerHit;
                 }
 
+                int existingDodgeBonus = !attacking ? CardPointHelper.EffectiveDodgeBonus(def) : 0;
+                int mosesStacks = !attacking ? ReadMosesDodgeInfo(def, out _) : 0;
+                int dodgeMinPoint = mosesStacks > 0 ? mosesStacks + 1 : 0;
+                int dodgeFailBaseDef = !attacking && _cfg.DodgeKeepsBaseDefense ? (thorny ? 0 : def.InitDef) : 0;
+
                 int fontSize = _cfg.HandOddsFontSize;
                 Color color = attacking ? new Color32(181, 26, 36, 255) : new Color32(16, 82, 159, 255);
                 _textByCard.Clear();
@@ -135,19 +140,39 @@ namespace CombatOddsMod
                     var data = item.CardData;
                     var config = data?.Config;
                     if (card == null || card.isDisposed || !card.visible || config == null ||
-                        self.UseCards.Contains(data.Guid) ||
-                        config.EffectType != (attacking ? EffectType.Attack : EffectType.Defense)) continue;
-                    var range = CardPointHelper.GetPointRange(config.Id);
-                    if (!range.IsValid || range.IsAttack != attacking) continue;
+                        self.UseCards.Contains(data.Guid)) continue;
+                    bool isValidType = attacking
+                        ? config.EffectType == EffectType.Attack
+                        : (config.EffectType == EffectType.Defense || config.EffectType == EffectType.Dodge);
+                    if (!isValidType) continue;
+
+                    bool isDodgeCard = !attacking && config.EffectType == EffectType.Dodge;
+                    int cardDodgeBonus = isDodgeCard ? CardPointHelper.GetDodgeBonus(config.Id, config) : 0;
+                    CardPointHelper.PointRange range = default;
+                    if (isDodgeCard)
+                    {
+                        if (cardDodgeBonus <= 0) continue;
+                    }
+                    else
+                    {
+                        range = CardPointHelper.GetPointRange(config.Id);
+                        if (!range.IsValid || range.IsAttack != attacking) continue;
+                    }
 
                     int cardCost = data.BattleCost >= 0 ? data.BattleCost : config.Cost;
                     if (cardCost < 0) cardCost = 0;
                     int cacheKey = (config.Id << 8) ^ (hasZhaoPursuit && cardCost >= 2 ? 1 : 0);
                     if (!_textByCard.TryGetValue(cacheKey, out var label))
                     {
-                        var odds = CombatMath.PreviewCardOdds(attacking, range.Min, range.Max, aFlat, aDice, dFlat, dDice,
-                            hp, handAdjustDelta, adjust.Immune, adjust.MaxDamagePerHit, config.Id, previewBaseDef, powerfulAttackActive,
-                            hasZhaoPursuit, zhaoAtk, fox, cardCost, targetPanelDef, pAdjDelta, pImmune, pMaxDmg);
+                        double odds = isDodgeCard
+                            ? CombatMath.PreviewDodgeCardOdds(cardDodgeBonus, existingDodgeBonus,
+                                minAtk + bonnie, maxAtk + bonnie, hp, faces, dodgeFailBaseDef,
+                                handAdjustDelta, adjust.Immune, adjust.MaxDamagePerHit,
+                                dodgeMinPoint, powerfulAttackActive,
+                                atkRolled, GameEvents.AttackerPoint, atk.Atk + bonnie)
+                            : CombatMath.PreviewCardOdds(attacking, range.Min, range.Max, aFlat, aDice, dFlat, dDice,
+                                hp, handAdjustDelta, adjust.Immune, adjust.MaxDamagePerHit, config.Id, previewBaseDef, powerfulAttackActive,
+                                hasZhaoPursuit, zhaoAtk, fox, cardCost, targetPanelDef, pAdjDelta, pImmune, pMaxDmg);
                         label = PctPlain(odds);
                         _textByCard.Add(cacheKey, label);
                     }

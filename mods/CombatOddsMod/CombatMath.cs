@@ -57,6 +57,12 @@ namespace CombatOddsMod
         /// <summary>战斗牌【龙之咆哮】施加给防守方的 -3 防御 debuff id。</summary>
         public const int DragonRoarDebuffId = 1261203;
 
+        /// <summary>战斗牌【闪避反击】的卡 id（闪避骰点+2，闪避成功后获得1层反击）。</summary>
+        internal const int EvadeCounterCardId = 10014;
+
+        /// <summary>【闪避反击】提供的闪避骰点加成。</summary>
+        internal const int EvadeCounterDodgeBonus = 2;
+
         // =====================================================================
         // 骰池分布
         // =====================================================================
@@ -270,10 +276,11 @@ namespace CombatOddsMod
         /// maxDamage 为单次受伤上限(0 = 无上限)。
         /// minPoint 为闪避骰的最小点数(默认 1)。摩西【精密技巧】把下限抬到 层数+1 时，
         /// 骰面变为 [minPoint, judgeFaces]；minPoint=1 与旧版完全一致。
+        /// dodgeBonus 为闪避点数加成(如【闪避反击】+2)，判定按 min(judgeFaces, 骰点 + dodgeBonus) 比较。
         /// </summary>
         public static DodgeResult Dodge(int finalAttack, int defenderHp, int attackerPoint,
             int judgeFaces = DefaultJudgeDiceFaces, int damageOnFail = -1, int damageAdjust = 0, bool immune = false, int maxDamage = 0,
-            int minPoint = 0)
+            int minPoint = 0, int dodgeBonus = 0)
         {
             if (judgeFaces <= 0) judgeFaces = DefaultJudgeDiceFaces;
             if (minPoint < 1) minPoint = 1;
@@ -281,12 +288,10 @@ namespace CombatOddsMod
             if (damageOnFail < 0) damageOnFail = Math.Max(1, finalAttack); // 默认: 失败承受全额攻击(未防御)
 
             int diceSpan = judgeFaces - minPoint + 1;
-            // 闪避成功的点数个数: 一般需掷 > attackerPoint; 当 attackerPoint 达到上限时需 = 上限。
-            int successFaces;
-            if (attackerPoint >= judgeFaces)
-                successFaces = 1;                       // 只有掷出上限本身才算(">="上限)
-            else
-                successFaces = judgeFaces - Math.Max(attackerPoint, minPoint - 1); // 掷出 (point, faces] 的点数
+            // 闪避点数 = min(judgeFaces, rawRoll + dodgeBonus)。
+            // 一般需 > attackerPoint；攻方骰点达到上限时需 = 上限(即 rawRoll + dodgeBonus >= judgeFaces)。
+            int threshold = (attackerPoint >= judgeFaces ? judgeFaces - 1 : attackerPoint) - dodgeBonus;
+            int successFaces = judgeFaces - Math.Max(threshold, minPoint - 1);
             if (successFaces < 0) successFaces = 0;
             if (successFaces > diceSpan) successFaces = diceSpan;
 
@@ -442,6 +447,52 @@ namespace CombatOddsMod
                 : Attack(attackFlat, attackDice, defenseFlat + flatBonus, dice, targetHp, 1, damageAdjust, immune, maxDamage, attackBonusPercent);
             double probability = attacking ? result.KillProb : 1 - result.KillProb;
             return Math.Max(0, Math.Min(1, probability));
+        }
+
+        /// <summary>
+        /// 预览打出加闪避点数手牌（如【闪避反击】）后，选择闪避时的存活概率。
+        /// 攻方未投骰时对攻方范围随机项与攻方判定骰联合求平均；已投骰时按锁定值直接结算。
+        /// </summary>
+        internal static double PreviewDodgeCardOdds(int cardDodgeBonus, int existingDodgeBonus,
+            int minAtkRange, int maxAtkRange, int targetHp,
+            int judgeFaces = DefaultJudgeDiceFaces, int dodgeFailBaseDefense = 0,
+            int damageAdjust = 0, bool immune = false, int maxDamage = 0,
+            int dodgeMinPoint = 0, bool powerfulAttackActive = false,
+            bool attackerRolled = false, int rolledAttackerPoint = 0, int rolledFinalAttack = 0)
+        {
+            if (judgeFaces <= 0) judgeFaces = DefaultJudgeDiceFaces;
+            int totalDodgeBonus = existingDodgeBonus + cardDodgeBonus;
+            if (attackerRolled)
+            {
+                int failDmg = Math.Max(1, rolledFinalAttack - dodgeFailBaseDefense);
+                var rolled = Dodge(rolledFinalAttack, targetHp, rolledAttackerPoint, judgeFaces,
+                    failDmg, damageAdjust, immune, maxDamage, dodgeMinPoint, totalDodgeBonus);
+                return Math.Max(0, Math.Min(1, 1.0 - rolled.KnockdownProb));
+            }
+
+            if (maxAtkRange < minAtkRange) { int t = minAtkRange; minAtkRange = maxAtkRange; maxAtkRange = t; }
+            int rangeWidth = maxAtkRange - minAtkRange + 1;
+            double pOutcome = 1.0 / (judgeFaces * (double)rangeWidth);
+            double survive = 0.0;
+
+            for (int a = 1; a <= judgeFaces; a++)
+            {
+                double dodgeProb = Dodge(1, targetHp, a, judgeFaces, 1, 0, false, 0, dodgeMinPoint, totalDodgeBonus).SuccessProb;
+                for (int r = minAtkRange; r <= maxAtkRange; r++)
+                {
+                    int atkTotal = r + a;
+                    if (powerfulAttackActive)
+                        atkTotal += (int)Math.Ceiling(atkTotal * (50 / 100.0));
+                    int failDmg = Math.Max(1, atkTotal - dodgeFailBaseDefense);
+                    failDmg += damageAdjust;
+                    if (failDmg < 0) failDmg = 0;
+                    if (maxDamage > 0 && failDmg > maxDamage) failDmg = maxDamage;
+                    if (immune) failDmg = 0;
+                    bool survivesOnFail = targetHp <= 0 || failDmg < targetHp;
+                    survive += pOutcome * (survivesOnFail ? 1.0 : dodgeProb);
+                }
+            }
+            return Math.Max(0, Math.Min(1, survive));
         }
 
         // =====================================================================

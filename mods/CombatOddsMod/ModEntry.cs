@@ -434,7 +434,8 @@ namespace CombatOddsMod
             var d = live.defenderInfo;
             bool knownA = CardPointHelper.TryNarrowPlayedRange(a, true, out int aMin, out int aMax);
             bool knownD = CardPointHelper.TryNarrowPlayedRange(d, false, out int dMin, out int dMax);
-            if (!knownA && !knownD && _lastSyncedCardOdds == null) return;
+            int dDodgeBonus = CardPointHelper.EffectiveDodgeBonus(d);
+            if (!knownA && !knownD && dDodgeBonus <= 0 && _lastSyncedCardOdds == null) return;
             // 攻防/牌点不变时，防守方血量、易伤/标记（dmgAdjust）或技能 CD 相关
             // buff 单独变化时也应该重算，所以这些状态必须进重键。
             int defenderHp = HpOf(d.PlayerId);
@@ -447,7 +448,7 @@ namespace CombatOddsMod
                 : string.Empty;
             string key = live.battleId + "|" + knownA + "|" + aMin + "|" + aMax + "|" + knownD + "|" + dMin + "|" + dMax
                 + "|" + a.Atk + "|" + d.Def + "|" + a.MinAtk + "|" + a.MaxAtk
-                + "|" + d.MinDef + "|" + d.MaxDef + "|" + GameEvents.AttackerPoint
+                + "|" + d.MinDef + "|" + d.MaxDef + "|" + dDodgeBonus + "|" + GameEvents.AttackerPoint
                 + "|" + defenderHp + "|" + attackerHp + "|" + d.InitDef
                 + "|" + buffKey.Delta + "|" + buffKey.Immune + "|" + buffKey.MaxDamagePerHit
                 + "|" + buffFp + "|" + atkBuffFp + "|" + zhaoKey;

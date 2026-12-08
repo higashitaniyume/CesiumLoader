@@ -2,6 +2,16 @@
 
 欢迎您使用 **CesiumLoader** 模组加载器，衷心感谢您的信任与支持！如果您在游戏或模组加载过程中遇到任何异常、兼容问题或有改进建议，非常欢迎前往 [GitHub Issues](https://github.com/higashitaniyume/CesiumLoader/issues) 反馈，也可以加入企鹅群 **1078464597**（[点击加群](https://qm.qq.com/cgi-bin/qm/qr?k=tYrqev4U2Xr2PPAA4EkILA0NKmP3zgeU&jump_from=webapi&authKey=jHiIqsg0jEV53dBtQ9V3qXohKKHwLDGmfWprcrg7gueM9pU9iz+ST/QHR6d1j3wa)）或 [Discord 频道](https://discord.gg/SZaYSwGX94) 与我们联系交流，我们会认真倾听并尽力协助处理。
 
+## [4.2.1] - 2026-12-08
+
+### 模组
+
+- `CombatOddsMod 2.9.2`：
+  - 适配新增闪避点数防御牌【闪避反击】（`10014`，闪避骰点 `+2`），战斗预测计入 `BattleRole.DodgePoint` 及手牌已出闪避加成并在覆盖层展示闪避点数加成提示。
+  - 手牌概率预览在防守选牌阶段支持 `EffectType.Dodge` 卡牌，显示打出该牌后选择闪避的存活概率；同时修复混合打出普通防牌与闪避点数牌时防牌区间窄化中断的问题。
+- `LanguageUnlockMod 1.0.3`：基于国际服 `3.3.0-2.0.0` 客户端重新生成英 / 日 / 繁三语正文数据包与界面文案 XML（覆盖新增卡牌、活动与剧情文本）。
+- `ExtremeDifficultyMod`：改为反射读取 `StaticGlobalData.ROOM_PVELOCK_LEVEL`，兼容 `3.3.0-2.0.0` 热更版本。
+
 ## [4.2.0] - 2026-12-08
 
 ### 游戏适配与资源

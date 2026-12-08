@@ -26,6 +26,8 @@ namespace CombatOddsMod
         /// <summary>选防御 / 选闪避时的被击倒概率（0～1）。显示「存活」就用 1 - 它。</summary>
         public double DefendKnockProb, DodgeKnockProb;
         public bool DefendBetter, DodgeBetter, DodgeSure;
+        /// <summary>防守方当前的闪避点数加成（如【闪避反击】+2）。</summary>
+        public int DefenderDodgeBonus;
         /// <summary>攻方未投骰时，按最坏攻击算的被击倒概率。</summary>
         public double WorstKnockProb;
         public bool CannotFightBack;

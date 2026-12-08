@@ -1074,6 +1074,41 @@ namespace CombatOddsMod.Tests
             Assert.Equal(1.0, dragonRoar, 12);
         }
 
+        // ============================ 闪避反击 (10014) 闪避点数加成 ============================
+
+        [Fact]
+        public void Dodge_WithDodgeBonus_CapsEffectiveRollAtJudgeLimit()
+        {
+            // 闪避点数+2：实际点数 = min(6, 原始骰点 + 2)
+            // 攻方投 1 或 2 时，1+2=3 > 2 → 必闪 (6/6)
+            Assert.Equal(1.0, CombatMath.Dodge(10, 6, 1, dodgeBonus: 2).SuccessProb, 12);
+            Assert.Equal(1.0, CombatMath.Dodge(10, 6, 2, dodgeBonus: 2).SuccessProb, 12);
+            // 攻方投 3：需 2..6 (5/6)
+            Assert.Equal(5.0 / 6.0, CombatMath.Dodge(10, 6, 3, dodgeBonus: 2).SuccessProb, 12);
+            // 攻方投 4：需 3..6 (4/6)
+            Assert.Equal(4.0 / 6.0, CombatMath.Dodge(10, 6, 4, dodgeBonus: 2).SuccessProb, 12);
+            // 攻方投 5：4+2=6 > 5，3+2=5 不大于 5 → 4..6 (3/6)
+            Assert.Equal(3.0 / 6.0, CombatMath.Dodge(10, 6, 5, dodgeBonus: 2).SuccessProb, 12);
+            // 攻方投 6：需 min(6, roll+2) == 6，即 4..6 (3/6)
+            Assert.Equal(3.0 / 6.0, CombatMath.Dodge(10, 6, 6, dodgeBonus: 2).SuccessProb, 12);
+
+            // 两张【闪避反击】(+4)：攻方投 6 时 2..6+4>=6 → 5/6；攻方投 4 时必闪
+            Assert.Equal(5.0 / 6.0, CombatMath.Dodge(10, 6, 6, dodgeBonus: 4).SuccessProb, 12);
+            Assert.Equal(1.0, CombatMath.Dodge(10, 6, 4, dodgeBonus: 4).SuccessProb, 12);
+        }
+
+        [Fact]
+        public void Dodge_WithMosesMinPointAndDodgeBonus_CombinesBoth()
+        {
+            // 摩西 3 层精密技巧（闪避骰 4..6）+ 【闪避反击】(+2)：最小点数 4+2=6，即使攻方投 6 也必闪
+            var r = CombatMath.Dodge(10, 6, 6, minPoint: 4, dodgeBonus: 2);
+            Assert.Equal(1.0, r.SuccessProb, 12);
+            Assert.Equal(0.0, r.KnockdownProb, 12);
+
+            // 摩西 2 层精密技巧（闪避骰 3..6）+ +1 闪避点数：攻方投 6 时 5,6 成功 → 2/4
+            Assert.Equal(2.0 / 4.0, CombatMath.Dodge(10, 6, 6, minPoint: 3, dodgeBonus: 1).SuccessProb, 12);
+        }
+
         // ============================ 辅助 ============================
 
         private static double Sum(double[] a)

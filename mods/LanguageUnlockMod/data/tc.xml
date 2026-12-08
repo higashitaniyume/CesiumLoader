@@ -7,6 +7,7 @@
   <string name="lv54en7xbnngd-n37_bnng" mz="btn_Transfer">返回商店</string>
   <string name="lv54en7xbnngd-n29_qpnt" mz="n29">隱藏</string>
   <string name="lv54en7xbnngd-n30_qpnt" mz="n30">顯示</string>
+  <string name="iepldke7x20l20-n74_drr5" mz="btn_GameProgression">成長指南</string>
   <string name="iepldke7x20l20-n71_mdt4" mz="btn_RefreshSkin">角色更換</string>
   <string name="iepldke7x20l20-n23_zhzt" mz="btn_Data">數據</string>
   <string name="iepldke7x20l20-n24_zhzt" mz="btn_Battle">對局</string>
@@ -33,6 +34,8 @@
   <string name="iepldke7zhzti-n23_lw7s" mz="btn_ReplaySave">儲存</string>
   <string name="iepldke7zhztv-n21_mdt4" mz="n21">-WIN-</string>
   <string name="iepldke7zhztv-n22_mdt4" mz="n22">-LOSE-</string>
+  <string name="iepldke7pnol35-n46_pnol" mz="n46">成長指南</string>
+  <string name="iepldke7f3tl14-n46_pnol" mz="n46">自定義</string>
   <string name="iepldke7hni02-n9_f3tl" mz="btn_Sure">確定</string>
   <string name="iepldke77h6s24-n66_7h6s" mz="title">確定</string>
   <string name="vckl96ksbakuq-n22_ru20" mz="btn_TaskToggle">總覽</string>
@@ -110,6 +113,26 @@
   <string name="1pgen0em6brr19-n160_i817" mz="n160">已領取</string>
   <string name="inpepupsk0vv0-n13_l38o" mz="txt_activityTime">剩餘活動時間：{time=XX天XX時}</string>
   <string name="inpepupsk0vv6-n11_micc" mz="title">前往獲取</string>
+  <string name="f3f7m7vnacg001-n2_confirm" mz="title">確定</string>
+  <string name="f3f7m7vnbf1u1-n11_acgi" mz="txt_Duplicate">重複獲得</string>
+  <string name="f3f7m7vnbf1u1-n4_acgi" mz="txt_Transform">重複獲得轉化爲 {count=3}</string>
+  <string name="fvr0c7p3bf1u0-n3_acc" mz="txt_Title">像素卡片大作戰</string>
+  <string name="fvr0c7p3bf1u0-n4_acc" mz="txt_Date">12.31—01.27</string>
+  <string name="fvr0c7p3acc004-n4_compose" mz="txt_CostTitle">消耗</string>
+  <string name="fvr0c7p3acc004-n3_compose" mz="title">合成</string>
+  <string name="fvr0c7p3acc005-n1_albumReward" mz="txt_Locked">集齊獎勵</string>
+  <string name="fvr0c7p3acc005-n2_albumReward" mz="txt_Claimable">領取獎勵</string>
+  <string name="fvr0c7p3acc005-n3_albumReward" mz="txt_Claimed">已領取</string>
+  <string name="fvr0c7p3acc00g-n1_nav" mz="title">下一冊</string>
+  <string name="fvr0c7p3acc00e-n1_nav" mz="title">卡冊總覽</string>
+  <string name="fvr0c7p3acc00f-n1_nav" mz="title">上一冊</string>
+  <string name="fvr0c7p3acc008-n157_thbm" mz="txt_Claim">領取</string>
+  <string name="fvr0c7p3acc008-n165_8fw5" mz="txt_Go">去完成</string>
+  <string name="fvr0c7p3acc002-n7_album" mz="txt_CollectedTotal">/{count=8}已收集</string>
+  <string name="fvr0c7p3acc003-n3_card" mz="txt_Unowned">未獲得</string>
+  <string name="fvr0c7p3acc007-n32_ot0w" mz="txt_RefreshType">每日更新</string>
+  <string name="fvr0c7p3acc00a-n1_total" mz="txt_Title">累計收集獎勵</string>
+  <string name="fvr0c7p3acc00a-n3_total" mz="txt_CollectedTotal">/{count=32}已收集</string>
   <string name="hconmwfcy9qn7-n14_y9qn" mz="n14">新角色限時使用！</string>
   <string name="hconmwfcy9qn8-n7_vjqj" mz="n7">基礎獎勵</string>
   <string name="hconmwfcy9qn8-n8_vjqj" mz="n8">進階獎勵</string>
@@ -219,14 +242,17 @@
   <string name="rel5h9izuytmd-n156_thbm" mz="n156">進行中</string>
   <string name="rel5h9izuytmd-n157_thbm" mz="n157">領取</string>
   <string name="rel5h9izuytm1-n22_ru20" mz="btn_TaskToggle">總覽</string>
-  <string name="rx1j3reajos31a-n4_dzvf" mz="txt_title">第{level}階段</string>
   <string name="rx1j3reajos31a-n11_i817" mz="txt_finalRewardName">物品名稱 ×1</string>
   <string name="rx1j3reajos31a-n12_i817" mz="txt_rewardLevelTip">完成當前階段可獲得</string>
   <string name="rx1j3reajos31a-n3_dzvf" mz="btn_finalReward">可領取</string>
-  <string name="rx1j3reajos31a-n15_gzhq" mz="n15">查看所有獎勵</string>
-  <string name="rx1j3readzvf4-n156_thbm" mz="n156">進行中</string>
+  <string name="rx1j3reajos31a-n20_drr5" mz="btn_GetAllReward">一鍵領取</string>
+  <string name="rx1j3reajos31a-n21_drr5" mz="btn_GameProgression">成長指南</string>
+  <string name="rx1j3reapnol1m-n11_micc" mz="title">確定</string>
+  <string name="rx1j3reapnol1j-n27_pnol" mz="n27">當前</string>
+  <string name="rx1j3reapnol1o-n29_pnol" mz="n29">查看所有獎勵</string>
   <string name="rx1j3readzvf4-n157_thbm" mz="n157">領取</string>
   <string name="rx1j3readzvf4-n160_i817" mz="n160">已領取</string>
+  <string name="rx1j3readzvf4-n161_pnol" mz="n161">去完成</string>
   <string name="n11275v8l38o1m-n1_l38o" mz="n1">返回</string>
   <string name="n11275v8jqroc-n156_thbm" mz="n156">進行中</string>
   <string name="n11275v8jqroc-n157_thbm" mz="n157">領取</string>
@@ -262,8 +288,8 @@
   <string name="begz6gfv7vwm13-n13_xup8" mz="btn_Gacha_Detail">詳情</string>
   <string name="begz6gfv7vwm13-n14_xup8" mz="btn_Gacha_Recoard">記錄</string>
   <string name="begz6gfv7vwmh-n58_ot0w" mz="txt_NextTime">下期開放</string>
-  <string name="begz6gfv7vwmh-n6_xup8" mz="n6">活動任務</string>
   <string name="begz6gfv7vwmh-n69_ru20" mz="btn_TaskToggle">總覽</string>
+  <string name="begz6gfv7vwmh-n6_xup8" mz="n6">活動任務</string>
   <string name="begz6gfvok4t1m-n157_thbm" mz="n157">領取</string>
   <string name="begz6gfvok4t1m-n165_8fw5" mz="n165">去完成</string>
   <string name="begz6gfv7vwm1-n85_ch0q" mz="txt_LeftName">天川蒼鯉</string>
@@ -279,7 +305,7 @@
   <string name="6dt5s4htqw8hv-n186_v1vk" mz="n186">領取</string>
   <string name="7lignf1bizzn0-n19_z8qc" mz="n19">角色試用</string>
   <string name="7lignf1bizzn0-n8_z8qc" mz="txt_Time">剩餘時間：10天20時</string>
-  <string name="7lignf1bizzn0-n21_z8qc" mz="n21">使用指定試用角色獲取關卡勝利可領取獎勵</string>
+  <string name="7lignf1bizzn0-n21_z8qc" mz="txt_Desc">使用指定試用角色獲取關卡勝利可領取獎勵</string>
   <string name="7lignf1bizzn0-n14_z8qc" mz="n14">預覽獎勵</string>
   <string name="7lignf1bizzn0-n10_z8qc" mz="n10">未完成</string>
   <string name="7lignf1bizzn0-n11_z8qc" mz="btn_GetAward">可領取</string>
@@ -320,6 +346,8 @@
   <string name="fxejlqlfcz3799-n90_cz37" mz="n90">剩餘輪次</string>
   <string name="fxejlqlfmgj007-n69_g1i4" mz="txt_Title">線索</string>
   <string name="fxejlqlfg1i48p-n69_g1i4" mz="txt_Title">任務</string>
+  <string name="fxejlqlfstypd2-n2_styp" mz="txt_Finsih">已完成全部教學內容，可以隨時退出關卡領取獎勵。</string>
+  <string name="fxejlqlfbf1udb-n2_bf1u" mz="task_Progress">完成任務獲取獎勵{count=1}/{max=3}</string>
   <string name="fxejlqlfvi802w-n51_qs18-texts_0" mz="n51">P2</string>
   <string name="fxejlqlfvi802w-n51_qs18-texts_1" mz="n51">P3</string>
   <string name="fxejlqlfvi802w-n51_qs18-texts_2" mz="n51">P4</string>
@@ -486,6 +514,7 @@
   <string name="1ov1i0v9kqgjbm-n16_gd4d" mz="txt_maxLife">/{maxLife=00}</string>
   <string name="1ov1i0v9vehs95-n3_qb3s" mz="title">放過</string>
   <string name="1ov1i0v9vehs92-n3_qb3s" mz="title">攻擊！</string>
+  <string name="1ov1i0v9rmeybs-n45_bf1u" mz="txt_LockHp">不受傷害</string>
   <string name="1ov1i0v9d45l9a-n88_d45l" mz="n88">昏迷</string>
   <string name="1ov1i0v9imo37u-n91_cz37" mz="txt_Team">禮物守衛</string>
   <string name="trgir7dot1xw0-n2_v4mo" mz="txt_desc">由於您近期匹配遊戲存在違反信譽的行爲， 信譽分已低於90。本次匹配將執行3分鐘冷卻時間。正常完成對局且沒有再次引發扣分行爲則可以恢復信譽分數。</string>
@@ -504,6 +533,21 @@
   <string name="mve1x02chfc02-n8_hfc0" mz="txt_content1">1:授權允許推薦頁遊戲進程提醒</string>
   <string name="mve1x02chfc02-n12_kr66" mz="txt_content2">从侧边栏打开《吉星派对》领取奖励</string>
   <string name="mve1x02cl83j0-n1_l83j" mz="bottom">入口有奖</string>
+  <string name="tdkn7q83pvwt1-n2_tdkn" mz="txt_partyName">劍盾黨</string>
+  <string name="tdkn7q83pvwt1-n2_tdkn-texts_0" mz="txt_partyName">甜點黨</string>
+  <string name="tdkn7q83pvwt1-n2_tdkn-texts_1" mz="txt_partyName">劍盾黨</string>
+  <string name="tdkn7q83pvwt1-n5_tdkn-texts_0" mz="txt_roleName">代理院長</string>
+  <string name="tdkn7q83pvwt1-n5_tdkn-texts_1" mz="txt_roleName">學院安全官</string>
+  <string name="tdkn7q83lk6xg015-n9_tdkn" mz="txt_voterLabel">有票權怪物</string>
+  <string name="tdkn7q83lk6xg015-n12_tdkn" mz="txt_voterName">果凍護衛</string>
+  <string name="tdkn7q83lk6xg015-n12_tdkn-texts_0" mz="txt_voterName">果凍巫師</string>
+  <string name="tdkn7q83lk6xg015-n12_tdkn-texts_1" mz="txt_voterName">果凍護衛</string>
+  <string name="tdkn7q83pvwt0-n10_tdkn" mz="txt_ruleTitle">投票與勝出規則</string>
+  <string name="tdkn7q83pvwt0-n11_tdkn" mz="txt_rule">可通過擊殺有票權的怪物，使對應陣營損失票數，影響選舉。
+指定輪次開始時，統一投票並開票。
+甜點黨票數 &gt; 劍盾黨票數：[color=#f52278]甜點黨勝[/color]
+劍盾黨票數 &gt; 甜點黨票數：[color=#00a9aa]劍盾黨勝[/color]</string>
+  <string name="tdkn7q83pvwt0-n22_elec" mz="txt_tieRule">平票時甜點黨勝出</string>
   <string name="5wai1nhyl6o6at-n28_6fw5" mz="bottom">提示</string>
   <string name="5wai1nhyl6o6at-n25_7h6s" mz="txt_Page">&lt; {curIndex=4} /{maxIndex=4} &gt;</string>
   <string name="5wai1nhyl6o66-n112_6fw5" mz="bottom">勝利條件</string>
@@ -627,6 +671,7 @@
   <string name="j90wpcmnabqa1a-n49_grcm" mz="n49">轉化</string>
   <string name="j90wpcmni82zqq3b-n3_i82z" mz="n3">&lt;點擊查看全部&gt;</string>
   <string name="j90wpcmni82zqq37-n3_i82z" mz="n3">助力禮包</string>
+  <string name="j90wpcmnst79qq3p-n86_st79" mz="txt_conetnt">額外獲得</string>
   <string name="j90wpcmnvjqjqq3l-n2_vjqj" mz="txt_UpDesc">-復刻-</string>
   <string name="j90wpcmnabqa19-n62_thbm" mz="btn_Sure_Again">運氣不錯！</string>
   <string name="j90wpcmnabqa19-n84_vlgj" mz="btn_Sure_NoAgain">運氣不錯！</string>
@@ -678,6 +723,20 @@
   <string name="d5a5wdik7wqn0-n29_ru20-2" mz="list_Labels">怪物</string>
   <string name="d5a5wdik7wqn0-n29_ru20-3" mz="list_Labels">籌碼</string>
   <string name="d5a5wdik7wqn0-n29_ru20-4" mz="list_Labels">事件</string>
+  <string name="9zhtzwjcpnolm-n11_micc" mz="title">確定</string>
+  <string name="9zhtzwjcpnolp-n75_pnol" mz="txt_Lv">賬號3級</string>
+  <string name="9zhtzwjcpnolp-n76_pnol" mz="txt_Title_Left">卡組1</string>
+  <string name="9zhtzwjcpnolp-n80_pnol" mz="n80">已解鎖</string>
+  <string name="9zhtzwjcpnolp-n88_pnol" mz="n88">已解鎖</string>
+  <string name="9zhtzwjcpnolp-n89_pnol" mz="txt_Title_Right">卡組1</string>
+  <string name="9zhtzwjcdrr58-n75_pnol" mz="txt_Lv">賬號3級</string>
+  <string name="9zhtzwjcdrr58-n76_pnol" mz="txt_Title">卡組1</string>
+  <string name="9zhtzwjcdrr58-n80_pnol" mz="n80">已解鎖</string>
+  <string name="9zhtzwjcdrr52-n54_jz24" mz="txt_Level">{level=1}</string>
+  <string name="9zhtzwjcdrr50-n11_pnol" mz="txt_Title">成長指南</string>
+  <string name="9uf5f2q3pnols-n11_micc" mz="title">確定</string>
+  <string name="9uf5f2q3drr52-n7_pnol" mz="n7">新內容已解鎖</string>
+  <string name="9uf5f2q3drr52-n22_pnol" mz="btn_Sure">確定</string>
   <string name="w5bj58pzz8qc3w-n5_z8qc" mz="n5">審批設置</string>
   <string name="w5bj58pzlwm12-n1_lwm1" mz="title">返回</string>
   <string name="w5bj58pzg04jk-n6_rc48" mz="title">加入</string>
@@ -825,6 +884,7 @@
   <string name="vflhnh8dorg71-n69_imo3" mz="txt_CardState">出牌 {curCard=0}/{maxCard=0}</string>
   <string name="7qkd4lqxg1lk18-n96_j0fu" mz="txt_Num">[color=#{color=ff0000}]{curNum=00}[/color]/{target=00}</string>
   <string name="7qkd4lqxq93cq2t-n123_q93c" mz="n123">使用中</string>
+  <string name="7qkd4lqxq93cq2t-n128_q93c" mz="btn_GetWay">前往獲取</string>
   <string name="7qkd4lqxg1lkm-n138_kp9f" mz="btn_Skill">技能</string>
   <string name="7qkd4lqxg1lkm-n147_bfwl" mz="btn_Upgrade">升級</string>
   <string name="7qkd4lqxg1lkm-n148_bfwl" mz="btn_Talent">潛能</string>
@@ -1078,6 +1138,8 @@
   <string name="2p754tqkilj51d-n3_ilj5-texts_1" mz="title">展開全部</string>
   <string name="2p754tqkilj51d-n3_ilj5-texts_def" mz="title">收起</string>
   <string name="2p754tqkrc482e-n4_hmn1" mz="n4">贈送</string>
+  <string name="2p754tqkilj518-n5_bf1u" mz="n5">下一頁</string>
+  <string name="2p754tqkilj518-n8_bf1u" mz="n8">上一頁</string>
   <string name="2p754tqkilj517-n4_ilj5" mz="txt_Price">USD 0.00</string>
   <string name="2p754tqkilj517-n7_lwm1" mz="txt_OriginalPrice">USD 0.00</string>
   <string name="2p754tqkilj517-n6_lwm1" mz="n6">20%OFF</string>
@@ -1260,6 +1322,7 @@
   <string name="iy1joavto1n88-n1_u0xa" mz="lable_title">螢幕更新率</string>
   <string name="iy1joavtl38o2b-n1_l38o" mz="bottom">自定義按鍵</string>
   <string name="iy1joavtl38o2b-n2_l38o" mz="txt_BingButton">請輸入想要更換的按鍵</string>
+  <string name="iy1joavtstyp2g-n91_styp" mz="n91">退出遊戲</string>
   <string name="iy1joavtp5xi1s-n88_u0xa" mz="uid">UID：</string>
   <string name="iy1joavtl38o29-n5_l38o" mz="btn_reset">默認設置</string>
   <string name="iy1joavtz8qc2c-n9_z8qc-cp-lable_title" mz="com_camera">鏡頭操作</string>
@@ -1350,9 +1413,10 @@
   <string name="zfulrgf7ofajqqd-n13_ofaj" mz="n13">預覽</string>
   <string name="zfulrgf7ofajqqd-n14_ofaj" mz="n14">故事</string>
   <string name="zfulrgf7cabpqqc-n6_qdq5" mz="txt_LabelName">個人資料卡預覽</string>
-  <string name="zfulrgf7cabpqqc-n7_qdq5" mz="n7">造型預覽</string>
+  <string name="zfulrgf7cabpqqc-n7_qdq5" mz="n7">造型效果預覽</string>
   <string name="zfulrgf7cabpqqc-n17_ofaj" mz="n17">獲取方式</string>
-  <string name="zfulrgf7ofajqqe-n17_ofaj" mz="n17">造型故事</string>
+  <string name="zfulrgf7ofajqqe-n20_rhh6" mz="n20">造型故事</string>
+  <string name="zfulrgf7qdq50-n12_ofaj" mz="btn_CharacterDetail">角色詳情</string>
   <string name="dqu5kxbpg9kn3-n9_q18c" mz="n9">領取</string>
   <string name="dqu5kxbpg9kn3-n9_q18c-texts_0" mz="n9">已獲得</string>
   <string name="dqu5kxbpg9kn3-n9_q18c-texts_def" mz="n9">領取</string>
@@ -1389,7 +1453,7 @@
   <string name="r680i7z8qogv0-n40_gott" mz="btn_OpenSetting">設置</string>
   <string name="r680i7z8qogv0-n83_qogv" mz="btn_Reset">重新開始</string>
   <string name="r680i7z8qogv0-n47_tu3p" mz="btn_LeaveRoom">離開對局</string>
-  <string name="r680i7z8qogv0-n41_gott" mz="btn_QuitGame">關閉遊戲</string>
+  <string name="r680i7z8qogv0-n41_gott" mz="btn_QuitGame">登出遊戲</string>
   <string name="wwhrkd30f0pvq-n1_f0pv" mz="title">再玩壹局</string>
   <string name="wwhrkd30f0pvo-n1_f0pv" mz="title">退出</string>
   <string name="wwhrkd30f0pvp-n1_f0pv" mz="title">好友排行</string>
@@ -1432,6 +1496,8 @@
   <string name="xsairahjpmrnq8k-n171_hh8o" mz="btn_book">圖鑑</string>
   <string name="xsairahjpmrnq8k-n151_pmrn" mz="btn_FriendRankList">好友排行</string>
   <string name="xsairahjpmrnq8k-n152_pmrn" mz="btn_Back">退出</string>
+  <string name="9k6d9by2nu3za-n12_nu3z" mz="btn_SkipHero">跳過</string>
+  <string name="9k6d9by2mzc8t-n12_nu3z" mz="btn_SkipHero">跳過</string>
   <string name="hmljxqy1ub0x1-n33_gbr1" mz="n33">點擊預覽</string>
   <string name="hmljxqy1ub0x4-n18_fu2t" mz="n18">購買完成</string>
   <string name="hmljxqy1ub0x4-n29_k34r" mz="n29">購買</string>
@@ -1480,10 +1546,47 @@
   <string name="zyd0rl00qdq5r-n47_11biq" mz="txt_soldout">賣完了！</string>
   <string name="zyd0rl00qdq5r-n48_11biq" mz="n48">已擁有</string>
   <string name="zyd0rl00h0atqq5b-n11_h0at" mz="title">No Translate-Ignore</string>
+  <string name="zyd0rl00bf1uqq65-n11_h0at" mz="title">No Translate-Ignore</string>
   <string name="zyd0rl00r3jjqq4h-n13_r3jj" mz="txt_timeTip">No Translate-Ignore</string>
   <string name="zyd0rl00r3jjqq4v-n13_r3jj" mz="txt_timeTip">No Translate-Ignore</string>
   <string name="zyd0rl00qdq50-n54_o1g0" mz="btn_SpecifiedCommercialTransactions">1</string>
   <string name="zyd0rl00qdq50-n55_o1g0" mz="btn_PaymentServicesAct">1</string>
+  <string name="4dcde1afsp04002-n16_11biq" mz="txt_DiscountPercent">{discount=35}% OFF</string>
+  <string name="4dcde1afsp04007-n23_11biq" mz="n23">領取</string>
+  <string name="4dcde1afsp04001-n75_ekc0-cp-txt_OriginalCount" mz="btn_day1">x10</string>
+  <string name="4dcde1afsp04001-n76_ekc0-cp-txt_OriginalCount" mz="btn_day2">x5</string>
+  <string name="4dcde1afsp04001-n77_ekc0-cp-txt_OriginalCount" mz="btn_day3">x10</string>
+  <string name="4dcde1afsp04001-n78_ekc0-cp-txt_OriginalCount" mz="btn_day4">x5</string>
+  <string name="4dcde1afsp04001-n79_ekc0-cp-txt_OriginalCount" mz="btn_day5">x10</string>
+  <string name="4dcde1afsp04001-n80_ekc0-cp-txt_OriginalCount" mz="btn_day6">x5</string>
+  <string name="4dcde1afsp04001-n81_ekc0-cp-txt_OriginalCount" mz="btn_day7">x10</string>
+  <string name="d88af8efsp01009-n7_11biq" mz="txt_Time">每個帳號限購1個</string>
+  <string name="313249e9sp03002-n16_11biq" mz="txt_DiscountPercent">{discount=35}% OFF</string>
+  <string name="313249e9sp03007-n23_11biq" mz="n23">領取</string>
+  <string name="25b36362sp02002-n16_11biq" mz="txt_DiscountPercent">{discount=35}% OFF</string>
+  <string name="25b36362sp0201a-n23_11biq" mz="n23">領取</string>
+  <string name="25b36362sp02003-n32_11biq" mz="txt_Day">第{day=1}天</string>
+  <string name="25b36362sp02003-n30_11biq" mz="txt_Name_2">宇宙徽章</string>
+  <string name="8a8e4532w3e71q-n8_w3e7" mz="n8">購買完成</string>
+  <string name="8a8e4532w3e71q-n8_w3e7-texts_0" mz="n8">購買完成</string>
+  <string name="8a8e4532w3e71q-n8_w3e7-texts_def" mz="n8">全部購買</string>
+  <string name="f48e05b6sp0600f-n9_vs31" mz="text_itemName">无需翻译</string>
+  <string name="f48e05b6sp0600f-n19_vs31" mz="n19">超值</string>
+  <string name="f48e05b6sp0600f-n15_vs31" mz="txt_Remaining">限購  {remainingNum=1} / {limitNum=1}</string>
+  <string name="f48e05b6sp0600f-n18_vs31" mz="txt_timeTip">更新：{day=00}天{hour=00}時</string>
+  <string name="f48e05b6sp0600f-n20_vs31" mz="txt_soldout">賣完了！</string>
+  <string name="f48e05b6bf1u14-n8_r3jj" mz="title">名片</string>
+  <string name="pzl263bmstypr-n32_n9cw" mz="n32">詳情</string>
+  <string name="pzl263bmstypo-n22_csvx" mz="n22">購買</string>
+  <string name="pzl263bmstypo-n22_csvx-texts_0" mz="n22">續購</string>
+  <string name="pzl263bmstypo-n22_csvx-texts_def" mz="n22">購買</string>
+  <string name="pzl263bmstyp1-n13_csvx" mz="n13">今日獎勵已發放</string>
+  <string name="2890678bsp09010-n8_r3jj" mz="title">名片</string>
+  <string name="2890678bsp09001-n13_r3jj" mz="txt_timeTip">No Translate-Ignore</string>
+  <string name="8d461fd8sp05009-n16_11biq" mz="txt_DiscountPercent">{discount=35}% OFF</string>
+  <string name="e3bbf0a9sp07004-n50_rpwn" mz="n50">限時折扣中</string>
+  <string name="e3bbf0a9sp07004-n47_11biq" mz="txt_soldout">賣完了！</string>
+  <string name="e3bbf0a9sp07004-n48_11biq" mz="n48">已擁有</string>
   <string name="s9p4q57hmyup3-n11_micc" mz="title">1</string>
   <string name="s9p4q57hmyup8-n13_dez3" mz="title">新手活動</string>
   <string name="s9p4q57hmyup2-n14_myup" mz="n14">1</string>
@@ -1537,6 +1640,11 @@
   <string name="6vzgbzmwot0w28-n41_esjw" mz="txt_Thirth">3rd</string>
   <string name="6vzgbzmwot0w28-n42_esjw" mz="txt_Forth">4th</string>
   <string name="6vzgbzmwot0w28-n38_esjw" mz="n38">got a [color=#FFDC92]new[/color] star</string>
+  <string name="p4t6g8ljnkveg-n7_o812" mz="n7">請選擇籌碼</string>
+  <string name="p4t6g8ljnkveg-n8_o812" mz="n8">確定</string>
+  <string name="p4t6g8ljrbkh0-n5_l6o6" mz="n5">請選擇一枚戰鬥籌碼</string>
+  <string name="p4t6g8ljrbkh0-n16_pj0z" mz="n16">隱藏</string>
+  <string name="p4t6g8ljrbkh0-n17_pj0z" mz="n17">顯示</string>
   <string name="sv6gwhbej6om1-n35_vagh" mz="n35">選擇中⋯</string>
   <string name="sv6gwhbej6om1-n36_vagh" mz="n36">請選擇你的角色！</string>
   <string name="sv6gwhbej6om1-n24_s6rj" mz="txt_progress">{progress=0}%</string>
@@ -1552,7 +1660,4 @@
   <string name="hn2q98k6kqgji-n44_kqgj" mz="com_TaiDao">美咲</string>
   <string name="hn2q98k6kqgji-n40_kqgj" mz="com_XiuNv">阿蘭娜</string>
   <string name="hn2q98k6kqgjm-n40_kqgj" mz="txt_Name">魔女兵器</string>
-  <string name="iy1joavtstyp2g-n91_styp" mz="n91">退出遊戲</string>
-  <string name="9k6d9by2nu3za-n12_nu3z" mz="btn_SkipHero">跳過</string>
-  <string name="9k6d9by2mzc8t-n12_nu3z" mz="btn_SkipHero">跳過</string>
 </resources>

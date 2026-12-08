@@ -382,6 +382,23 @@ namespace CombatOddsMod
             catch { return role != null ? ("P" + role.PlayerId) : "?"; }
         }
 
+        /// <summary>读取防守方摩西 PVE 被动【精密技巧】层数及闪避最小骰点。</summary>
+        private static int ReadMosesDodgeInfo(BattleRole def, out bool hasPrecision)
+        {
+            hasPrecision = false;
+            if (def == null || _cfg == null || !_cfg.ShowMosesDodge) return 0;
+            if (SafeInt(() => def.HeroId) != CombatMath.MosesHeroId) return 0;
+            var mosesBuffs = TargetBuffsOf(def.PlayerId);
+            int stacks = CombatMath.MosesDodgeStacks(CombatMath.MosesHeroId, mosesBuffs);
+            for (int i = 0; i < mosesBuffs.Count; i++)
+            {
+                if (mosesBuffs[i].BuffId != CombatMath.PrecisionBuffId) continue;
+                hasPrecision = true;
+                break;
+            }
+            return stacks;
+        }
+
         private static int SafeInt(Func<int> f) { try { return f(); } catch { return 0; } }
         private static bool SafeBool(Func<bool> f) { try { return f(); } catch { return false; } }
     }

@@ -38,6 +38,57 @@ namespace CombatOddsMod
             }
         }
 
+        internal static int GetDodgeBonus(int cardId, global::CardInfoConfigure config = null)
+        {
+            if (cardId == CombatMath.EvadeCounterCardId) return CombatMath.EvadeCounterDodgeBonus;
+            if (config != null && config.EffectType == global::EffectType.Dodge &&
+                config.Params != null && config.Params.Count >= 3 && config.Params[2] > 0)
+            {
+                return config.Params[2];
+            }
+            return 0;
+        }
+
+        internal static int EffectiveDodgeBonus(party.model.BattleRole role)
+        {
+            if (role == null) return 0;
+            int serverDodge = 0;
+            try { serverDodge = role.DodgePoint; } catch { }
+
+            int cardDodge = 0;
+            try
+            {
+                int bonusCount = role.CardCombatBonus != null ? role.CardCombatBonus.Count : 0;
+                int useCount = role.UseCards != null ? role.UseCards.Count : 0;
+                var used = new bool[bonusCount];
+                for (int i = 0; i < useCount; i++)
+                {
+                    int id = bonusCount == useCount
+                        ? role.CardCombatBonus[i].CardId
+                        : ResolvePlayedCardId(role.PlayerId, role.UseCards[i]);
+                    int b = GetDodgeBonus(id);
+                    if (b <= 0) continue;
+                    int index = TakeBonus(role, id, used);
+                    if (index >= 0 && role.CardCombatBonus[index].CardBonus > 0)
+                        cardDodge += role.CardCombatBonus[index].CardBonus;
+                    else
+                        cardDodge += b;
+                }
+                if (useCount == 0 && bonusCount > 0)
+                {
+                    for (int i = 0; i < bonusCount; i++)
+                    {
+                        var cb = role.CardCombatBonus[i];
+                        int b = GetDodgeBonus(cb.CardId);
+                        if (b > 0) cardDodge += cb.CardBonus > 0 ? cb.CardBonus : b;
+                    }
+                }
+            }
+            catch { }
+
+            return Math.Max(serverDodge, cardDodge);
+        }
+
         internal static int ResolvePlayedCardId(long playerId, int cardGuid)
         {
             // Use the same retained hand-card table as the game's GetCardCost.
@@ -148,6 +199,16 @@ namespace CombatOddsMod
                 int id = count == role.UseCards.Count
                     ? role.CardCombatBonus[i].CardId
                     : ResolvePlayedCardId(role.PlayerId, role.UseCards[i]);
+                if (!attack && GetDodgeBonus(id) > 0)
+                {
+                    int dodgeIndex = TakeBonus(role, id, used);
+                    if (dodgeIndex >= 0)
+                    {
+                        if (role.CardCombatBonus[dodgeIndex].CardBonus < 0) return false;
+                        matched++;
+                    }
+                    continue;
+                }
                 var range = GetPointRange(id);
                 if (!range.IsValid || range.IsAttack != attack) return false;
                 width += range.Max - range.Min;

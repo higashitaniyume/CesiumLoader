@@ -7,6 +7,7 @@
   <string name="lv54en7xbnngd-n37_bnng" mz="btn_Transfer">ショップへ戻る</string>
   <string name="lv54en7xbnngd-n29_qpnt" mz="n29">隠れる</string>
   <string name="lv54en7xbnngd-n30_qpnt" mz="n30">現れる</string>
+  <string name="iepldke7x20l20-n74_drr5" mz="btn_GameProgression">成長ガイド</string>
   <string name="iepldke7x20l20-n71_mdt4" mz="btn_RefreshSkin">キャラチェンジ</string>
   <string name="iepldke7x20l20-n23_zhzt" mz="btn_Data">データ</string>
   <string name="iepldke7x20l20-n24_zhzt" mz="btn_Battle">対局</string>
@@ -33,6 +34,8 @@
   <string name="iepldke7zhzti-n23_lw7s" mz="btn_ReplaySave">セーブ</string>
   <string name="iepldke7zhztv-n21_mdt4" mz="n21">-WIN-</string>
   <string name="iepldke7zhztv-n22_mdt4" mz="n22">-LOSE-</string>
+  <string name="iepldke7pnol35-n46_pnol" mz="n46">成長ガイド</string>
+  <string name="iepldke7f3tl14-n46_pnol" mz="n46">カスタム</string>
   <string name="iepldke7hni02-n9_f3tl" mz="btn_Sure">確認</string>
   <string name="iepldke77h6s24-n66_7h6s" mz="title">確認</string>
   <string name="vckl96ksbakuq-n22_ru20" mz="btn_TaskToggle">一覧</string>
@@ -110,6 +113,26 @@
   <string name="1pgen0em6brr19-n160_i817" mz="n160">受取済み</string>
   <string name="inpepupsk0vv0-n13_l38o" mz="txt_activityTime">イベント残り時間 {time=XX日XX時間}</string>
   <string name="inpepupsk0vv6-n11_micc" mz="title">入手先へ</string>
+  <string name="f3f7m7vnacg001-n2_confirm" mz="title">確認</string>
+  <string name="f3f7m7vnbf1u1-n11_acgi" mz="txt_Duplicate">重複獲得</string>
+  <string name="f3f7m7vnbf1u1-n4_acgi" mz="txt_Transform">重複分は{count=3}に変換されました</string>
+  <string name="fvr0c7p3bf1u0-n3_acc" mz="txt_Title">ピクセルカード大作戦</string>
+  <string name="fvr0c7p3bf1u0-n4_acc" mz="txt_Date">12.31—01.27</string>
+  <string name="fvr0c7p3acc004-n4_compose" mz="txt_CostTitle">必要数</string>
+  <string name="fvr0c7p3acc004-n3_compose" mz="title">合成</string>
+  <string name="fvr0c7p3acc005-n1_albumReward" mz="txt_Locked">コンプリート報酬</string>
+  <string name="fvr0c7p3acc005-n2_albumReward" mz="txt_Claimable">報酬を受け取る</string>
+  <string name="fvr0c7p3acc005-n3_albumReward" mz="txt_Claimed">受取済み</string>
+  <string name="fvr0c7p3acc00g-n1_nav" mz="title">次のアルバム</string>
+  <string name="fvr0c7p3acc00e-n1_nav" mz="title">アルバム一覧</string>
+  <string name="fvr0c7p3acc00f-n1_nav" mz="title">前のアルバム</string>
+  <string name="fvr0c7p3acc008-n157_thbm" mz="txt_Claim">受取</string>
+  <string name="fvr0c7p3acc008-n165_8fw5" mz="txt_Go">挑戦する</string>
+  <string name="fvr0c7p3acc002-n7_album" mz="txt_CollectedTotal">/{count=8}収集済み</string>
+  <string name="fvr0c7p3acc003-n3_card" mz="txt_Unowned">未獲得</string>
+  <string name="fvr0c7p3acc007-n32_ot0w" mz="txt_RefreshType">デイリーミッション</string>
+  <string name="fvr0c7p3acc00a-n1_total" mz="txt_Title">累計収集報酬</string>
+  <string name="fvr0c7p3acc00a-n3_total" mz="txt_CollectedTotal">/{count=32}収集済み</string>
   <string name="hconmwfcy9qn7-n14_y9qn" mz="n14">新キャラクター期間限定で使用可能！</string>
   <string name="hconmwfcy9qn8-n7_vjqj" mz="n7">ベーシック</string>
   <string name="hconmwfcy9qn8-n8_vjqj" mz="n8">プレミアム報酬</string>
@@ -219,14 +242,17 @@
   <string name="rel5h9izuytmd-n156_thbm" mz="n156">進行中</string>
   <string name="rel5h9izuytmd-n157_thbm" mz="n157">受取</string>
   <string name="rel5h9izuytm1-n22_ru20" mz="btn_TaskToggle">一覧</string>
-  <string name="rx1j3reajos31a-n4_dzvf" mz="txt_title">第{level}段階</string>
   <string name="rx1j3reajos31a-n11_i817" mz="txt_finalRewardName">アイテム名 ×1</string>
   <string name="rx1j3reajos31a-n12_i817" mz="txt_rewardLevelTip">この段階をクリアすると獲得</string>
   <string name="rx1j3reajos31a-n3_dzvf" mz="btn_finalReward">受取</string>
-  <string name="rx1j3reajos31a-n15_gzhq" mz="n15">すべての報酬を確認</string>
-  <string name="rx1j3readzvf4-n156_thbm" mz="n156">進行中</string>
+  <string name="rx1j3reajos31a-n20_drr5" mz="btn_GetAllReward">一括受取</string>
+  <string name="rx1j3reajos31a-n21_drr5" mz="btn_GameProgression">成長ガイド</string>
+  <string name="rx1j3reapnol1m-n11_micc" mz="title">確認</string>
+  <string name="rx1j3reapnol1j-n27_pnol" mz="n27">現在</string>
+  <string name="rx1j3reapnol1o-n29_pnol" mz="n29">すべての報酬を確認</string>
   <string name="rx1j3readzvf4-n157_thbm" mz="n157">受取</string>
   <string name="rx1j3readzvf4-n160_i817" mz="n160">受取済み</string>
+  <string name="rx1j3readzvf4-n161_pnol" mz="n161">挑戦する</string>
   <string name="n11275v8l38o1m-n1_l38o" mz="n1">戻る</string>
   <string name="n11275v8jqroc-n156_thbm" mz="n156">進行中</string>
   <string name="n11275v8jqroc-n157_thbm" mz="n157">受取</string>
@@ -262,8 +288,8 @@
   <string name="begz6gfv7vwm13-n13_xup8" mz="btn_Gacha_Detail">詳細</string>
   <string name="begz6gfv7vwm13-n14_xup8" mz="btn_Gacha_Recoard">履歴</string>
   <string name="begz6gfv7vwmh-n58_ot0w" mz="txt_NextTime">次のシーズンまで</string>
-  <string name="begz6gfv7vwmh-n6_xup8" mz="n6">イベントミッション</string>
   <string name="begz6gfv7vwmh-n69_ru20" mz="btn_TaskToggle">一覧</string>
+  <string name="begz6gfv7vwmh-n6_xup8" mz="n6">イベントミッション</string>
   <string name="begz6gfvok4t1m-n157_thbm" mz="n157">受取</string>
   <string name="begz6gfvok4t1m-n165_8fw5" mz="n165">挑戦する</string>
   <string name="begz6gfv7vwm1-n85_ch0q" mz="txt_LeftName">天川蒼鯉</string>
@@ -279,7 +305,7 @@
   <string name="6dt5s4htqw8hv-n186_v1vk" mz="n186">受取</string>
   <string name="7lignf1bizzn0-n19_z8qc" mz="n19">キャラクターお試し</string>
   <string name="7lignf1bizzn0-n8_z8qc" mz="txt_Time">残り時間: 10日20時間</string>
-  <string name="7lignf1bizzn0-n21_z8qc" mz="n21">指定されたお試しキャラクターでステージに勝利すると、報酬を受け取れます</string>
+  <string name="7lignf1bizzn0-n21_z8qc" mz="txt_Desc">指定されたお試しキャラクターでステージに勝利すると、報酬を受け取れます</string>
   <string name="7lignf1bizzn0-n14_z8qc" mz="n14">報酬一覧</string>
   <string name="7lignf1bizzn0-n10_z8qc" mz="n10">未達成</string>
   <string name="7lignf1bizzn0-n11_z8qc" mz="btn_GetAward">受取</string>
@@ -321,6 +347,8 @@
   <string name="fxejlqlfcz3799-n90_cz37" mz="n90">残りラウンド数</string>
   <string name="fxejlqlfmgj007-n69_g1i4" mz="txt_Title">手がかり</string>
   <string name="fxejlqlfg1i48p-n69_g1i4" mz="txt_Title">ミッション</string>
+  <string name="fxejlqlfstypd2-n2_styp" mz="txt_Finsih">チュートリアルをすべてクリアしました。いつでもステージを出て報酬を受け取れます。</string>
+  <string name="fxejlqlfbf1udb-n2_bf1u" mz="task_Progress">ミッションを達成して報酬を獲得{count=1}/{max=3}</string>
   <string name="fxejlqlfvi802w-n51_qs18-texts_0" mz="n51">P2</string>
   <string name="fxejlqlfvi802w-n51_qs18-texts_1" mz="n51">P3</string>
   <string name="fxejlqlfvi802w-n51_qs18-texts_2" mz="n51">P4</string>
@@ -487,6 +515,7 @@
   <string name="1ov1i0v9kqgjbm-n16_gd4d" mz="txt_maxLife">/{maxLife=00}</string>
   <string name="1ov1i0v9vehs95-n3_qb3s" mz="title">パス</string>
   <string name="1ov1i0v9vehs92-n3_qb3s" mz="title">アタック</string>
+  <string name="1ov1i0v9rmeybs-n45_bf1u" mz="txt_LockHp">ダメージ無効</string>
   <string name="1ov1i0v9d45l9a-n88_d45l" mz="n88">昏迷</string>
   <string name="1ov1i0v9imo37u-n91_cz37" mz="txt_Team">ギフトガーディアン</string>
   <string name="trgir7dot1xw0-n2_v4mo" mz="txt_desc">最近のマッチング対局においてマナー違反があったため、マナースコアが90を下回りました。今回のマッチングには3分のクールタイムが適用されます。以後、マナー違反をせずに対局を正常に完了していただければ、マナースコアは回復いたします。</string>
@@ -505,6 +534,18 @@
   <string name="mve1x02chfc02-n8_hfc0" mz="txt_content1">1:おすすめページの通知を許可</string>
   <string name="mve1x02chfc02-n12_kr66" mz="txt_content2">No_Translate</string>
   <string name="mve1x02cl83j0-n1_l83j" mz="bottom">No_Translate</string>
+  <string name="tdkn7q83pvwt1-n2_tdkn" mz="txt_partyName">剣盾党</string>
+  <string name="tdkn7q83pvwt1-n2_tdkn-texts_0" mz="txt_partyName">スイーツ党</string>
+  <string name="tdkn7q83pvwt1-n2_tdkn-texts_1" mz="txt_partyName">剣盾党</string>
+  <string name="tdkn7q83pvwt1-n5_tdkn-texts_0" mz="txt_roleName">学院長代理</string>
+  <string name="tdkn7q83pvwt1-n5_tdkn-texts_1" mz="txt_roleName">学院警備官</string>
+  <string name="tdkn7q83lk6xg015-n9_tdkn" mz="txt_voterLabel">投票権を持つモンスター</string>
+  <string name="tdkn7q83pvwt0-n10_tdkn" mz="txt_ruleTitle">投票と当選のルール</string>
+  <string name="tdkn7q83pvwt0-n11_tdkn" mz="txt_rule">投票権を持つモンスターを倒すと、その陣営の票を減らして選挙に影響を与えられます。
+指定されたラウンドの開始時に投票・開票を行います。
+スイーツ党の票数 ＞ 剣盾党の票数：[color=#f52278]スイーツ党の勝利[/color]
+剣盾党の票数 ＞ スイーツ党の票数：[color=#00a9aa]剣盾党の勝利[/color]</string>
+  <string name="tdkn7q83pvwt0-n22_elec" mz="txt_tieRule">同票の場合はスイーツ党の勝利</string>
   <string name="5wai1nhyl6o6at-n28_6fw5" mz="bottom">Tips</string>
   <string name="5wai1nhyl6o6at-n25_7h6s" mz="txt_Page">&lt; {curIndex=4} /{maxIndex=4} &gt;</string>
   <string name="5wai1nhyl6o66-n112_6fw5" mz="bottom">勝利条件：</string>
@@ -628,6 +669,7 @@
   <string name="j90wpcmnabqa1a-n49_grcm" mz="n49">転換</string>
   <string name="j90wpcmni82zqq3b-n3_i82z" mz="n3">&lt;タップしてすべて表示&gt;</string>
   <string name="j90wpcmni82zqq37-n3_i82z" mz="n3">助力</string>
+  <string name="j90wpcmnst79qq3p-n86_st79" mz="txt_conetnt">追加獲得</string>
   <string name="j90wpcmnvjqjqq3l-n2_vjqj" mz="txt_UpDesc">-復刻-</string>
   <string name="j90wpcmnabqa19-n62_thbm" mz="btn_Sure_Again">運が良いね</string>
   <string name="j90wpcmnabqa19-n84_vlgj" mz="btn_Sure_NoAgain">運が良いね</string>
@@ -679,12 +721,26 @@
   <string name="d5a5wdik7wqn0-n29_ru20-2" mz="list_Labels">モンスター</string>
   <string name="d5a5wdik7wqn0-n29_ru20-3" mz="list_Labels">チップ</string>
   <string name="d5a5wdik7wqn0-n29_ru20-4" mz="list_Labels">イベント</string>
+  <string name="9zhtzwjcpnolm-n11_micc" mz="title">確認</string>
+  <string name="9zhtzwjcpnolp-n75_pnol" mz="txt_Lv">アカウントLv.3</string>
+  <string name="9zhtzwjcpnolp-n76_pnol" mz="txt_Title_Left">デッキ1</string>
+  <string name="9zhtzwjcpnolp-n80_pnol" mz="n80">解放済み</string>
+  <string name="9zhtzwjcpnolp-n88_pnol" mz="n88">解放済み</string>
+  <string name="9zhtzwjcpnolp-n89_pnol" mz="txt_Title_Right">デッキ1</string>
+  <string name="9zhtzwjcdrr58-n75_pnol" mz="txt_Lv">アカウントLv.3</string>
+  <string name="9zhtzwjcdrr58-n76_pnol" mz="txt_Title">デッキ1</string>
+  <string name="9zhtzwjcdrr58-n80_pnol" mz="n80">解放済み</string>
+  <string name="9zhtzwjcdrr52-n54_jz24" mz="txt_Level">{level=1}</string>
+  <string name="9zhtzwjcdrr50-n11_pnol" mz="txt_Title">成長ガイド</string>
+  <string name="9uf5f2q3pnols-n11_micc" mz="title">確認</string>
+  <string name="9uf5f2q3drr52-n7_pnol" mz="n7">新しいコンテンツが解放されました</string>
+  <string name="9uf5f2q3drr52-n22_pnol" mz="btn_Sure">確認</string>
   <string name="w5bj58pzz8qc3w-n5_z8qc" mz="n5">加入申請の承認設定</string>
   <string name="w5bj58pzlwm12-n1_lwm1" mz="title">戻る</string>
   <string name="w5bj58pzg04jk-n6_rc48" mz="title">参加</string>
   <string name="w5bj58pzg04jj-n1_g04j" mz="title">通報</string>
-  <string name="w5bj58pzz8qc3t-n6_z8qc" mz="n6">On</string>
-  <string name="w5bj58pzz8qc3t-n8_z8qc" mz="n8">閉じる</string>
+  <string name="w5bj58pzz8qc3t-n6_z8qc" mz="n6">有効</string>
+  <string name="w5bj58pzz8qc3t-n8_z8qc" mz="n8">無効</string>
   <string name="w5bj58pzlwm20-n2_lwm1" mz="txt_AnnouncementTitle">お知らせ</string>
   <string name="w5bj58pzlwm20-n4_lwm1" mz="txt_AnnouncementUpdatedMeta">最終更新 {time=2026/06/30}</string>
   <string name="w5bj58pzlwm13-n3_lwm1-0" mz="list_GuildMainNavItems">チャット</string>
@@ -826,6 +882,7 @@
   <string name="vflhnh8dorg71-n69_imo3" mz="txt_CardState">カード {curCard=0}/{maxCard=0}</string>
   <string name="7qkd4lqxg1lk18-n96_j0fu" mz="txt_Num">[color=#{color=ff0000}]{curNum=00}[/color]/{target=00}</string>
   <string name="7qkd4lqxq93cq2t-n123_q93c" mz="n123">装備中</string>
+  <string name="7qkd4lqxq93cq2t-n128_q93c" mz="btn_GetWay">入手先へ</string>
   <string name="7qkd4lqxg1lkm-n138_kp9f" mz="btn_Skill">スキル</string>
   <string name="7qkd4lqxg1lkm-n147_bfwl" mz="btn_Upgrade">レベルアップ</string>
   <string name="7qkd4lqxg1lkm-n148_bfwl" mz="btn_Talent">潜在能力</string>
@@ -1078,6 +1135,8 @@
   <string name="2p754tqkilj51d-n3_ilj5-texts_1" mz="title">さらに表示</string>
   <string name="2p754tqkilj51d-n3_ilj5-texts_def" mz="title">折りたたむ</string>
   <string name="2p754tqkrc482e-n4_hmn1" mz="n4">贈る</string>
+  <string name="2p754tqkilj518-n5_bf1u" mz="n5">次のページ</string>
+  <string name="2p754tqkilj518-n8_bf1u" mz="n8">前のページ</string>
   <string name="2p754tqkilj517-n4_ilj5" mz="txt_Price">USD 0.00</string>
   <string name="2p754tqkilj517-n7_lwm1" mz="txt_OriginalPrice">USD 0.00</string>
   <string name="2p754tqkilj517-n6_lwm1" mz="n6">20%OFF</string>
@@ -1260,6 +1319,7 @@
   <string name="iy1joavto1n88-n1_u0xa" mz="lable_title">画面のリフレッシュレート</string>
   <string name="iy1joavtl38o2b-n1_l38o" mz="bottom">キーのカスタマイズ</string>
   <string name="iy1joavtl38o2b-n2_l38o" mz="txt_BingButton">割り当てるキーを押してください</string>
+  <string name="iy1joavtstyp2g-n91_styp" mz="n91">ゲーム終了</string>
   <string name="iy1joavtp5xi1s-n88_u0xa" mz="uid">UID：</string>
   <string name="iy1joavtl38o29-n5_l38o" mz="btn_reset">初期設定</string>
   <string name="iy1joavtz8qc2c-n9_z8qc-cp-lable_title" mz="com_camera">カメラ操作</string>
@@ -1350,9 +1410,10 @@
   <string name="zfulrgf7ofajqqd-n13_ofaj" mz="n13">プレビュー</string>
   <string name="zfulrgf7ofajqqd-n14_ofaj" mz="n14">ストーリー</string>
   <string name="zfulrgf7cabpqqc-n6_qdq5" mz="txt_LabelName">スキン付き名刺プレビュー</string>
-  <string name="zfulrgf7cabpqqc-n7_qdq5" mz="n7">スキンプレビュー</string>
+  <string name="zfulrgf7cabpqqc-n7_qdq5" mz="n7">スキンエフェクトプレビュー</string>
   <string name="zfulrgf7cabpqqc-n17_ofaj" mz="n17">取得方法</string>
-  <string name="zfulrgf7ofajqqe-n17_ofaj" mz="n17">スキンストーリー</string>
+  <string name="zfulrgf7ofajqqe-n20_rhh6" mz="n20">スキンストーリー</string>
+  <string name="zfulrgf7qdq50-n12_ofaj" mz="btn_CharacterDetail">詳細</string>
   <string name="dqu5kxbpg9kn3-n9_q18c" mz="n9">受取</string>
   <string name="dqu5kxbpg9kn3-n9_q18c-texts_0" mz="n9">獲得済み</string>
   <string name="dqu5kxbpg9kn3-n9_q18c-texts_def" mz="n9">受取</string>
@@ -1389,7 +1450,7 @@
   <string name="r680i7z8qogv0-n40_gott" mz="btn_OpenSetting">設定</string>
   <string name="r680i7z8qogv0-n83_qogv" mz="btn_Reset">リスタート</string>
   <string name="r680i7z8qogv0-n47_tu3p" mz="btn_LeaveRoom">ゲームを中断</string>
-  <string name="r680i7z8qogv0-n41_gott" mz="btn_QuitGame">ゲーム終了</string>
+  <string name="r680i7z8qogv0-n41_gott" mz="btn_QuitGame">ログアウト</string>
   <string name="wwhrkd30f0pvq-n1_f0pv" mz="title">再プレイ</string>
   <string name="wwhrkd30f0pvo-n1_f0pv" mz="title">終了</string>
   <string name="wwhrkd30f0pvp-n1_f0pv" mz="title">ランキング</string>
@@ -1432,6 +1493,8 @@
   <string name="xsairahjpmrnq8k-n171_hh8o" mz="btn_book">図鑑</string>
   <string name="xsairahjpmrnq8k-n151_pmrn" mz="btn_FriendRankList">ランキング</string>
   <string name="xsairahjpmrnq8k-n152_pmrn" mz="btn_Back">終了</string>
+  <string name="9k6d9by2nu3za-n12_nu3z" mz="btn_SkipHero">スキップ</string>
+  <string name="9k6d9by2mzc8t-n12_nu3z" mz="btn_SkipHero">スキップ</string>
   <string name="hmljxqy1ub0x1-n33_gbr1" mz="n33">プレビュー</string>
   <string name="hmljxqy1ub0x4-n18_fu2t" mz="n18">購入完了</string>
   <string name="hmljxqy1ub0x4-n29_k34r" mz="n29">購入</string>
@@ -1480,10 +1543,47 @@
   <string name="zyd0rl00qdq5r-n47_11biq" mz="txt_soldout">売り切れ</string>
   <string name="zyd0rl00qdq5r-n48_11biq" mz="n48">既に所持</string>
   <string name="zyd0rl00h0atqq5b-n11_h0at" mz="title">No Translate-Ignore</string>
+  <string name="zyd0rl00bf1uqq65-n11_h0at" mz="title">No Translate-Ignore</string>
   <string name="zyd0rl00r3jjqq4h-n13_r3jj" mz="txt_timeTip">No Translate-Ignore</string>
   <string name="zyd0rl00r3jjqq4v-n13_r3jj" mz="txt_timeTip">No Translate-Ignore</string>
   <string name="zyd0rl00qdq50-n54_o1g0" mz="btn_SpecifiedCommercialTransactions">特定商取引法に基づく表示</string>
   <string name="zyd0rl00qdq50-n55_o1g0" mz="btn_PaymentServicesAct">資金決済法に基づく表示</string>
+  <string name="4dcde1afsp04002-n16_11biq" mz="txt_DiscountPercent">{discount=35}% OFF</string>
+  <string name="4dcde1afsp04007-n23_11biq" mz="n23">受取</string>
+  <string name="4dcde1afsp04001-n75_ekc0-cp-txt_OriginalCount" mz="btn_day1">x10</string>
+  <string name="4dcde1afsp04001-n76_ekc0-cp-txt_OriginalCount" mz="btn_day2">x5</string>
+  <string name="4dcde1afsp04001-n77_ekc0-cp-txt_OriginalCount" mz="btn_day3">x10</string>
+  <string name="4dcde1afsp04001-n78_ekc0-cp-txt_OriginalCount" mz="btn_day4">x5</string>
+  <string name="4dcde1afsp04001-n79_ekc0-cp-txt_OriginalCount" mz="btn_day5">x10</string>
+  <string name="4dcde1afsp04001-n80_ekc0-cp-txt_OriginalCount" mz="btn_day6">x5</string>
+  <string name="4dcde1afsp04001-n81_ekc0-cp-txt_OriginalCount" mz="btn_day7">x10</string>
+  <string name="d88af8efsp01009-n7_11biq" mz="txt_Time">アカウント購入制限１個</string>
+  <string name="313249e9sp03002-n16_11biq" mz="txt_DiscountPercent">{discount=35}% OFF</string>
+  <string name="313249e9sp03007-n23_11biq" mz="n23">受取</string>
+  <string name="25b36362sp02002-n16_11biq" mz="txt_DiscountPercent">{discount=35}% OFF</string>
+  <string name="25b36362sp0201a-n23_11biq" mz="n23">受取</string>
+  <string name="25b36362sp02003-n32_11biq" mz="txt_Day">{day=1}日目</string>
+  <string name="25b36362sp02003-n30_11biq" mz="txt_Name_2">宇宙バッジ</string>
+  <string name="8a8e4532w3e71q-n8_w3e7" mz="n8">購入完了</string>
+  <string name="8a8e4532w3e71q-n8_w3e7-texts_0" mz="n8">購入完了</string>
+  <string name="8a8e4532w3e71q-n8_w3e7-texts_def" mz="n8">すべて購入</string>
+  <string name="f48e05b6sp0600f-n9_vs31" mz="text_itemName">无需翻译</string>
+  <string name="f48e05b6sp0600f-n19_vs31" mz="n19">超お得</string>
+  <string name="f48e05b6sp0600f-n15_vs31" mz="txt_Remaining">購入制限  {remainingNum=1} / {limitNum=1}</string>
+  <string name="f48e05b6sp0600f-n18_vs31" mz="txt_timeTip">リフレッシュまで後：{day=00}日{hour=00}時間</string>
+  <string name="f48e05b6sp0600f-n20_vs31" mz="txt_soldout">売り切れ</string>
+  <string name="f48e05b6bf1u14-n8_r3jj" mz="title">名刺</string>
+  <string name="pzl263bmstypr-n32_n9cw" mz="n32">ルール</string>
+  <string name="pzl263bmstypo-n22_csvx" mz="n22">購入</string>
+  <string name="pzl263bmstypo-n22_csvx-texts_0" mz="n22">継続購入</string>
+  <string name="pzl263bmstypo-n22_csvx-texts_def" mz="n22">購入</string>
+  <string name="pzl263bmstyp1-n13_csvx" mz="n13"> 今日の商品はもう君のメールに送ったよ～</string>
+  <string name="2890678bsp09010-n8_r3jj" mz="title">名刺</string>
+  <string name="2890678bsp09001-n13_r3jj" mz="txt_timeTip">No Translate-Ignore</string>
+  <string name="8d461fd8sp05009-n16_11biq" mz="txt_DiscountPercent">{discount=35}% OFF</string>
+  <string name="e3bbf0a9sp07004-n50_rpwn" mz="n50">限定割引</string>
+  <string name="e3bbf0a9sp07004-n47_11biq" mz="txt_soldout">売り切れ</string>
+  <string name="e3bbf0a9sp07004-n48_11biq" mz="n48">既に所持</string>
   <string name="s9p4q57hmyup3-n11_micc" mz="title">1</string>
   <string name="s9p4q57hmyup8-n13_dez3" mz="title">初心者ミッション</string>
   <string name="s9p4q57hmyup2-n14_myup" mz="n14">1</string>
@@ -1537,6 +1637,11 @@
   <string name="6vzgbzmwot0w28-n41_esjw" mz="txt_Thirth">3rd</string>
   <string name="6vzgbzmwot0w28-n42_esjw" mz="txt_Forth">4th</string>
   <string name="6vzgbzmwot0w28-n38_esjw" mz="n38">got a [color=#FFDC92]new[/color] star</string>
+  <string name="p4t6g8ljnkveg-n7_o812" mz="n7">強化チップを選んでください</string>
+  <string name="p4t6g8ljnkveg-n8_o812" mz="n8">確認</string>
+  <string name="p4t6g8ljrbkh0-n5_l6o6" mz="n5">強化チップを選んでください</string>
+  <string name="p4t6g8ljrbkh0-n16_pj0z" mz="n16">隠れる</string>
+  <string name="p4t6g8ljrbkh0-n17_pj0z" mz="n17">現れる</string>
   <string name="sv6gwhbej6om1-n35_vagh" mz="n35">選択中...</string>
   <string name="sv6gwhbej6om1-n36_vagh" mz="n36">キャラクターを選んでください！</string>
   <string name="sv6gwhbej6om1-n24_s6rj" mz="txt_progress">{progress=0}%</string>
@@ -1552,7 +1657,7 @@
   <string name="hn2q98k6kqgji-n44_kqgj" mz="com_TaiDao">ミサキ</string>
   <string name="hn2q98k6kqgji-n40_kqgj" mz="com_XiuNv">アランナ</string>
   <string name="hn2q98k6kqgjm-n40_kqgj" mz="txt_Name">魔女兵器</string>
-  <string name="iy1joavtstyp2g-n91_styp" mz="n91">ゲーム終了</string>
-  <string name="9k6d9by2nu3za-n12_nu3z" mz="btn_SkipHero">スキップ</string>
-  <string name="9k6d9by2mzc8t-n12_nu3z" mz="btn_SkipHero">スキップ</string>
+  <string name="tdkn7q83lk6xg015-n12_tdkn" mz="txt_voterName"> </string>
+  <string name="tdkn7q83lk6xg015-n12_tdkn-texts_0" mz="txt_voterName"> </string>
+  <string name="tdkn7q83lk6xg015-n12_tdkn-texts_1" mz="txt_voterName"> </string>
 </resources>

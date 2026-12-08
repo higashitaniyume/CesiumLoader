@@ -91,6 +91,8 @@ namespace CombatOddsMod
                 // 攻方身上的实时 buff：森秋幻境【多刺】(8000501) 与照 PVE【降神】(1240202)。
                 var atkBuffs = TargetBuffsOf(atk.PlayerId);
                 bool thorny = CombatMath.HasThornyIgnoreDefense(atkBuffs);
+                int defenderDodgeBonus = CardPointHelper.EffectiveDodgeBonus(def);
+                string dodgeBonusLine = defenderDodgeBonus > 0 ? ("💨 闪避点数 +" + defenderDodgeBonus) : null;
 
                 // --------- 防守方视角: 一眼看该防还是该闪 ---------
                 if (showDefender)
@@ -103,27 +105,17 @@ namespace CombatOddsMod
                     // 队友/观战对象的摩西同样适用(ShowForOthers 控制是否显示别人的战斗)。
                     // 有层数时显示骰面范围; 0 层时也显示一行, 避免看起来像功能没生效。
                     // 只在能看到 1251201 这个 PVE buff 时显示: PVP 摩西的被动不同, 不套用。
-                    int mosesStacks = 0;
-                    bool mosesHasPrecision = false;
+                    int mosesStacks = ReadMosesDodgeInfo(def, out bool mosesHasPrecision);
                     string mosesLine = null;
-                    if (_cfg.ShowMosesDodge && SafeInt(() => def.HeroId) == CombatMath.MosesHeroId)
-                    {
-                        var mosesBuffs = TargetBuffsOf(def.PlayerId);
-                        mosesStacks = CombatMath.MosesDodgeStacks(CombatMath.MosesHeroId, mosesBuffs);
-                        for (int i = 0; i < mosesBuffs.Count; i++)
-                        {
-                            if (mosesBuffs[i].BuffId != CombatMath.PrecisionBuffId) continue;
-                            mosesHasPrecision = true;
-                            break;
-                        }
-                        if (mosesStacks > 0)
-                            mosesLine = "🔫 精密技巧×" + mosesStacks + " → 闪避骰 " + (mosesStacks + 1) + "~" + JudgeFaces();
-                        else if (mosesHasPrecision)
-                            mosesLine = "🔫 精密技巧×0（无闪避加成）";
-                    }
+                    if (mosesStacks > 0)
+                        mosesLine = "🔫 精密技巧×" + mosesStacks + " → 闪避骰 " + (mosesStacks + 1) + "~" + JudgeFaces();
+                    else if (mosesHasPrecision)
+                        mosesLine = "🔫 精密技巧×0（无闪避加成）";
                     int dodgeMinPoint = mosesStacks > 0 ? mosesStacks + 1 : 0;
                     feed.DefenderHp = hp;
+                    feed.DefenderDodgeBonus = defenderDodgeBonus;
                     if (mosesLine != null) feed.Notes.Add(mosesLine);
+                    if (dodgeBonusLine != null) feed.Notes.Add(dodgeBonusLine);
 
                     // 防御 = MinDef..MaxDef 的范围随机值 + 一颗判定骰。
                     // 若攻方带有【多刺】(8000501)，无视防御力且只保留一颗判定骰。
@@ -136,7 +128,7 @@ namespace CombatOddsMod
                         var d = CombatMath.Defend(finalAtk, hp, flat, dice, 1, dmgAdjust, targetImmune, dmgCap);
                         int effInitDef = thorny ? 0 : initDef;
                         int dodgeFailDmg = _cfg.DodgeKeepsBaseDefense ? Math.Max(1, finalAtk - effInitDef) : Math.Max(1, finalAtk);
-                        var dodge = CombatMath.Dodge(finalAtk, hp, atkPoint, JudgeFaces(), dodgeFailDmg, dmgAdjust, targetImmune, dmgCap, dodgeMinPoint);
+                        var dodge = CombatMath.Dodge(finalAtk, hp, atkPoint, JudgeFaces(), dodgeFailDmg, dmgAdjust, targetImmune, dmgCap, dodgeMinPoint, defenderDodgeBonus);
                         bool dodgeSure = dodge.SuccessProb >= 1.0 - 1e-9;
 
                         bool defBetter = d.KnockdownProb < dodge.KnockdownProb - 1e-4;
@@ -158,8 +150,9 @@ namespace CombatOddsMod
                         sb.Append('\n').Append("🛡防 ").Append(KnockChip(d.KnockdownProb, defBetter))
                           .Append("    💨闪 ").Append(KnockChip(dodge.KnockdownProb, dodgeBetter));
 
-                        // 第 3 行: 摩西的精技巧层数与闪避骰范围(单行, 只在有层数时出现)。
+                        // 第 3 行: 摩西的精技巧层数与闪避骰范围(单行, 只在有层数时出现)及闪避点数加成。
                         if (mosesLine != null) sb.Append('\n').Append(C(mosesLine, Yellow));
+                        if (dodgeBonusLine != null) sb.Append('\n').Append(C(dodgeBonusLine, Yellow));
 
                         // 第 4 行: 情境小字。
                         sb.Append('\n').Append(Dim(defName + " " + hp + "血  <  " + atkName + " " + finalAtk + "攻"));
@@ -177,6 +170,7 @@ namespace CombatOddsMod
                         sb.Append(Big(C("⏳ 等对方投骰", Gray)));
                         sb.Append('\n').Append(Dim(defName + " " + hp + "血, 最坏被击倒 " + PctPlain(d.KnockdownProb)));
                         if (mosesLine != null) sb.Append('\n').Append(C(mosesLine, Yellow));
+                        if (dodgeBonusLine != null) sb.Append('\n').Append(C(dodgeBonusLine, Yellow));
                     }
                     if (thorny)
                     {
@@ -265,6 +259,12 @@ namespace CombatOddsMod
                     {
                         feed.Notes.Add(zhaoLine);
                         sb.Append('\n').Append(C(zhaoLine, zhaoHasFox ? Yellow : Gray));
+                    }
+                    if (!showDefender && defenderDodgeBonus > 0)
+                    {
+                        string oppDodgeLine = "💨 对方闪避点数 +" + defenderDodgeBonus;
+                        feed.Notes.Add(oppDodgeLine);
+                        sb.Append('\n').Append(C(oppDodgeLine, Yellow));
                     }
                 }
 
