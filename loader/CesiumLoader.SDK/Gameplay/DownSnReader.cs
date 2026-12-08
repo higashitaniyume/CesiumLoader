@@ -32,10 +32,18 @@ namespace CesiumLoader.SDK.Gameplay
         public const int BattleUseCard = 5036;
         /// <summary>5038 战斗投骰(<c>BattleThrowDiceS2C</c>)。</summary>
         public const int BattleThrowDice = 5038;
+        /// <summary>5044 再走一次(<c>MoveAgainS2C</c>)。</summary>
+        public const int MoveAgain = 5044;
+        /// <summary>5050 掷星币(<c>RollGoldS2C</c>)。</summary>
+        public const int RollGold = 5050;
         /// <summary>5056 棋盘效果牌/技能(<c>UseEffectCardS2C</c>)。</summary>
         public const int UseEffectCard = 5056;
+        /// <summary>5060 炸弹掷骰(<c>BombThrowDiceS2C</c>)。</summary>
+        public const int BombThrowDice = 5060;
         /// <summary>5068 掷骰结果(<c>ThrowDiceResultS2C</c>)。</summary>
         public const int ThrowDiceResult = 5068;
+        /// <summary>5072 命运格(<c>TriggerDestinyS2C</c>)。</summary>
+        public const int TriggerDestiny = 5072;
         /// <summary>5074 快速卡/跟牌(<c>UseQuickCardS2C</c>)。</summary>
         public const int UseQuickCard = 5074;
         /// <summary>5088 确认角色(<c>AffirmHeroS2C</c>)。</summary>
@@ -46,8 +54,18 @@ namespace CesiumLoader.SDK.Gameplay
         public const int PveShopBuy = 5216;
         /// <summary>5226 匹配成功(<c>MatchSuccessS2C</c>)。</summary>
         public const int MatchSuccess = 5226;
+        /// <summary>5250 买筹码(<c>BuyRelicS2C</c>)。</summary>
+        public const int BuyRelic = 5250;
         /// <summary>5378 奖励卡选择(<c>SelectRewardCardS2C</c>)。</summary>
         public const int SelectRewardCard = 5378;
+        /// <summary>5400 购买建筑卡(<c>BuyPlantS2C</c>)。</summary>
+        public const int BuyPlant = 5400;
+        /// <summary>5402 选择建筑卡(<c>SelectPlantCardS2C</c>)。</summary>
+        public const int SelectPlantCard = 5402;
+        /// <summary>5404 选卡(<c>SelectCardS2C</c>)。</summary>
+        public const int SelectCard = 5404;
+        /// <summary>5414 筹码争夺确认(<c>RelicContendS2C</c>)。</summary>
+        public const int RelicContend = 5414;
     }
 
     /// <summary>

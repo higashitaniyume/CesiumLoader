@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 using Core;
 using Core.Net;
 using GameLogic;
@@ -501,7 +502,7 @@ namespace CesiumLoader.SDK.Gameplay
         /// <remarks>
         /// 复刻 <c>AssistVoteLogic.RequestVoteSelectC2S</c> → <c>VoteSelectC2S{SelectId}</c>。
         /// **这条上行不带 <c>Info</c>/<c>Sn</c>** —— 它不属于某一次投票窗口, 而是一次"我当前选谁"的广播,
-        /// 所以窗口还开着的时候**可以反复改**。候选来自本地配置(见 <c>GameProbe.TrySelfAssistVote</c>)。
+        /// 所以窗口还开着的时候**可以反复改**。候选来自本地配置(见 <c>GameOperationProbe.TryGetAssistVoteSlots</c>)。
         /// 第二步要再发 <see cref="AssistVoteSure"/> 才算把票落实。
         /// </remarks>
         public static bool AssistVoteSelect(int monsterId)
@@ -509,7 +510,10 @@ namespace CesiumLoader.SDK.Gameplay
             try
             {
                 if (monsterId == 0) return false;
-                Net!.RPC.VoteSelectC2S.VoteSelectC2SCall(new VoteSelectC2S { SelectId = monsterId });
+                if (!Permissions.Require(ModPermission.GameActions, "GameActions")) return false;
+                var net = Net;
+                if (net?.RPC?.VoteSelectC2S == null) return false;
+                net.RPC.VoteSelectC2S.VoteSelectC2SCall(new VoteSelectC2S { SelectId = monsterId });
                 return true;
             }
             catch { return false; }
@@ -542,12 +546,19 @@ namespace CesiumLoader.SDK.Gameplay
             {
                 try
                 {
-                    var room = Logic?.room;
-                    var controller = room?.roomController;
-                    return controller != null && controller.roomStateType == RoomStateType.CHOICE;
+                    if (!SimpleSingletonProvider<GameLogicManager>.hasInstance) return false;
+                    return CanSelectHeroCore();
                 }
                 catch { return false; }
             }
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static bool CanSelectHeroCore()
+        {
+            var room = Logic?.room;
+            var controller = room?.roomController;
+            return controller != null && controller.roomStateType == RoomStateType.CHOICE;
         }
 
         /// <summary>
@@ -649,6 +660,12 @@ namespace CesiumLoader.SDK.Gameplay
 
         /// <summary>使用棋盘效果牌(cardId = 卡牌 CardId, targetIds = 目标玩家, landIds = 目标地块, chooseEffectIndex = 选择的效果项)。返回是否成功发出。</summary>
         public static bool UseEffectCard(int cardId, IEnumerable<long> targetIds = null, IEnumerable<int> landIds = null, int chooseEffectIndex = 0, long? sn = null)
+            => UseEffectCard(cardId, targetIds, landIds, null, chooseEffectIndex, sn);
+
+        /// <summary>
+        /// 使用棋盘效果牌(完整参数版本, 支持 <paramref name="buildingIds"/> 建筑目标列表)。返回是否成功发出。
+        /// </summary>
+        public static bool UseEffectCard(int cardId, IEnumerable<long> targetIds, IEnumerable<int> landIds, IEnumerable<int> buildingIds, int chooseEffectIndex = 0, long? sn = null)
         {
             try
             {
@@ -662,7 +679,58 @@ namespace CesiumLoader.SDK.Gameplay
                 };
                 if (targetIds != null) req.TargetIds.AddRange(targetIds);
                 if (landIds != null) req.TargetNodeIds.AddRange(landIds);
+                if (buildingIds != null) req.TargetBuildingGuids.AddRange(buildingIds);
                 Net!.RPC.UseEffectCardC2S.UseEffectCardC2SCall(req);
+                return true;
+            }
+            catch { return false; }
+        }
+
+        /// <summary>
+        /// 主动释放角色技能(复刻 <c>CardLogic.RequestReleaseSkillC2S</c> → <c>UseEffectCardC2S{UseSkill=true}</c>)。
+        /// 返回是否成功发出。
+        /// </summary>
+        public static bool ReleaseSkill(
+            int skillId,
+            IEnumerable<long> targetPlayerIds = null,
+            IEnumerable<int> bestowCardIds = null,
+            IEnumerable<long> targetSummons = null,
+            int dicePoint = 0,
+            IEnumerable<int> landIds = null,
+            long? sn = null)
+        {
+            try
+            {
+                if (skillId <= 0) return false;
+                if (!Ready(out long targetSn, sn)) return false;
+                var req = new UseEffectCardC2S
+                {
+                    Info = MakeInfo(targetSn),
+                    UseSkill = true,
+                    SkillId = skillId,
+                    DicePoint = dicePoint
+                };
+                if (targetPlayerIds != null) req.TargetIds.AddRange(targetPlayerIds);
+                if (bestowCardIds != null) req.CardUniqueIds.AddRange(bestowCardIds);
+                if (targetSummons != null) req.LandBuffUniqueIds.AddRange(targetSummons);
+                if (landIds != null) req.TargetNodeIds.AddRange(landIds);
+                Net!.RPC.UseEffectCardC2S.UseEffectCardC2SCall(req);
+                return true;
+            }
+            catch { return false; }
+        }
+
+        /// <summary>炸弹格掷骰(服务器动作 5059 = <c>CardLogic.RequestBombThrowDice</c>)。返回是否成功发出。</summary>
+        public static bool BombThrowDice(long? sn = null)
+        {
+            try
+            {
+                if (!Ready(out long targetSn, sn)) return false;
+                Net!.RPC.BombThrowDiceC2S.BombThrowDiceC2SCall(new BombThrowDiceC2S
+                {
+                    Info = MakeInfo(targetSn),
+                    DevPoint = GMConfig.dev_BombPoint
+                });
                 return true;
             }
             catch { return false; }
@@ -781,6 +849,307 @@ namespace CesiumLoader.SDK.Gameplay
                 var req = new SelectEventC2S { Info = MakeInfo(targetSn), Idx = selectedIndex };
                 if (events != null) req.Events.AddRange(events);
                 Net!.RPC.SelectEventC2S.SelectEventC2SCall(req);
+                return true;
+            }
+            catch { return false; }
+        }
+
+        // ============================== 商店 / ATM / 筹码地块 / 新增地块 ==============================
+
+        private static void ClearCardShopSn()
+        {
+            try
+            {
+                var action = Logic?.land?.CardShopAction;
+                if (action != null) action.Sn = 0;
+            }
+            catch { }
+        }
+
+        /// <summary>
+        /// PVP 卡牌商店购买或离店(服务器动作 5029 = <c>LandLogic.RequestShopBuyC2S</c>):
+        /// <paramref name="cardIndexes"/> 为空或 null 时表示空手离店。返回是否成功发出。
+        /// </summary>
+        public static bool ShopBuy(IEnumerable<int> cardIndexes = null, long? sn = null)
+        {
+            try
+            {
+                if (!Ready(out long targetSn, sn)) return false;
+                ClearCardShopSn();
+                var req = new ShopBuyC2S { Info = MakeInfo(targetSn) };
+                if (cardIndexes != null) req.BuyCards.AddRange(cardIndexes);
+                Net!.RPC.ShopBuyC2S.ShopBuyC2SCall(req);
+                return true;
+            }
+            catch { return false; }
+        }
+
+        /// <summary>
+        /// PVE 卡牌商店购买或离店(服务器动作 5215 = <c>LandLogic.RequestPVEShopBuyC2S</c>):
+        /// <paramref name="cardIndexes"/> 为槽位下标列表; <paramref name="isClose"/> 为 null 时按是否为空列表自动决定是否离店。
+        /// </summary>
+        public static bool PveShopBuy(IEnumerable<int> cardIndexes = null, bool? isClose = null, long? sn = null)
+        {
+            try
+            {
+                if (!Ready(out long targetSn, sn)) return false;
+                var req = new PVEShopBuyC2S
+                {
+                    Info = MakeInfo(targetSn),
+                    AssistPlayer = 0
+                };
+                if (cardIndexes != null) req.BuyCards.AddRange(cardIndexes);
+                bool close = isClose ?? (req.BuyCards.Count == 0);
+                req.IsClose = close;
+                if (close) ClearCardShopSn();
+                Net!.RPC.PVEShopBuyC2S.PVEShopBuyC2SCall(req);
+                return true;
+            }
+            catch { return false; }
+        }
+
+        /// <summary>PVE 卡牌商店空手离店(服务器动作 5215, <c>IsClose=true</c>)。返回是否成功发出。</summary>
+        public static bool PveShopLeave(long? sn = null)
+            => PveShopBuy(null, true, sn);
+
+        /// <summary>
+        /// PVE 商店 ATM 转账(服务器动作 5215 = <c>PVEShopBuyC2S{AssistPlayer=targetPlayerId, IsClose=false}</c>):
+        /// 给队友转 5 星币。转账不关闭商店窗口、不取消商店倒计时。返回是否成功发出。
+        /// </summary>
+        public static bool AtmTransfer(long targetPlayerId, long? sn = null)
+        {
+            try
+            {
+                if (targetPlayerId == 0) return false;
+                if (!Permissions.Require(ModPermission.GameActions, "GameActions")) return false;
+                var net = Net;
+                var logic = Logic;
+                if (net?.RPC?.PVEShopBuyC2S == null || logic?.action == null) return false;
+                long targetSn = sn ?? logic.action.throwDiceSn;
+                if (targetSn <= 0) return false;
+
+                net.RPC.PVEShopBuyC2S.PVEShopBuyC2SCall(new PVEShopBuyC2S
+                {
+                    Info = MakeInfo(targetSn),
+                    AssistPlayer = targetPlayerId,
+                    IsClose = false
+                });
+                return true;
+            }
+            catch { return false; }
+        }
+
+        /// <summary>
+        /// 筹码地块购买或放弃离开(服务器动作 5249 = <c>LandLogic.RequestBuyRelicC2S</c>):
+        /// <paramref name="buy"/>=true 买下(<c>Select=2</c>), false 放弃离开(<c>Select=0</c>)。返回是否成功发出。
+        /// </summary>
+        public static bool BuyRelic(bool buy = true, long? sn = null)
+        {
+            try
+            {
+                if (!Ready(out long targetSn, sn)) return false;
+                Net!.RPC.BuyRelicC2S.BuyRelicC2SCall(new BuyRelicC2S
+                {
+                    Info = MakeInfo(targetSn),
+                    Select = buy ? 2 : 0,
+                    Exit = true
+                });
+                return true;
+            }
+            catch { return false; }
+        }
+
+        /// <summary>
+        /// 建筑/种植卡购买或放弃(服务器动作 5399 = <c>LandLogic.RequestPurchaseBuildCardC2S</c>):
+        /// <paramref name="buy"/>=true 买下, false 放弃。返回是否成功发出。
+        /// </summary>
+        public static bool BuyPlant(bool buy = true, long? sn = null)
+        {
+            try
+            {
+                if (!Ready(out long targetSn, sn)) return false;
+                Net!.RPC.BuyPlantC2S.BuyPlantC2SCall(new BuyPlantC2S
+                {
+                    Info = MakeInfo(targetSn),
+                    IsBuy = buy
+                });
+                return true;
+            }
+            catch { return false; }
+        }
+
+        /// <summary>建筑商店选卡(服务器动作 5401 = <c>CardLogic.RequestBuildingCardS2C</c>)。返回是否成功发出。</summary>
+        public static bool SelectPlantCard(IEnumerable<int> cardIds, int selectedIndex = 0, long? sn = null)
+        {
+            try
+            {
+                if (cardIds == null) return false;
+                if (!Ready(out long targetSn, sn)) return false;
+                var req = new SelectPlantCardC2S { Info = MakeInfo(targetSn), Idx = selectedIndex };
+                req.CardIds.AddRange(cardIds);
+                if (req.CardIds.Count == 0) return false;
+                Net!.RPC.SelectPlantCardC2S.SelectPlantCardC2SCall(req);
+                return true;
+            }
+            catch { return false; }
+        }
+
+        /// <summary>通用选卡(服务器动作 5403 = <c>CardLogic.RequestSelectCardC2S</c>)。返回是否成功发出。</summary>
+        public static bool SelectCard(IEnumerable<int> cardIds, int selectedIndex = 0, long? sn = null)
+        {
+            try
+            {
+                if (cardIds == null) return false;
+                if (!Ready(out long targetSn, sn)) return false;
+                var req = new SelectCardC2S { Info = MakeInfo(targetSn), Idx = selectedIndex };
+                req.CardIds.AddRange(cardIds);
+                if (req.CardIds.Count == 0) return false;
+                Net!.RPC.SelectCardC2S.SelectCardC2SCall(req);
+                return true;
+            }
+            catch { return false; }
+        }
+
+        /// <summary>再走一次地块(服务器动作 5043 = <c>LandLogic.RequsetMoveAgainC2S</c>)。返回是否成功发出。</summary>
+        public static bool MoveAgain(long? sn = null)
+        {
+            try
+            {
+                if (!Ready(out long targetSn, sn)) return false;
+                Net!.RPC.MoveAgainC2S.MoveAgainC2SCall(new MoveAgainC2S
+                {
+                    Info = MakeInfo(targetSn),
+                    DevPoint = GMConfig.dev_MoveAgainPoint
+                });
+                return true;
+            }
+            catch { return false; }
+        }
+
+        /// <summary>星币地块掷骰(服务器动作 5049 = <c>LandLogic.RequsetRollGoldC2S</c>)。返回是否成功发出。</summary>
+        public static bool RollGold(long? sn = null)
+        {
+            try
+            {
+                if (!Ready(out long targetSn, sn)) return false;
+                Net!.RPC.RollGoldC2S.RollGoldC2SCall(new RollGoldC2S
+                {
+                    Info = MakeInfo(targetSn),
+                    DevPoint = GMConfig.dev_RollGoldPoint
+                });
+                return true;
+            }
+            catch { return false; }
+        }
+
+        /// <summary>事件地块触发(服务器动作 5053 = <c>LandLogic.RequestTriggerEvent</c>)。返回是否成功发出。</summary>
+        public static bool TriggerEvent(long? sn = null)
+        {
+            try
+            {
+                if (!Ready(out long targetSn, sn)) return false;
+                Net!.RPC.TriggerEventC2S.TriggerEventC2SCall(new TriggerEventC2S
+                {
+                    Info = MakeInfo(targetSn)
+                });
+                return true;
+            }
+            catch { return false; }
+        }
+
+        /// <summary>命运地块触发(服务器动作 5071 = <c>LandLogic.RequestTriggerDestinyC2S</c>)。返回是否成功发出。</summary>
+        public static bool TriggerDestiny(long? sn = null)
+        {
+            try
+            {
+                if (!Ready(out long targetSn, sn)) return false;
+                Net!.RPC.TriggerDestinyC2S.TriggerDestinyC2SCall(new TriggerDestinyC2S
+                {
+                    Info = MakeInfo(targetSn)
+                });
+                return true;
+            }
+            catch { return false; }
+        }
+
+        /// <summary>筹码争夺·选择筹码(服务器动作 5413 第一步, 不带 sn, 可反复改选)。返回是否成功发出。</summary>
+        public static bool RelicContendSelect(int relicId)
+        {
+            try
+            {
+                if (relicId <= 0) return false;
+                if (!Permissions.Require(ModPermission.GameActions, "GameActions")) return false;
+                var net = Net;
+                if (net?.RPC?.RelicContendSelectC2S == null) return false;
+                net.RPC.RelicContendSelectC2S.RelicContendSelectC2SCall(new RelicContendSelectC2S
+                {
+                    RelicId = relicId
+                });
+                return true;
+            }
+            catch { return false; }
+        }
+
+        /// <summary>筹码争夺·确认选择(服务器动作 5413 第二步, 带 <c>Info.Sn</c>)。返回是否成功发出。</summary>
+        public static bool RelicContendConfirm(long? sn = null)
+        {
+            try
+            {
+                if (!Ready(out long targetSn, sn)) return false;
+                Net!.RPC.RelicContendC2S.RelicContendC2SCall(new RelicContendC2S
+                {
+                    Info = MakeInfo(targetSn)
+                });
+                return true;
+            }
+            catch { return false; }
+        }
+
+        // ============================== 房间准备 / 开局 / 皮肤 ==============================
+
+        /// <summary>房间内切换准备状态(复刻 <c>RoomLogic.RequestRoomReadyC2S</c>)。返回是否成功发出。</summary>
+        public static bool RoomReady(bool ready)
+        {
+            try
+            {
+                if (!Permissions.Require(ModPermission.GameActions, "GameActions")) return false;
+                var net = Net;
+                if (net?.RPC?.RoomReadyC2S == null) return false;
+                net.RPC.RoomReadyC2S.RoomReadyC2SCall(new RoomReadyC2S { IsReady = ready });
+                return true;
+            }
+            catch { return false; }
+        }
+
+        /// <summary>房主开始游戏(复刻 <c>RoomLogic.RequestStartGameC2S</c>)。返回是否成功发出。</summary>
+        public static bool StartGame(bool addBot = false)
+        {
+            try
+            {
+                if (!Permissions.Require(ModPermission.GameActions, "GameActions")) return false;
+                var net = Net;
+                if (net?.RPC?.StartGameC2S == null) return false;
+                net.RPC.StartGameC2S.StartGameC2SCall(new StartGameC2S { IsAddBot = addBot });
+                return true;
+            }
+            catch { return false; }
+        }
+
+        /// <summary>选人阶段切换皮肤或确认皮肤(复刻 <c>RoomLogic.RequestChooseSkinC2S</c>)。返回是否成功发出。</summary>
+        public static bool ChooseSkin(int heroId, int adornId = 0, bool affirmed = true)
+        {
+            try
+            {
+                if (heroId <= 0) return false;
+                if (!Permissions.Require(ModPermission.GameActions, "GameActions")) return false;
+                var net = Net;
+                if (net?.RPC?.ChooseSkinC2S == null) return false;
+                net.RPC.ChooseSkinC2S.ChooseSkinC2SCall(new ChooseSkinC2S
+                {
+                    HeroId = heroId,
+                    UseAdorn = adornId,
+                    Affirmed = affirmed
+                });
                 return true;
             }
             catch { return false; }
