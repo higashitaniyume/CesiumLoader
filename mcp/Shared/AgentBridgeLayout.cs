@@ -3,14 +3,14 @@ using System.IO;
 using System.Text;
 using System.Threading;
 
-namespace AstralParty.Agent
+namespace AstralParty.Toys.MCP.Shared
 {
     /// <summary>
     /// 桥接目录与文件约定的**唯一出处**。
     ///
     /// 同一份源码被两边编译(见 mcp\README.md):
-    ///   - 游戏内: <c>mcp\AstralParty.AgentMod</c>  (netstandard2.0, HybridCLR 热更)
-    ///   - 进程外: <c>mcp\AstralParty.Mcp.Core</c>  (net8.0, MCP server)
+    ///   - 游戏内: <c>mcp\AstralParty.Toys.MCP.Mod</c>  (netstandard2.0, HybridCLR 热更)
+    ///   - 进程外: <c>mcp\AstralParty.Toys.MCP.Core</c>  (net8.0, MCP server)
     ///
     /// 硬约束(与加载器一致, 别在这里破坏):
     ///   - 热更程序集**不能 P/Invoke**, 所以只能靠"文件 + 环境变量"通信;
@@ -57,12 +57,12 @@ namespace AstralParty.Agent
         }
 
         /// <summary>
-        /// 命令工具名(game 侧执行)。外部 MCP 工具名是 <c>astral_&lt;tool&gt;</c>, 例如
-        /// <c>astral_throw_dice</c> → <see cref="ThrowDice"/>。
+        /// 命令工具名(game 侧执行)。外部 MCP 工具名是 <c>aptmcp_&lt;tool&gt;</c>, 例如
+        /// <c>aptmcp_throw_dice</c> → <see cref="ThrowDice"/>。
         /// </summary>
         public static class Tool
         {
-            public const string Prefix = "astral_";
+            public const string Prefix = "aptmcp_";
             public const string Ping = "ping";
             public const string ThrowDice = "throw_dice";
             public const string Move = "move";
@@ -112,6 +112,16 @@ namespace AstralParty.Agent
             public const string AssistVoteSelect = "assist_vote_select";
             /// <summary>助力投票确认(动作 5309 第二步): 把票落实(VoteC2S 带 Info.Sn); 客户端超时发的也是它。</summary>
             public const string AssistVoteSure = "assist_vote_sure";
+            /// <summary>建筑商店购买询问(动作 5399): 买(true)或不买(false)。超时 = 不买。</summary>
+            public const string BuyPlant = "buy_plant";
+            /// <summary>建筑商店选卡(动作 5401): 从建筑卡牌候选中选一张。超时 = 第 0 项。</summary>
+            public const string SelectPlantCard = "select_plant_card";
+            /// <summary>通用选卡窗口(动作 5403): 从候选中选一张。超时 = 第 0 项。</summary>
+            public const string SelectCard = "select_card";
+            /// <summary>筹码争夺选筹码(动作 5413 第一步, 不带 sn, 可反复改选)。</summary>
+            public const string RelicContendSelect = "relic_contend_select";
+            /// <summary>筹码争夺确认(动作 5413 第二步, 带 sn)。</summary>
+            public const string RelicContendConfirm = "relic_contend_confirm";
 
             // ---------- 开发态只读诊断工具（不发 C2S 对局指令，EnableActions=false 时也放行） ----------
             /// <summary>列出游戏内 ModRegistry 中已加载模组的状态、配置与错误。</summary>
@@ -131,7 +141,7 @@ namespace AstralParty.Agent
                 || string.Equals(tool, Tool.DevInspectUi, StringComparison.Ordinal);
         }
 
-        /// <summary>把这些名字拼成外部工具名(<c>astral_xxx</c>)。</summary>
+        /// <summary>把这些名字拼成外部工具名(<c>aptmcp_xxx</c>)。</summary>
         public static string ExternalToolName(string tool)
         {
             return Tool.Prefix + tool;

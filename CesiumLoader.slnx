@@ -12,9 +12,9 @@
     <Project Path="loader/CesiumLoader.Proxy/CesiumLoader.Proxy.vcxproj" Id="b4c6f2a8-3d51-4a97-9e62-7c0d1b8f4e11" />
   </Folder>
   <Folder Name="/mcp/">
-    <Project Path="mcp/AstralParty.AgentMod/AstralParty.AgentMod.csproj" />
-    <Project Path="mcp/AstralParty.Mcp.Core/AstralParty.Mcp.Core.csproj" />
-    <Project Path="mcp/AstralParty.Mcp/AstralParty.Mcp.csproj" />
+    <Project Path="mcp/AstralParty.Toys.MCP.Mod/AstralParty.Toys.MCP.Mod.csproj" />
+    <Project Path="mcp/AstralParty.Toys.MCP.Core/AstralParty.Toys.MCP.Core.csproj" />
+    <Project Path="mcp/AstralParty.Toys.MCP/AstralParty.Toys.MCP.csproj" />
   </Folder>
   <Folder Name="/mods/">
     <Project Path="mods/ActivityLogMod/ActivityLogMod.csproj" />
@@ -46,8 +46,8 @@
   <Folder Name="/tests/">
     <Project Path="tests/CesiumCli.Tests/CesiumCli.Tests.csproj" />
     <Project Path="tests/CesiumLoader.SDK.Testing.Tests/CesiumLoader.SDK.Testing.Tests.csproj" />
-    <Project Path="tests/AstralParty.AgentMod.Tests/AstralParty.AgentMod.Tests.csproj" />
-    <Project Path="tests/AstralParty.Mcp.Tests/AstralParty.Mcp.Tests.csproj" />
+    <Project Path="tests/AstralParty.Toys.MCP.Mod.Tests/AstralParty.Toys.MCP.Mod.Tests.csproj" />
+    <Project Path="tests/AstralParty.Toys.MCP.Tests/AstralParty.Toys.MCP.Tests.csproj" />
     <Project Path="tests/CardSkinMod.Tests/CardSkinMod.Tests.csproj" />
     <Project Path="tests/CharacterTransparencyMod.Tests/CharacterTransparencyMod.Tests.csproj" />
     <Project Path="tests/CombatOddsMod.Tests/CombatOddsMod.Tests.csproj" />

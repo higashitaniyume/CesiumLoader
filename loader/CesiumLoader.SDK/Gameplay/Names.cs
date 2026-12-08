@@ -17,10 +17,12 @@ namespace CesiumLoader.SDK.Gameplay
         private static readonly Dictionary<int, string> _skillCache = new Dictionary<int, string>();
         private static readonly Dictionary<int, string> _charCache = new Dictionary<int, string>();
         private static readonly Dictionary<int, string> _divinationCache = new Dictionary<int, string>();
+        private static readonly Dictionary<int, string> _eventCache = new Dictionary<int, string>();
 
         private static readonly Dictionary<int, string> _cardNameCache = new Dictionary<int, string>();
         private static readonly Dictionary<int, string> _relicNameCache = new Dictionary<int, string>();
         private static readonly Dictionary<int, string> _skillNameCache = new Dictionary<int, string>();
+        private static readonly Dictionary<int, string> _eventNameCache = new Dictionary<int, string>();
 
         /// <summary>卡牌名: 真实名(Id)。查不到时尝试技能表, 最后"未知卡{id}"。</summary>
         public static string Card(int cardId) => Card(cardId, withId: true);
@@ -136,6 +138,47 @@ namespace CesiumLoader.SDK.Gameplay
                 _divinationCache[divinationId] = d;
                 return d;
             }
+        }
+
+        /// <summary>棋盘事件名: 真实名(Id), 查不到"事件{id}"。</summary>
+        public static string Event(int eventId) => Event(eventId, withId: true);
+
+        /// <summary>棋盘事件名: <paramref name="withId"/> 为真时带 "(id)", 为假只返回名字。</summary>
+        public static string Event(int eventId, bool withId)
+        {
+            if (eventId <= 0) return $"事件{eventId}";
+            if (withId)
+            {
+                lock (_eventCache)
+                {
+                    if (_eventCache.TryGetValue(eventId, out var v)) return v;
+                    v = ResolveEvent(eventId, withId: true);
+                    _eventCache[eventId] = v;
+                    return v;
+                }
+            }
+            lock (_eventNameCache)
+            {
+                if (_eventNameCache.TryGetValue(eventId, out var v)) return v;
+                v = ResolveEvent(eventId, withId: false);
+                _eventNameCache[eventId] = v;
+                return v;
+            }
+        }
+
+        private static string ResolveEvent(int eventId, bool withId)
+        {
+            string fallback = withId ? ("事件" + eventId) : "未知事件";
+            try
+            {
+                if (StaticConfigure.Event.InfoDict.TryGetValue(eventId, out var cfg) && cfg != null)
+                {
+                    string n = cfg.NameID.GetLocal(UIStringType.Event);
+                    if (!string.IsNullOrEmpty(n)) return withId ? n + $"({eventId})" : n;
+                }
+            }
+            catch { }
+            return fallback;
         }
 
         /// <summary>技能名: 真实名(Id), 查不到"技能{id}"。</summary>

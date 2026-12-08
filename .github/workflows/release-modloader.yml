@@ -19,7 +19,7 @@ permissions:
 env:
   SOLUTION: CesiumLoader.slnx
   APP_NAME: cesium-loader
-  # AI agent 接管(AstralParty.AgentMod + AstralParty.Mcp.exe)是实验性、真机没验完的可选能力,
+  # AI agent 接管(AstralParty.Toys.MCP.Mod + AstralParty.Toys.MCP.exe)是实验性、真机没验完的可选能力,
   # 默认不产出 cesium-agent-mcp*.zip；Release 必需资产为加载器、默认皮肤与 SDK 工具包。
   # 想重新发这个包: 把这里改成 'true'。
   PUBLISH_AGENT_PACKAGE: 'false'
@@ -343,25 +343,25 @@ jobs:
             Write-Host "跳过 AI 接管包(实验性/未完成, 默认不发)。需要时把 workflow 顶部 env.PUBLISH_AGENT_PACKAGE 改成 'true'。"
             exit 0
           }
-          $modSrc = "mcp/AstralParty.AgentMod"
+          $modSrc = "mcp/AstralParty.Toys.MCP.Mod"
           $modBin = "$modSrc/bin/Release/netstandard2.0"
-          if (-not (Test-Path "$modBin/AstralParty.AgentMod.dll")) { throw "缺少构建产物: $modBin/AstralParty.AgentMod.dll" }
-          if (-not (Test-Path "$modSrc/AstralParty.AgentMod.json")) { throw "缺少 sidecar: $modSrc/AstralParty.AgentMod.json" }
+          if (-not (Test-Path "$modBin/AstralParty.Toys.MCP.Mod.dll")) { throw "缺少构建产物: $modBin/AstralParty.Toys.MCP.Mod.dll" }
+          if (-not (Test-Path "$modSrc/AstralParty.Toys.MCP.Mod.json")) { throw "缺少 sidecar: $modSrc/AstralParty.Toys.MCP.Mod.json" }
 
-          dotnet publish mcp\AstralParty.Mcp\AstralParty.Mcp.csproj -c Release -r win-x64 `
+          dotnet publish mcp\AstralParty.Toys.MCP\AstralParty.Toys.MCP.csproj -c Release -r win-x64 `
             --self-contained true -p:PublishSingleFile=true `
             -p:IncludeNativeLibrariesForSelfExtract=true -o agent-tools --nologo
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          if (-not (Test-Path "agent-tools/AstralParty.Mcp.exe")) { throw "AstralParty.Mcp.exe 未生成" }
+          if (-not (Test-Path "agent-tools/AstralParty.Toys.MCP.exe")) { throw "AstralParty.Toys.MCP.exe 未生成" }
 
-          New-Item -ItemType Directory -Path "agent-staging/mods/AstralParty.AgentMod", "agent-staging/docs" -Force | Out-Null
-          Copy-Item "agent-tools/AstralParty.Mcp.exe" "agent-staging/AstralParty.Mcp.exe" -Force
-          Copy-Item "$modBin/AstralParty.AgentMod.dll"  "agent-staging/mods/AstralParty.AgentMod/AstralParty.AgentMod.dll"  -Force
-          Copy-Item "$modSrc/AstralParty.AgentMod.json" "agent-staging/mods/AstralParty.AgentMod/AstralParty.AgentMod.json" -Force
-          if (Test-Path "$modBin/AstralParty.AgentMod.pdb") {
-            Copy-Item "$modBin/AstralParty.AgentMod.pdb" "agent-staging/mods/AstralParty.AgentMod/AstralParty.AgentMod.pdb" -Force
+          New-Item -ItemType Directory -Path "agent-staging/mods/AstralParty.Toys.MCP.Mod", "agent-staging/docs" -Force | Out-Null
+          Copy-Item "agent-tools/AstralParty.Toys.MCP.exe" "agent-staging/AstralParty.Toys.MCP.exe" -Force
+          Copy-Item "$modBin/AstralParty.Toys.MCP.Mod.dll"  "agent-staging/mods/AstralParty.Toys.MCP.Mod/AstralParty.Toys.MCP.Mod.dll"  -Force
+          Copy-Item "$modSrc/AstralParty.Toys.MCP.Mod.json" "agent-staging/mods/AstralParty.Toys.MCP.Mod/AstralParty.Toys.MCP.Mod.json" -Force
+          if (Test-Path "$modBin/AstralParty.Toys.MCP.Mod.pdb") {
+            Copy-Item "$modBin/AstralParty.Toys.MCP.Mod.pdb" "agent-staging/mods/AstralParty.Toys.MCP.Mod/AstralParty.Toys.MCP.Mod.pdb" -Force
           } else {
-            Write-Warning "符号缺失, 本包不含 AstralParty.AgentMod.pdb"
+            Write-Warning "符号缺失, 本包不含 AstralParty.Toys.MCP.Mod.pdb"
           }
           Copy-Item "mcp/README.md" "agent-staging/docs/MCP-README.md" -Force
 
@@ -371,20 +371,20 @@ jobs:
             "这一包不属于加载器本体, 需要先装好 CesiumLoader(version.dll + AstralParty_ModLoader\)。",
             "",
             "安装:",
-            "  1. AstralParty.Mcp.exe                     → 放任意目录(MCP server, 自包含无需 .NET 运行时)",
-            "  2. mods\AstralParty.AgentMod\*.dll/.json(.pdb) → 整个文件夹复制到 <游戏exe目录>\AstralParty_ModLoader\mods\ 下",
+            "  1. AstralParty.Toys.MCP.exe                     → 放任意目录(MCP server, 自包含无需 .NET 运行时)",
+            "  2. mods\AstralParty.Toys.MCP.Mod\*.dll/.json(.pdb) → 整个文件夹复制到 <游戏exe目录>\AstralParty_ModLoader\mods\ 下",
             "  3. 启动游戏(桥接会自己建 %LocalAppData%\AstralParty_ModLoader\agent\)",
-            "  4. 自检: AstralParty.Mcp.exe --print-config   (看到『心跳: 活着』即通)",
+            "  4. 自检: AstralParty.Toys.MCP.exe --print-config   (看到『心跳: 活着』即通)",
             "",
             "在 MCP 客户端(Claude Desktop 等)里配置:",
-            '  { "mcpServers": { "astral-party": { "command": "<AstralParty.Mcp.exe 的完整路径>" } } }',
+            '  { "mcpServers": { "astralparty-toys": { "command": "<AstralParty.Toys.MCP.exe 的完整路径>" } } }',
             "",
-            "安全开关(control.json, 或用工具的 astral_control / astral_emergency_stop):",
+            "安全开关(control.json, 或用工具的 aptmcp_control / aptmcp_emergency_stop):",
             "  enableActions=false → 只读; pauseActions=true → 急停; dryRun=true → 只记录不发指令",
             "",
             "⚠ 服务器权威: agent 只能替你点合法的客户端操作, 不能改数值。",
             "   请只在自己的房间/账号上使用; 详见 mcp\README.md 的边界说明。",
-            "卸载: 删除 AstralParty_ModLoader\mods\AstralParty.AgentMod\ 目录即可, 不影响加载器与其它 mod。"
+            "卸载: 删除 AstralParty_ModLoader\mods\AstralParty.Toys.MCP.Mod\ 目录即可, 不影响加载器与其它 mod。"
           ) -join [Environment]::NewLine
           Set-Content -Path "agent-staging/README.txt" -Value $readme -Encoding UTF8
 

@@ -160,8 +160,8 @@ namespace CesiumLoader.Analyzers
             if (assemblyName.EndsWith("SmokeTest", StringComparison.OrdinalIgnoreCase)) return true;
             return string.Equals(assemblyName, "CesiumLoader.Bootstrap", StringComparison.OrdinalIgnoreCase)
                 || string.Equals(assemblyName, "apcsm", StringComparison.OrdinalIgnoreCase)
-                || string.Equals(assemblyName, "AstralParty.Mcp", StringComparison.OrdinalIgnoreCase)
-                || string.Equals(assemblyName, "AstralParty.Mcp.Core", StringComparison.OrdinalIgnoreCase);
+                || string.Equals(assemblyName, "AstralParty.Toys.MCP", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(assemblyName, "AstralParty.Toys.MCP.Core", StringComparison.OrdinalIgnoreCase);
         }
 
         private static void AnalyzeObjectCreation(OperationAnalysisContext context)
