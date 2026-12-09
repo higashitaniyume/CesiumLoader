@@ -1,9 +1,9 @@
 {
   "description": "编译期引用用的游戏程序集清单。tools/fetch-game-refs.ps1 读写这个文件；改动 refs/game 下的 DLL 后一起提交。",
   "baseline": "3.3.0-2.0.0 / Unity 2022.3.62f3",
-  "updatedAt": "2026-12-08",
+  "updatedAt": "2026-12-09",
   "assemblies": {
-    "AstralParty.Runtime.dll": "c33281b6bff615fe4da8cc90ccb6b60b2d50b4b157aa1865e14214bbf9573846",
+    "AstralParty.Runtime.dll": "0fac1fd83426247d07635124bd39ee3a5224c2a5952f811677790e51aa1b8d9d",
     "Google.Protobuf.Runtime.dll": "54ea0f7e7afa73beeb1c70cf867f70cfe26fcbf1095d70a440a6188f20c1af43",
     "UniTask.dll": "01d900c18b4d8c639260a339b15e92fb4c6848c1b48627619f372bbf06a67823",
     "Unity.Addressables.dll": "70fd4438f534e4ffb22aa82e6941ebcb7ff44ff23e522e73870d6ab251811634",

@@ -23,6 +23,6 @@ namespace CesiumLoader.SDK.Manifests
     public static class GameVersion
     {
         /// <summary>编译时 <c>refs/game/AstralParty.Runtime.dll</c> 的 MVID(小写, 带连字符)。</summary>
-        public const string CompiledGameAssemblyMvid = "fbd832fe-aca6-42e8-aad9-6bd17dbbff78";
+        public const string CompiledGameAssemblyMvid = "4005f9d1-6412-487e-aab6-be353e3508a3";
     }
 }
