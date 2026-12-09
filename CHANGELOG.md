@@ -2,6 +2,20 @@
 
 欢迎您使用 **CesiumLoader** 模组加载器，衷心感谢您的信任与支持！如果您在游戏或模组加载过程中遇到任何异常、兼容问题或有改进建议，非常欢迎前往 [GitHub Issues](https://github.com/higashitaniyume/CesiumLoader/issues) 反馈，也可以加入企鹅群 **1078464597**（[点击加群](https://qm.qq.com/cgi-bin/qm/qr?k=tYrqev4U2Xr2PPAA4EkILA0NKmP3zgeU&jump_from=webapi&authKey=jHiIqsg0jEV53dBtQ9V3qXohKKHwLDGmfWprcrg7gueM9pU9iz+ST/QHR6d1j3wa)）或 [Discord 频道](https://discord.gg/SZaYSwGX94) 与我们联系交流，我们会认真倾听并尽力协助处理。
 
+## [4.2.3] - 2026-12-09
+
+### 原生加载器
+
+- 加固进程退出流程：
+  - `DllMain(DLL_PROCESS_DETACH)` 在进程终止阶段跳过 MinHook 摘钩与堆销毁，避免 Loader Lock 期间死锁导致关闭游戏窗口后进程残留、Steam 持续显示「正在运行」。
+  - 控制台关闭事件（`CTRL_CLOSE_EVENT`）与 Debug Shell `exit` 命令统一经由向主窗口投递 `WM_CLOSE` 并辅以 3 秒真实时间超时 `TerminateProcess` 兜底；经 Named Pipe IPC 调用 `exit` 时先完成 JSON 响应回写再触发退出。
+- 补全加载器全生命周期日志记录：记录 `DLL_PROCESS_ATTACH`（含 PID/TID）、`CesiumLoaderStart` 引导启动、控制台宿主状态、Debug Shell 与 IPC 停止、退出请求与超时兜底，以及 `DLL_PROCESS_DETACH` 阶段的无锁直写落盘。
+- 原生卡死看门狗改为强制开启：始终启用卡死看门狗并忽略旧配置中的 `nativeWatchdogEnabled: false`，Debug Shell 不再允许将其关闭。
+
+### 游戏适配
+
+- 同步 2026-12-09 游戏 `3.3.0-2.0.0` 热更的 `AstralParty.Runtime.dll` 编译引用与 MVID，随发布重编 SDK 与全部内置模组。
+
 ## [4.2.2] - 2026-12-09
 
 ### 模组
