@@ -2,6 +2,16 @@
 
 欢迎您使用 **CesiumLoader** 模组加载器，衷心感谢您的信任与支持！如果您在游戏或模组加载过程中遇到任何异常、兼容问题或有改进建议，非常欢迎前往 [GitHub Issues](https://github.com/higashitaniyume/CesiumLoader/issues) 反馈，也可以加入企鹅群 **1078464597**（[点击加群](https://qm.qq.com/cgi-bin/qm/qr?k=tYrqev4U2Xr2PPAA4EkILA0NKmP3zgeU&jump_from=webapi&authKey=jHiIqsg0jEV53dBtQ9V3qXohKKHwLDGmfWprcrg7gueM9pU9iz+ST/QHR6d1j3wa)）或 [Discord 频道](https://discord.gg/SZaYSwGX94) 与我们联系交流，我们会认真倾听并尽力协助处理。
 
+## [4.2.4] - 2026-12-10
+
+### SDK
+
+- `ModHost` 自动挂钩 `UnityEngine.Application.quitting` 退出事件：游戏正常退出时，在主线程按逆序自动执行全部已注册模组的 `ModContext.Cleanup()` 与 `ModBase.OnUnload()`（单模组异常独立隔离、幂等防重入），并停止主线程泵与后台配置轮询线程，避免带有网络或后台线程的模组在 `il2cpp_shutdown()` 阶段阻塞游戏退出。
+
+### 原生加载器
+
+- 新增 `il2cpp_shutdown` 退出超时守护：挂钩 `GameAssembly.dll!il2cpp_shutdown`，按真实墙钟计时（不受变速倍率影响），正常退出记录耗时，若因托管线程阻塞原生 I/O 导致超过 5 秒仍未返回则写入告警日志并强制结束进程，避免窗口关闭后进程残留、Steam 持续显示「正在运行」（附加调试器时自动跳过强杀）。
+
 ## [4.2.3] - 2026-12-09
 
 ### 原生加载器

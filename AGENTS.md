@@ -19,7 +19,7 @@
 
   [assembly: ModManifest("MyMod", "1.0.0", "YourName", "模组简介",
       Permissions = ModPermission.ReadGameState,
-      SdkVersion = "4.2.3",
+      SdkVersion = "4.2.4",
       Platforms = ModPlatform.Windows | ModPlatform.Android)]
   ```
   - 若模组仅支持桌面端（如依赖 Windows 窗口焦点或桌面热键），将 `Platforms` 设为 `ModPlatform.Windows`。
@@ -79,10 +79,13 @@ Unity 的引擎原生调用（`Time.*`、`Camera.*`、`Transform.*`、`Screen.*`
 - 优先调用 SDK 已隔离好的服务（`CameraService`、`SceneService`、`InputService`、`EngineTime`、`UiService`、`WidgetService`、`FairyGuiHelper`）。
 - 若必须直调 Unity ECall 且需要容错降级，将其放入单独的 `[MethodImpl(MethodImplOptions.NoInlining)]` 私有方法（不含 `try/catch`），再由外层方法 `try/catch` 调用（详见 [docs/SDK-UnityInterop.md](docs/SDK-UnityInterop.md)）。
 
-### 3.3 变速环境下的真实计时与网络限制
+### 3.3 变速环境下的真实计时、网络与后台线程限制
 
 - **真实时间计时**：加载器变速引擎会缩放 `Stopwatch`、`Environment.TickCount` 与 `Time.time`。凡是需要按现实时间计算的冷却、UI 停留时长、轮询超时，一律使用 **`DateTime.UtcNow`**。
 - **HTTP / HTTPS 网络请求**：热更侧没有可用的托管 TLS 栈与 `ClientWebSocket`；发起 HTTPS 请求必须使用 Unity 原生 `UnityEngine.Networking.UnityWebRequest`（`System.Net.Sockets` 仅用于本机回环 UDP）。
+- **托管后台线程与退出清理**：IL2CPP 退出时 `il2cpp_shutdown()` 会无限等待所有已 attach 的托管线程结束（包括 `IsBackground = true`），且其线程终止通知（用户态 APC）仅在 `Thread.Sleep` / `WaitHandle` / `Monitor.Wait` 等可中断等待点触发。自建线程的模组必须：
+  - 覆写 `ModBase.OnUnload()` 关闭套接字/句柄并置停止标志（SDK 会在 `Application.quitting` 时自动触发所有模组的 `OnUnload()`）；
+  - 避免在循环中做无检查点的同步阻塞原生 I/O（如 `Socket.ReceiveFrom` / `UdpClient.Receive` 超时后直接重试），应改用非阻塞轮询或每轮经过 `Thread.Sleep`。
 
 ---
 
