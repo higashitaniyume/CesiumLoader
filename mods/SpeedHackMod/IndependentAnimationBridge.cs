@@ -16,18 +16,25 @@ namespace SpeedHackMod
     {
         private const BindingFlags Members = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
         private const int MaxTracked = 4096;
+        // CRI SofdecPrime (MPEG-1) software decode runs all active videos on one CPU thread.
+        // 1920x1080@30fps * 3x ~= 186.6M px/s fits within a single core for a solo one-shot clip;
+        // capping above this prevents >1080p cutscenes from starving the decoder into frame-drop loops.
+        private const double MaxSafePixelsPerSecond = 190_000_000.0;
         private readonly Func<string, Type> _findType;
         private readonly Func<Type, object[]> _discover;
         private readonly Func<Type, object[]> _discoverActive;
         private readonly Dictionary<Type, VideoController> _videoControllers = new Dictionary<Type, VideoController>();
         private readonly Dictionary<Type, VideoPlayer> _videoPlayers = new Dictionary<Type, VideoPlayer>();
-        private readonly Dictionary<Type, FieldInfo> _playReadyFields = new Dictionary<Type, FieldInfo>();
+        private readonly Dictionary<Type, UiClosure> _uiClosures = new Dictionary<Type, UiClosure>();
+        private Type _bridgeType;
         private PropertyInfo _fightVideoRate;
         private float _now;
         private readonly List<Source> _sources = new List<Source>();
         private readonly List<Change> _changes = new List<Change>();
         private readonly Dictionary<object, Change> _owned = new Dictionary<object, Change>();
         private readonly HashSet<string> _resolved = new HashSet<string>();
+        private readonly HashSet<string> _reportedAmbientKeys = new HashSet<string>(StringComparer.Ordinal);
+        private readonly HashSet<string> _reportedVideoKeys = new HashSet<string>(StringComparer.Ordinal);
         private float _nextResolveAt;
         private float _nextDiscoveryAt;
         private Source _pendingSource;
@@ -37,6 +44,7 @@ namespace SpeedHackMod
         internal int ChangedComponents => _changes.Count;
         internal int ChangedVideos { get; private set; }
         internal int SkippedAudioVideos { get; private set; }
+        internal int SkippedAmbientVideos { get; private set; }
         internal Action<string> Report { get; set; }
         internal Action<object> RegisterUiRoot { get; set; }
 
@@ -84,6 +92,8 @@ namespace SpeedHackMod
             internal MemberInfo Key;
             internal PropertyInfo Drop;
             internal object RaisedDrop;
+            internal MemberInfo Loop;
+            internal MethodInfo GetComponent;
         }
 
         private sealed class VideoPlayer
@@ -91,10 +101,23 @@ namespace SpeedHackMod
             internal PropertyInfo Status;
             internal PropertyInfo MovieInfo;
             internal MemberInfo Audio;
+            internal MemberInfo DispWidth;
+            internal MemberInfo DispHeight;
+            internal MemberInfo FrameRateN;
+            internal MemberInfo FrameRateD;
+            internal MemberInfo IsLoop;
             internal MethodInfo SetSpeed;
             internal object Playing;
             internal FieldInfo StatusCallback;
             internal bool IsPlaying(object player) => Equals(Status.GetValue(player, null), Playing);
+        }
+
+        private sealed class UiClosure
+        {
+            internal bool IsCriMovieManager;
+            internal FieldInfo PlayReady;
+            internal FieldInfo PlayFinished;
+            internal FieldInfo PlayEndImmediatelyStop;
         }
 
         internal IndependentAnimationBridge(Func<string, Type> findType, Func<Type, object[]> discover, Func<Type, object[]> discoverActive = null)
@@ -117,6 +140,7 @@ namespace SpeedHackMod
             AddVideo("UI.CriManaMovieControllerForGGraph", null, false);
             AddVideo("Core.Unit.BattleCustomVideoQuad", "speed", false);
             AddVideo("Core.Unit.BattleFullScreenQuad", "_trackSpeed", true);
+            if (_bridgeType == null) _bridgeType = ResolveType("UI.CriManaMovieBridge");
         }
 
         private void AddVideo(string name, string rate, bool timeline)
@@ -282,7 +306,9 @@ namespace SpeedHackMod
                 {
                     Player = type.GetProperty("player", Members),
                     Key = FindMember(type, "CurrentVideoKey"),
-                    Drop = type.GetProperty("maxFrameDrop", Members)
+                    Drop = type.GetProperty("maxFrameDrop", Members),
+                    Loop = FindMember(type, "loop"),
+                    GetComponent = type.GetMethod("GetComponent", BindingFlags.Instance | BindingFlags.Public, null, new[] { typeof(Type) }, null)
                 };
                 if (metadata.Drop != null && metadata.Drop.CanWrite && metadata.Drop.PropertyType.IsEnum)
                 {
@@ -303,11 +329,20 @@ namespace SpeedHackMod
                     Status = type.GetProperty("status", Members),
                     MovieInfo = type.GetProperty("movieInfo", Members),
                     StatusCallback = type.GetField("statusChangeCallback", Members),
+                    IsLoop = FindMember(type, "isLoop"),
                     SetSpeed = type.GetMethod("SetSpeed", Members, null, new[] { typeof(float) }, null)
                 };
                 if (api.Status != null && api.Status.PropertyType.IsEnum && Enum.IsDefined(api.Status.PropertyType, "Playing"))
                     api.Playing = Enum.Parse(api.Status.PropertyType, "Playing");
-                if (api.MovieInfo != null) api.Audio = FindMember(api.MovieInfo.PropertyType, "numAudioStreams");
+                if (api.MovieInfo != null)
+                {
+                    Type infoType = api.MovieInfo.PropertyType;
+                    api.Audio = FindMember(infoType, "numAudioStreams");
+                    api.DispWidth = FindMember(infoType, "dispWidth") ?? FindMember(infoType, "width");
+                    api.DispHeight = FindMember(infoType, "dispHeight") ?? FindMember(infoType, "height");
+                    api.FrameRateN = FindMember(infoType, "framerateN");
+                    api.FrameRateD = FindMember(infoType, "framerateD");
+                }
                 _videoPlayers.Add(type, api);
             }
             if (api.Playing == null || api.MovieInfo == null || api.Audio == null || api.SetSpeed == null)
@@ -326,6 +361,7 @@ namespace SpeedHackMod
             uint audio = Convert.ToUInt32(Read(api.Audio, info));
             if (audio != 0)
             {
+                ReleaseOwnedVideo(owner);
                 if (_now >= source.NextSkipReport)
                 {
                     source.NextSkipReport = _now + 2f;
@@ -336,9 +372,26 @@ namespace SpeedHackMod
                 return;
             }
 
+            if (source.Rate == null)
+            {
+                string ambientReason = DetectAmbientOrLoopingUiVideo(controller, metadata, api, player, key);
+                if (ambientReason != null)
+                {
+                    ReleaseOwnedVideo(owner);
+                    string ambientKey = (key ?? "(无片名)").ToString();
+                    if (_reportedAmbientKeys.Count < 128 && _reportedAmbientKeys.Add(ambientKey))
+                    {
+                        SkippedAmbientVideos++;
+                        Report?.Invoke("CRI 跳过常驻/循环视频 " + ambientKey + "（" + ambientReason + "），保持原速");
+                    }
+                    return;
+                }
+            }
+
             float original = source.Rate == null ? ReadUiVideoRate(api, player) : Convert.ToSingle(Read(source.Rate, owner));
             if (float.IsNaN(original) || float.IsInfinity(original) || original <= 0f) return;
-            float desired = (float)Math.Min(3.0, original * speed);
+            double maxSafe = ComputeMaxSafeVideoSpeed(api, info, original);
+            float desired = (float)Math.Min(maxSafe, original * speed);
             if (desired <= original) return;
             _owned.TryGetValue(owner, out var change);
             if (change == null && _changes.Count >= MaxTracked) return;
@@ -378,10 +431,110 @@ namespace SpeedHackMod
                     change.DropApplied = metadata.RaisedDrop;
                 }
             }
-            if (changed && _now >= source.NextVideoReport)
-                ReportVideo(source, "静音 Playing " + (key ?? "(无片名)") +
-                    "，倍率 " + original + "x → " + desired + "x，maxFrameDrop=" +
-                    (change.DropApplied ?? (object)"未调整"));
+            if (changed)
+            {
+                string videoReportKey = source.Type.Name + ":" + (key ?? "(无片名)") + "@" +
+                    desired.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
+                if (_reportedVideoKeys.Count < 128 && _reportedVideoKeys.Add(videoReportKey))
+                    Report?.Invoke("CRI " + source.Type.FullName + "：静音 Playing " + (key ?? "(无片名)") +
+                        "，倍率 " + original + "x → " + desired + "x，maxFrameDrop=" +
+                        (change.DropApplied ?? (object)"未调整"));
+            }
+        }
+
+        private UiClosure GetUiClosure(Type type)
+        {
+            if (!_uiClosures.TryGetValue(type, out var meta))
+            {
+                bool isManager = type.DeclaringType?.FullName == "UI.CriMovieManager";
+                meta = new UiClosure
+                {
+                    IsCriMovieManager = isManager,
+                    PlayReady = isManager ? type.GetField("onPlayReady", Members) : null,
+                    PlayFinished = isManager ? type.GetField("onPlayFinished", Members) : null,
+                    PlayEndImmediatelyStop = isManager ? type.GetField("PlayEndImmediatelyStop", Members) : null
+                };
+                _uiClosures.Add(type, meta);
+            }
+            return meta;
+        }
+
+        private string DetectAmbientOrLoopingUiVideo(object controller, VideoController metadata, VideoPlayer api, object player, object key)
+        {
+            if (metadata.Loop != null && Equals(Read(metadata.Loop, controller), true))
+                return "loop=true";
+            if (api.IsLoop != null && Equals(Read(api.IsLoop, player), true))
+                return "isLoop=true";
+            if (_bridgeType != null && metadata.GetComponent != null)
+            {
+                object bridge = metadata.GetComponent.Invoke(controller, new object[] { _bridgeType });
+                if (IsAlive(bridge)) return "CriManaMovieBridge";
+            }
+
+            var statusCallback = api.StatusCallback?.GetValue(player) as Delegate;
+            object closure = statusCallback?.Target;
+            if (closure != null)
+            {
+                var meta = GetUiClosure(closure.GetType());
+                if (meta.IsCriMovieManager && (meta.PlayFinished != null || meta.PlayEndImmediatelyStop != null))
+                {
+                    bool hasFinished = meta.PlayFinished != null && meta.PlayFinished.GetValue(closure) != null;
+                    bool stopOnEnd = meta.PlayEndImmediatelyStop != null && Equals(meta.PlayEndImmediatelyStop.GetValue(closure), true);
+                    if (!hasFinished && !stopOnEnd) return "无结束回调（背景/装饰循环）";
+                }
+            }
+
+            if (key is string keyText && IsAmbientVideoKey(keyText))
+                return "背景循环键 " + keyText;
+            return null;
+        }
+
+        private static bool IsAmbientVideoKey(string key)
+        {
+            return key.StartsWith("VAccountBackground", StringComparison.OrdinalIgnoreCase) ||
+                   key.StartsWith("VBackground", StringComparison.OrdinalIgnoreCase) ||
+                   key.StartsWith("VKVLoop", StringComparison.OrdinalIgnoreCase) ||
+                   key.StartsWith("KVMAXO", StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static double ComputeMaxSafeVideoSpeed(VideoPlayer api, object info, float original)
+        {
+            double ceiling = 3.0;
+            if (api.DispWidth == null || api.DispHeight == null || api.FrameRateN == null || api.FrameRateD == null)
+                return ceiling;
+            try
+            {
+                double w = Convert.ToDouble(Read(api.DispWidth, info));
+                double h = Convert.ToDouble(Read(api.DispHeight, info));
+                double fn = Convert.ToDouble(Read(api.FrameRateN, info));
+                double fd = Convert.ToDouble(Read(api.FrameRateD, info));
+                if (w > 0 && h > 0 && fn > 0 && fd > 0)
+                {
+                    double pxPerSec = w * h * (fn / fd);
+                    if (pxPerSec > 0)
+                    {
+                        double budgetCap = MaxSafePixelsPerSecond / pxPerSec;
+                        if (budgetCap < ceiling) ceiling = Math.Max(original, budgetCap);
+                    }
+                }
+            }
+            catch { }
+            return ceiling;
+        }
+
+        private void ReleaseOwnedVideo(object owner)
+        {
+            if (!_owned.TryGetValue(owner, out var change) || change.VideoPlayer == null) return;
+            try { RestoreVideo(change, allowDifferentClip: true); } catch { }
+            _owned.Remove(owner);
+            int idx = _changes.IndexOf(change);
+            if (idx >= 0)
+            {
+                int last = _changes.Count - 1;
+                _changes[idx] = _changes[last];
+                _changes.RemoveAt(last);
+            }
+            if (ChangedVideos > 0) ChangedVideos--;
         }
 
         private float ReadUiVideoRate(VideoPlayer api, object player)
@@ -392,13 +545,8 @@ namespace SpeedHackMod
             object closure = statusCallback?.Target;
             if (closure == null) return 1f;
 
-            Type type = closure.GetType();
-            if (!_playReadyFields.TryGetValue(type, out var field))
-            {
-                field = type.DeclaringType?.FullName == "UI.CriMovieManager" ? type.GetField("onPlayReady", Members) : null;
-                _playReadyFields.Add(type, field);
-            }
-            var playReady = field?.GetValue(closure) as Delegate;
+            var meta = GetUiClosure(closure.GetType());
+            var playReady = meta.PlayReady?.GetValue(closure) as Delegate;
             if (playReady?.Method.Name != "ShowFightVideoLoader" ||
                 playReady.Method.DeclaringType?.FullName != "UI.FightWindow") return 1f;
 
@@ -420,7 +568,7 @@ namespace SpeedHackMod
         [MethodImpl(MethodImplOptions.NoInlining)]
         private static bool ReadActive(Behaviour behaviour) => behaviour.isActiveAndEnabled;
 
-        private static void RestoreVideo(Change change)
+        private static void RestoreVideo(Change change, bool allowDifferentClip = false)
         {
             object controller = change.Controller;
             if (!IsActive(change.Owner) || !IsActive(controller)) return;
@@ -432,10 +580,10 @@ namespace SpeedHackMod
             var api = change.VideoPlayer;
             if (!ReferenceEquals(metadata.Player.GetValue(controller, null), change.Target) ||
                 !api.IsPlaying(change.Target) ||
-                (metadata.Key != null && !Equals(Read(metadata.Key, controller), change.ClipKey))) return;
+                (!allowDifferentClip && metadata.Key != null && !Equals(Read(metadata.Key, controller), change.ClipKey))) return;
             object info = api.MovieInfo.GetValue(change.Target, null);
             if (info != null && Convert.ToUInt32(Read(api.Audio, info)) == 0)
-                api.SetSpeed.Invoke(change.Target, new object[] { change.OriginalVideoSpeed });
+                api.SetSpeed.Invoke(change.Target, new object[] { allowDifferentClip ? 1f : change.OriginalVideoSpeed });
         }
 
 
@@ -450,7 +598,8 @@ namespace SpeedHackMod
                 }
                 catch { }
             _changes.Clear(); _owned.Clear();
-            ChangedVideos = 0; SkippedAudioVideos = 0;
+            _reportedAmbientKeys.Clear(); _reportedVideoKeys.Clear();
+            ChangedVideos = 0; SkippedAudioVideos = 0; SkippedAmbientVideos = 0;
             _nextDiscoveryAt = 0f;
             _pendingObjects = null;
             _pendingSource = null;

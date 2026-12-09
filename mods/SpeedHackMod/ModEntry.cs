@@ -411,6 +411,7 @@ namespace SpeedHackMod
         {
             _independentAnimations.Restore();
             _uiAnimations.Restore();
+            _lastIndependentCount = 0;
             try { _unityScale.Restore(); }
             catch (Exception e) { Log.Warn("恢复 Unity 倍率失败: " + e.GetType().Name + " " + e.Message); }
         }
@@ -434,7 +435,7 @@ namespace SpeedHackMod
                     _lastWorldUiCount = _uiAnimations.ExternalRoots;
                     if (_lastWorldUiCount > 0) Log.Info("世界空间 UI 动画同步: " + _lastWorldUiCount + " 个 UIPanel（含战斗骰点面板）");
                 }
-                if (_independentAnimations.ChangedComponents != _lastIndependentCount)
+                if (_independentAnimations.ChangedComponents > _lastIndependentCount)
                 {
                     _lastIndependentCount = _independentAnimations.ChangedComponents;
                     Log.Info("独立动画时钟同步: 组件 " + _lastIndependentCount + "，静音 UI 视频 " +

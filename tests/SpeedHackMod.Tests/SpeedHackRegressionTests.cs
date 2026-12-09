@@ -349,6 +349,116 @@ public sealed partial class SpeedHackControllerTests
     }
 
     [Fact]
+    public void AmbientLobbyAndBackgroundUiVideos_AreSkippedAndKeepOriginalRate()
+    {
+        var lobby = new FakeMovieController { CurrentVideoKey = "HomeLobbyCustomKey" };
+        lobby.player.statusChangeCallback = new UI.CriMovieManager.FullPlayCallback().OnStatus;
+        var oneShot = new FakeMovieController { CurrentVideoKey = "VSkill_Hero130" };
+        oneShot.player.statusChangeCallback = new UI.CriMovieManager.FullPlayCallback(onPlayFinished: () => { }).OnStatus;
+
+        var reports = new List<string>();
+        var bridge = new IndependentAnimationBridge(
+            n => n == "UI.CriManaMovieControllerForGGraph" ? typeof(FakeMovieController) : null,
+            _ => new object[] { lobby, oneShot })
+        { Report = reports.Add };
+
+        for (int i = 0; i < 20; i++) bridge.Tick(i * 0.5f, 5.5);
+
+        Assert.Equal(0, lobby.player.Writes);
+        Assert.Equal(1f, lobby.player.Speed);
+        Assert.Equal(FakeFrameDrop.Two, lobby.maxFrameDrop);
+        Assert.Equal(1, bridge.SkippedAmbientVideos);
+        Assert.Single(reports, m => m.Contains("HomeLobbyCustomKey"));
+        Assert.Single(reports, m => m.Contains("VSkill_Hero130"));
+
+        Assert.Equal(3f, oneShot.player.Speed);
+        Assert.Equal(FakeFrameDrop.Ten, oneShot.maxFrameDrop);
+        Assert.Equal(1, bridge.ChangedVideos);
+
+        bridge.Restore();
+        Assert.Equal(1f, oneShot.player.Speed);
+        Assert.Equal(FakeFrameDrop.Two, oneShot.maxFrameDrop);
+    }
+
+    [Fact]
+    public void LoopingDynamicCardAndKnownBackgroundKeys_AreSkipped()
+    {
+        var loopCtrl = new FakeMovieController { CurrentVideoKey = "custom1", loop = true };
+        var loopPlayer = new FakeMovieController { CurrentVideoKey = "custom2" };
+        loopPlayer.player.isLoop = true;
+        var cardBridge = new FakeMovieController { CurrentVideoKey = "VSkin_Card", BridgeComponent = new UI.CriManaMovieBridge() };
+        var bannerKey = new FakeMovieController { CurrentVideoKey = "VAccountBackground_71027" };
+        var bgKey = new FakeMovieController { CurrentVideoKey = "VBackgroundNew" };
+        var kvKey = new FakeMovieController { CurrentVideoKey = "VKVLoop_101" };
+
+        var all = new[] { loopCtrl, loopPlayer, cardBridge, bannerKey, bgKey, kvKey };
+        var bridge = new IndependentAnimationBridge(
+            n => n switch
+            {
+                "UI.CriManaMovieControllerForGGraph" => typeof(FakeMovieController),
+                "UI.CriManaMovieBridge" => typeof(UI.CriManaMovieBridge),
+                _ => null
+            },
+            _ => all.Cast<object>().ToArray());
+
+        bridge.Tick(0, 5.5);
+
+        Assert.Equal(0, bridge.ChangedVideos);
+        Assert.All(all, c =>
+        {
+            Assert.Equal(0, c.player.Writes);
+            Assert.Equal(1f, c.player.Speed);
+            Assert.Equal(FakeFrameDrop.Two, c.maxFrameDrop);
+        });
+    }
+
+    [Fact]
+    public void ReusedController_SwitchingToAmbientVideo_RestoresRateAndFrameDrop()
+    {
+        var controller = new FakeMovieController { CurrentVideoKey = "VSkill_OneShot" };
+        controller.player.statusChangeCallback = new UI.CriMovieManager.FullPlayCallback(onPlayFinished: () => { }).OnStatus;
+
+        var bridge = new IndependentAnimationBridge(
+            n => n == "UI.CriManaMovieControllerForGGraph" ? typeof(FakeMovieController) : null,
+            _ => new object[] { controller });
+
+        bridge.Tick(0, 5.5);
+        Assert.Equal(3f, controller.player.Speed);
+        Assert.Equal(FakeFrameDrop.Ten, controller.maxFrameDrop);
+        Assert.Equal(1, bridge.ChangedVideos);
+
+        controller.CurrentVideoKey = "VBackgroundNew";
+        controller.player.statusChangeCallback = new UI.CriMovieManager.FullPlayCallback().OnStatus;
+        bridge.Tick(0.5f, 5.5);
+
+        Assert.Equal(1f, controller.player.Speed);
+        Assert.Equal(FakeFrameDrop.Two, controller.maxFrameDrop);
+        Assert.Equal(0, bridge.ChangedVideos);
+    }
+
+    [Fact]
+    public void UltraHighResOneShotVideo_IsCappedBySingleThreadDecodeBudget()
+    {
+        var fullHd = new FakeMovieController { CurrentVideoKey = "VSkill_1080p" };
+        fullHd.player.movieInfo = new FakeMovieInfo { dispWidth = 1920, dispHeight = 1080, framerateN = 30000, framerateD = 1000 };
+        fullHd.player.statusChangeCallback = new UI.CriMovieManager.FullPlayCallback(playEndImmediatelyStop: true).OnStatus;
+
+        var over2k = new FakeMovieController { CurrentVideoKey = "VCutscene_2304x1200" };
+        over2k.player.movieInfo = new FakeMovieInfo { dispWidth = 2304, dispHeight = 1200, framerateN = 30000, framerateD = 1000 };
+        over2k.player.statusChangeCallback = new UI.CriMovieManager.FullPlayCallback(playEndImmediatelyStop: true).OnStatus;
+
+        var bridge = new IndependentAnimationBridge(
+            n => n == "UI.CriManaMovieControllerForGGraph" ? typeof(FakeMovieController) : null,
+            _ => new object[] { fullHd, over2k });
+
+        bridge.Tick(0, 5.5);
+
+        Assert.Equal(3f, fullHd.player.Speed, 3);
+        Assert.InRange(over2k.player.Speed, 2.2f, 2.35f);
+        bridge.Restore();
+    }
+
+    [Fact]
     public void DisposedUiTransitions_ReleaseCapacityWhileAccelerationStaysEnabled()
     {
         var root = new FairyGUI.GRoot();

@@ -7,12 +7,20 @@ namespace SpeedHackMod.Tests
     internal sealed class FakeSkeleton { public bool unscaledTime = true; }
     internal enum FakeMovieStatus { Stop, Dechead, WaitPrep, Playing, StopProcessing }
     internal enum FakeFrameDrop { Infinite = -1, None = 0, Two = 2, Ten = 10 }
-    internal sealed class FakeMovieInfo { public uint numAudioStreams; }
+    internal sealed class FakeMovieInfo
+    {
+        public uint numAudioStreams;
+        public uint dispWidth;
+        public uint dispHeight;
+        public uint framerateN;
+        public uint framerateD;
+    }
     internal sealed class FakeMoviePlayer
     {
         public FakeMovieInfo movieInfo { get; set; } = new();
         public FakeMovieStatus status { get; set; } = FakeMovieStatus.Playing;
         public Action<FakeMovieStatus> statusChangeCallback;
+        public bool isLoop { get; set; }
         public float Speed = 1f;
         public int Writes;
         public void SetSpeed(float speed) { Speed = speed; Writes++; }
@@ -22,6 +30,9 @@ namespace SpeedHackMod.Tests
         public FakeMoviePlayer player { get; set; } = new();
         public string CurrentVideoKey = "first";
         public FakeFrameDrop maxFrameDrop { get; set; } = FakeFrameDrop.Two;
+        public bool loop { get; set; }
+        public object BridgeComponent;
+        public object GetComponent(Type type) => BridgeComponent != null && type.IsInstanceOfType(BridgeComponent) ? BridgeComponent : null;
     }
 
     internal sealed class FakeBattleQuad : UnityEngine.Behaviour
@@ -42,6 +53,8 @@ namespace SpeedHackMod.Tests
 
 namespace UI
 {
+    internal sealed class CriManaMovieBridge : UnityEngine.Object { }
+
     internal sealed class CriMovieManager
     {
         internal sealed class PlayCallback
@@ -53,6 +66,26 @@ namespace UI
             internal void OnStatus(SpeedHackMod.Tests.FakeMovieStatus status)
             {
                 if (status == SpeedHackMod.Tests.FakeMovieStatus.Playing) onPlayReady();
+            }
+        }
+
+        internal sealed class FullPlayCallback
+        {
+            private readonly Action onPlayReady;
+            private readonly Action onPlayFinished;
+            private readonly bool PlayEndImmediatelyStop;
+
+            internal FullPlayCallback(Action onPlayReady = null, Action onPlayFinished = null, bool playEndImmediatelyStop = false)
+            {
+                this.onPlayReady = onPlayReady;
+                this.onPlayFinished = onPlayFinished;
+                PlayEndImmediatelyStop = playEndImmediatelyStop;
+            }
+
+            internal void OnStatus(SpeedHackMod.Tests.FakeMovieStatus status)
+            {
+                if (status == SpeedHackMod.Tests.FakeMovieStatus.Playing) onPlayReady?.Invoke();
+                else if (PlayEndImmediatelyStop) onPlayFinished?.Invoke();
             }
         }
     }

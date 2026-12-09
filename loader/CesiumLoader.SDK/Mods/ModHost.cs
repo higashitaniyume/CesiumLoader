@@ -1,6 +1,9 @@
 using System;
+using System.Collections.Generic;
 using System.Reflection;
+using System.Threading;
 using Cysharp.Threading.Tasks;
+using CesiumLoader.SDK.Configuration;
 using CesiumLoader.SDK.Logging;
 using CesiumLoader.SDK.Runtime;
 using CesiumLoader.SDK.Scenes;
@@ -187,19 +190,125 @@ namespace CesiumLoader.SDK.Mods
             catch { return true; }
         }
 
-        private static long _lastConfigCheckTicks;
-        private const long ConfigCheckIntervalTicks = 10000000; // 1 秒
+        private const int ConfigPollIntervalMs = 1000;
+        private static readonly object _pendingConfigLock = new object();
+        private static readonly Dictionary<ModConfig, PendingConfigReload> _pendingConfigReloads =
+            new Dictionary<ModConfig, PendingConfigReload>();
+        private static volatile int _pendingConfigCount;
+        private static volatile bool _configPollerStarted;
+
+        private struct PendingConfigReload
+        {
+            public ModContext Context;
+            public ModConfig Config;
+            public string Text;
+        }
 
         /// <summary>
         /// 轮询所有活跃 mod 的配置, 若文件修改则热重载并在主线程调用 OnConfigChanged。
-        /// 仅在主线程调用, 间隔 ~1 秒(使用 DateTime.UtcNow.Ticks, 不受变速影响)。
+        /// 正常路径(force=false)由后台线程每秒完成磁盘读取与比对, 主线程仅在确实有变更时
+        /// 零阻塞地消费队列并派发 Changed / OnConfigChanged, 避免每秒主线程同步 I/O 卡顿。
+        /// force=true 时在当前线程立即同步检查(供壳命令与单元测试使用)。
         /// </summary>
         public static void CheckConfigsOnMainThread(bool force = false)
         {
-            long now = DateTime.UtcNow.Ticks;
-            if (!force && now - _lastConfigCheckTicks < ConfigCheckIntervalTicks) return;
-            _lastConfigCheckTicks = now;
+            if (force)
+            {
+                var contexts = ModRegistry.All;
+                for (int i = 0; i < contexts.Count; i++)
+                {
+                    var ctx = contexts[i];
+                    if (ctx == null || ctx.State == ModLifecycleState.Stopped) continue;
 
+                    var cfg = ctx.Config;
+                    if (cfg == null) continue;
+
+                    // 启动延迟/初始化期间也刷新 ModConfig, 这样 OnInitialize 读到的是最新值;
+                    // 但只有初始化完成后才回调实例, 避免提前访问未初始化字段。
+                    if (cfg.ReloadIfChanged())
+                    {
+                        NotifyConfigChanged(ctx);
+                    }
+                }
+                return;
+            }
+
+            if (!_configPollerStarted) EnsureConfigPollerStarted();
+            if (_pendingConfigCount == 0) return;
+
+            PendingConfigReload[] batch;
+            lock (_pendingConfigLock)
+            {
+                if (_pendingConfigReloads.Count == 0)
+                {
+                    _pendingConfigCount = 0;
+                    return;
+                }
+                batch = new PendingConfigReload[_pendingConfigReloads.Count];
+                int idx = 0;
+                foreach (var entry in _pendingConfigReloads.Values)
+                {
+                    batch[idx++] = entry;
+                }
+                _pendingConfigReloads.Clear();
+                _pendingConfigCount = 0;
+            }
+
+            for (int i = 0; i < batch.Length; i++)
+            {
+                var item = batch[i];
+                if (item.Context == null || item.Context.State == ModLifecycleState.Stopped) continue;
+                if (item.Config != null && item.Config.ApplyExternalText(item.Text))
+                {
+                    NotifyConfigChanged(item.Context);
+                }
+            }
+        }
+
+        private static void NotifyConfigChanged(ModContext ctx)
+        {
+            if (ctx.State == ModLifecycleState.Initialized && ctx.Mod is ModBase mb)
+            {
+                SafeOnMain(ctx.ModId, "OnConfigChanged", mb.OnConfigChanged);
+            }
+        }
+
+        private static void EnsureConfigPollerStarted()
+        {
+            lock (_pendingConfigLock)
+            {
+                if (_configPollerStarted) return;
+                _configPollerStarted = true;
+                try
+                {
+                    var worker = new Thread(PollConfigsInBackground);
+                    worker.IsBackground = true;
+                    worker.Name = "CesiumConfigPoller";
+                    worker.Start();
+                }
+                catch (Exception e)
+                {
+                    _configPollerStarted = false;
+                    SdkLog.Warn("ModHost", "启动配置后台轮询线程失败: " + e.Message);
+                }
+            }
+        }
+
+        private static void PollConfigsInBackground()
+        {
+            while (true)
+            {
+                try { Thread.Sleep(ConfigPollIntervalMs); }
+                catch { }
+
+                try { PollConfigsOnceOffMainThread(); }
+                catch { }
+            }
+        }
+
+        /// <summary>单次后台磁盘探测(供后台轮询线程与离线单测复用)。</summary>
+        internal static void PollConfigsOnceOffMainThread()
+        {
             var contexts = ModRegistry.All;
             for (int i = 0; i < contexts.Count; i++)
             {
@@ -209,13 +318,18 @@ namespace CesiumLoader.SDK.Mods
                 var cfg = ctx.Config;
                 if (cfg == null) continue;
 
-                // 启动延迟/初始化期间也刷新 ModConfig, 这样 OnInitialize 读到的是最新值;
-                // 但只有初始化完成后才回调实例, 避免提前访问未初始化字段。
-                if (cfg.ReloadIfChanged())
+                string text;
+                if (cfg.TryReadPendingExternalChange(out text))
                 {
-                    if (ctx.State == ModLifecycleState.Initialized && ctx.Mod is ModBase mb)
+                    lock (_pendingConfigLock)
                     {
-                        SafeOnMain(ctx.ModId, "OnConfigChanged", mb.OnConfigChanged);
+                        _pendingConfigReloads[cfg] = new PendingConfigReload
+                        {
+                            Context = ctx,
+                            Config = cfg,
+                            Text = text
+                        };
+                        _pendingConfigCount = _pendingConfigReloads.Count;
                     }
                 }
             }

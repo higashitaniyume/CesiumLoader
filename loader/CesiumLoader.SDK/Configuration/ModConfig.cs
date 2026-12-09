@@ -474,11 +474,22 @@ namespace CesiumLoader.SDK.Configuration
         /// </summary>
         public bool ReloadIfChanged()
         {
+            string text;
+            if (!TryReadPendingExternalChange(out text)) return false;
+            return ApplyExternalText(text);
+        }
+
+        /// <summary>
+        /// 在任意线程(如后台轮询线程)读取磁盘文本并与当前已加载快照比对;
+        /// 未变化返回 false(避免主线程同步文件 I/O 卡顿)。
+        /// </summary>
+        internal bool TryReadPendingExternalChange(out string text)
+        {
+            text = null;
             try
             {
                 if (string.IsNullOrEmpty(Path) || !File.Exists(Path)) return false;
 
-                string text;
                 try { text = File.ReadAllText(Path); }
                 catch { return false; }
 
@@ -487,6 +498,30 @@ namespace CesiumLoader.SDK.Configuration
                     if (string.Equals(text, _lastLoadedText, StringComparison.Ordinal))
                         return false;
                     // 同一份坏内容只警告一次; 用户继续编辑出新的坏内容时才会再提示。
+                    if (string.Equals(text, _lastFailedText, StringComparison.Ordinal))
+                        return false;
+                }
+                return true;
+            }
+            catch (Exception e)
+            {
+                SdkLog.Warn(ModId, "热重载检查异常: " + e.Message);
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// 在调用线程(通常为主线程)应用后台读取到的外部配置文本并触发 Changed 事件。
+        /// </summary>
+        internal bool ApplyExternalText(string text)
+        {
+            if (text == null) return false;
+            try
+            {
+                lock (_lock)
+                {
+                    if (string.Equals(text, _lastLoadedText, StringComparison.Ordinal))
+                        return false;
                     if (string.Equals(text, _lastFailedText, StringComparison.Ordinal))
                         return false;
                 }

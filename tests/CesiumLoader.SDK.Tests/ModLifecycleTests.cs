@@ -415,5 +415,56 @@ namespace CesiumLoader.SDK.Tests
 
             ModRegistry.Unregister("ConfigWatchPreInitMod");
         }
+
+        [Fact]
+        public void BackgroundPoll_QueuesExternalChangeAndDispatchesOnMainThread()
+        {
+            int mainTid = Thread.CurrentThread.ManagedThreadId;
+            CesiumLoader.SDK.Runtime.MainThread.SetMainThreadIdForTesting(mainTid);
+            string dir = TestEnv.NewTempDir("config_bg_poll");
+            var ctx = ModRegistry.Register("ConfigBgPollMod", "1.0.0", "", "", typeof(ConfigWatchMod).Assembly);
+            var mod = new ConfigWatchMod();
+            ctx.Mod = mod;
+            ctx.State = ModLifecycleState.Initialized;
+
+            var cfg = ModConfig.ForModId("ConfigBgPollMod", dir);
+            cfg.Set("val", 10);
+            cfg.Save();
+
+            int changedEventTid = -1;
+            int changedEvents = 0;
+            cfg.Changed += _ =>
+            {
+                changedEvents++;
+                changedEventTid = Thread.CurrentThread.ManagedThreadId;
+            };
+
+            File.WriteAllText(cfg.Path, "{\n  \"val\": 42\n}");
+
+            // Simulate background thread reading disk change without firing callbacks off main thread
+            int bgTid = -1;
+            var bg = new Thread(() =>
+            {
+                bgTid = Thread.CurrentThread.ManagedThreadId;
+                ModHost.PollConfigsOnceOffMainThread();
+            });
+            bg.Start();
+            bg.Join();
+
+            Assert.NotEqual(mainTid, bgTid);
+            Assert.Equal(0, changedEvents);
+            Assert.Equal(0, mod.ConfigChangeCount);
+            Assert.Equal(10, cfg.GetInt("val"));
+
+            // Main thread drains queued change and invokes Changed + OnConfigChanged on main thread
+            ModHost.CheckConfigsOnMainThread(force: false);
+
+            Assert.Equal(1, changedEvents);
+            Assert.Equal(mainTid, changedEventTid);
+            Assert.Equal(1, mod.ConfigChangeCount);
+            Assert.Equal(42, cfg.GetInt("val"));
+
+            ModRegistry.Unregister("ConfigBgPollMod");
+        }
     }
 }
