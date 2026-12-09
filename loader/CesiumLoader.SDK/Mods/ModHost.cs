@@ -4,6 +4,7 @@ using System.Reflection;
 using System.Threading;
 using Cysharp.Threading.Tasks;
 using CesiumLoader.SDK.Configuration;
+using CesiumLoader.SDK.Internals;
 using CesiumLoader.SDK.Logging;
 using CesiumLoader.SDK.Runtime;
 using CesiumLoader.SDK.Scenes;
@@ -28,13 +29,22 @@ namespace CesiumLoader.SDK.Mods
         /// <summary>默认启动上限: 游戏未就绪时最多等这么久(与旧 API 的固定延迟一致)。</summary>
         public const int DefaultDelayMs = 30000;
 
+        private static int _quitHookInstalled;
+        private static int _stopAllStarted;
+        private static volatile bool _quitting;
+
+        /// <summary>游戏/宿主是否已进入退出卸载流程。</summary>
+        public static bool IsQuitting { get { return _quitting; } }
+
         /// <summary>启动一个 mod(不阻塞调用者)。</summary>
         /// <param name="mod">mod 实例。</param>
         /// <param name="delayMs">启动上限(毫秒): 游戏就绪即初始化, 最多等到这么久; &lt;= 0 表示不等待。</param>
         /// <param name="tag">日志标签, 默认用 mod 名。</param>
         public static void Start(IMod mod, int delayMs = DefaultDelayMs, string tag = null)
         {
-            if (mod == null) return;
+            if (mod == null || _quitting) return;
+
+            EnsureQuitHookInstalled();
 
             Type type = mod.GetType();
             string label = string.IsNullOrEmpty(tag) ? (mod.Name ?? type.Name) : tag;
@@ -87,6 +97,74 @@ namespace CesiumLoader.SDK.Mods
             SdkLog.Info(label, "卸载完成");
         }
 
+        /// <summary>
+        /// 卸载全部已注册 mod(幂等, 逆序执行)。
+        /// 游戏正常退出时由 <c>Application.quitting</c> 在主线程自动触发,
+        /// 让每个 mod 的 <see cref="IMod.OnUnload"/> 能在 <c>il2cpp_shutdown</c> 等待托管线程前完成清理。
+        /// </summary>
+        public static void StopAll(string reason = null)
+        {
+            _quitting = true;
+            if (Interlocked.Exchange(ref _stopAllStarted, 1) != 0) return;
+
+            var startedAt = DateTime.UtcNow;
+            string suffix = string.IsNullOrEmpty(reason) ? "" : " (" + reason + ")";
+            SdkLog.Info("ModHost", "开始卸载全部模组" + suffix);
+
+            var contexts = ModRegistry.All;
+            int unloaded = 0;
+            for (int i = contexts.Count - 1; i >= 0; i--)
+            {
+                var ctx = contexts[i];
+                if (ctx == null || ctx.State == ModLifecycleState.Stopped) continue;
+
+                var mod = ctx.Mod;
+                string label = !string.IsNullOrEmpty(ctx.ModId)
+                    ? ctx.ModId
+                    : (mod != null ? (mod.Name ?? mod.GetType().Name) : "Unknown");
+
+                try { ctx.Cleanup(); }
+                catch (Exception e) { SdkLog.ReportCrash(label, "Cleanup", e); }
+
+                if (mod != null)
+                {
+                    try { mod.OnUnload(); }
+                    catch (Exception e) { SdkLog.ReportCrash(label, "OnUnload", e); }
+                    unloaded++;
+                }
+
+                ctx.Mod = null;
+                ctx.State = ModLifecycleState.Stopped;
+            }
+
+            try { MainThread.Shutdown(); } catch { }
+
+            long elapsedMs = (long)(DateTime.UtcNow - startedAt).TotalMilliseconds;
+            SdkLog.Info("ModHost", "全部模组卸载完成: " + unloaded + " 个已调用 OnUnload, 共 " + contexts.Count + " 个上下文 (" + elapsedMs + " ms)");
+        }
+
+        private static void EnsureQuitHookInstalled()
+        {
+            if (Interlocked.CompareExchange(ref _quitHookInstalled, 1, 0) != 0) return;
+
+            if (UnityCall.HookApplicationQuitting(OnApplicationQuitting))
+            {
+                SdkLog.Info("ModHost", "已挂钩 Application.quitting，游戏退出时将自动触发模组 OnUnload");
+            }
+        }
+
+        private static void OnApplicationQuitting()
+        {
+            MainThread.ConfirmMainThread();
+            StopAll("Application.quitting");
+        }
+
+        internal static void ResetQuitStateForTesting()
+        {
+            _quitting = false;
+            Interlocked.Exchange(ref _stopAllStarted, 0);
+        }
+
         private static async UniTaskVoid RunLifecycleAsync(IMod mod, ModContext ctx, int delayMs, string label, string bootId)
         {
             // ---- OnLoad: 主线程, 立即执行(不等待启动门) ----
@@ -102,6 +180,12 @@ namespace CesiumLoader.SDK.Mods
             else
             {
                 BootCoordinator.NotifyModsInitializing();
+            }
+
+            if (_quitting || (ctx != null && ctx.State == ModLifecycleState.Stopped))
+            {
+                BootCoordinator.MarkModInitialized(bootId);
+                return;
             }
 
             // ---- OnInitialize: 主线程 ----
@@ -296,10 +380,12 @@ namespace CesiumLoader.SDK.Mods
 
         private static void PollConfigsInBackground()
         {
-            while (true)
+            while (!_quitting)
             {
                 try { Thread.Sleep(ConfigPollIntervalMs); }
                 catch { }
+
+                if (_quitting) break;
 
                 try { PollConfigsOnceOffMainThread(); }
                 catch { }

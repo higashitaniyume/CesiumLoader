@@ -1188,5 +1188,23 @@ namespace CesiumLoader.SDK.Internals
             try { RawHookSceneEvents(onLoaded, onUnloaded, onActiveChanged); return true; }
             catch { return false; }
         }
+
+        // =====================================================================
+        // Application 生命周期
+        // =====================================================================
+
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        internal static void RawHookApplicationQuitting(Action onQuitting)
+        {
+            if (onQuitting != null) Application.quitting += onQuitting;
+        }
+
+        /// <summary>挂钩 Unity Application.quitting 退出事件; 不可用时返回 false。</summary>
+        internal static bool HookApplicationQuitting(Action onQuitting)
+        {
+            if (onQuitting == null) return false;
+            try { RawHookApplicationQuitting(onQuitting); return true; }
+            catch { return false; }
+        }
     }
 }

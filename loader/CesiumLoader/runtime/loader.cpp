@@ -33,6 +33,7 @@
 #include "mods/modmeta.h"
 #include "logging/logging.h"
 #include "runtime/crashdump.h"
+#include "runtime/shutdown_guard.h"
 #include "runtime/watchdog.h"
 #include "runtime/loader_internal.h"
 #include "runtime/state.h"
@@ -412,6 +413,10 @@ static DWORD WINAPI boot_thread(LPVOID)
     log_line("[loader] GameAssembly.dll loaded");
 
     if (!boot::resolve_il2cpp(ga)) { log_line("[loader] failed to resolve il2cpp exports"); return 0; }
+
+    // 4.1 挂钩 il2cpp_shutdown 退出超时守护: 防止任意第三方模组的阻塞托管线程
+    //     在 Unity 退出时把主线程永久卡死在 il2cpp_shutdown() 内。
+    cesium::shutdown_guard::install(ga);
 
     Il2CppDomain* domain = nullptr;
     for (;;)

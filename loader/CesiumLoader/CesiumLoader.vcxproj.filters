@@ -66,6 +66,9 @@
     <ClCompile Include="runtime\crashdump.cpp">
       <Filter>runtime</Filter>
     </ClCompile>
+    <ClCompile Include="runtime\shutdown_guard.cpp">
+      <Filter>runtime</Filter>
+    </ClCompile>
     <ClCompile Include="runtime\watchdog.cpp">
       <Filter>runtime</Filter>
     </ClCompile>
@@ -167,6 +170,9 @@
       <Filter>runtime</Filter>
     </ClInclude>
     <ClInclude Include="runtime\crashdump.h">
+      <Filter>runtime</Filter>
+    </ClInclude>
+    <ClInclude Include="runtime\shutdown_guard.h">
       <Filter>runtime</Filter>
     </ClInclude>
     <ClInclude Include="runtime\watchdog.h">

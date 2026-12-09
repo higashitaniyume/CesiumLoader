@@ -466,5 +466,101 @@ namespace CesiumLoader.SDK.Tests
 
             ModRegistry.Unregister("ConfigBgPollMod");
         }
+
+        private sealed class UnloadTrackMod : ModBase
+        {
+            private readonly Action _onUnload;
+            public int UnloadCalls;
+
+            public UnloadTrackMod(Action onUnload)
+            {
+                _onUnload = onUnload;
+            }
+
+            public override void OnUnload()
+            {
+                UnloadCalls++;
+                _onUnload?.Invoke();
+            }
+        }
+
+        [Fact]
+        public void StopAll_UnloadsModsInReverseOrderAndCleansUpAllContexts()
+        {
+            ModHost.ResetQuitStateForTesting();
+            var events = new List<string>();
+            var ctxA = NewContext("StopAllModA");
+            var ctxB = NewContext("StopAllModB");
+            var ctxBare = NewContext("StopAllBareContext");
+
+            try
+            {
+                var modA = new UnloadTrackMod(() => events.Add("unload:A"));
+                var modB = new UnloadTrackMod(() => events.Add("unload:B"));
+
+                ctxA.RegisterCleanup(() => events.Add("cleanup:A"));
+                ctxB.RegisterCleanup(() => events.Add("cleanup:B"));
+                ctxBare.RegisterCleanup(() => events.Add("cleanup:Bare"));
+
+                ctxA.Mod = modA;
+                ctxA.State = ModLifecycleState.Initialized;
+                ctxB.Mod = modB;
+                ctxB.State = ModLifecycleState.Initialized;
+
+                ModHost.StopAll("test-quit");
+
+                Assert.True(ModHost.IsQuitting);
+                Assert.Equal(1, modA.UnloadCalls);
+                Assert.Equal(1, modB.UnloadCalls);
+                Assert.Equal(ModLifecycleState.Stopped, ctxA.State);
+                Assert.Equal(ModLifecycleState.Stopped, ctxB.State);
+                Assert.Equal(ModLifecycleState.Stopped, ctxBare.State);
+                Assert.Null(ctxA.Mod);
+                Assert.Null(ctxB.Mod);
+                Assert.Equal(
+                    new[] { "cleanup:Bare", "cleanup:B", "unload:B", "cleanup:A", "unload:A" },
+                    events.ToArray());
+            }
+            finally
+            {
+                ModRegistry.Unregister(ctxA.ModId);
+                ModRegistry.Unregister(ctxB.ModId);
+                ModRegistry.Unregister(ctxBare.ModId);
+                ModHost.ResetQuitStateForTesting();
+            }
+        }
+
+        [Fact]
+        public void StopAll_IsolatesThrowingOnUnloadAndIsIdempotent()
+        {
+            ModHost.ResetQuitStateForTesting();
+            var ctxFirst = NewContext("StopAllFirstMod");
+            var ctxThrowing = NewContext("StopAllThrowingMod");
+
+            try
+            {
+                var first = new UnloadTrackMod(null);
+                var throwing = new UnloadTrackMod(() => throw new InvalidOperationException("unload failed"));
+
+                ctxFirst.Mod = first;
+                ctxFirst.State = ModLifecycleState.Initialized;
+                ctxThrowing.Mod = throwing;
+                ctxThrowing.State = ModLifecycleState.Initialized;
+
+                ModHost.StopAll("first-call");
+                ModHost.StopAll("second-call");
+
+                Assert.Equal(1, throwing.UnloadCalls);
+                Assert.Equal(1, first.UnloadCalls);
+                Assert.Equal(ModLifecycleState.Stopped, ctxFirst.State);
+                Assert.Equal(ModLifecycleState.Stopped, ctxThrowing.State);
+            }
+            finally
+            {
+                ModRegistry.Unregister(ctxFirst.ModId);
+                ModRegistry.Unregister(ctxThrowing.ModId);
+                ModHost.ResetQuitStateForTesting();
+            }
+        }
     }
 }

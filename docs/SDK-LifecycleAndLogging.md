@@ -68,6 +68,12 @@ public static class ModEntry
 
 > `GameEvents.EnsureHooked()` 里，战斗相关的回调只在“已经进入战斗”时才挂钩，匹配/选人相关回调则由 `EnsureRoomHooked()` 单独挂钩；所有单例读取都先过 `hasInstance`，不会在游戏启动早期强行构造单例。所以它不需要前置等待，`StartAutoHook()` 从第一帧就可以开始轮询。
 
+### 退出卸载（`OnUnload` 与后台线程）
+
+- `ModHost` 会在游戏退出触发 `Application.quitting` 时，于主线程按**逆序**自动执行每个已注册模组的 `ModContext.Cleanup()` 与 `OnUnload()`，随后停止主线程泵与配置轮询线程。
+- 单个模组的 `OnUnload()` 抛异常会被隔离并写入错误日志，不影响其余模组完成卸载。
+- 若模组自建了 `System.Threading.Thread`：务必在 `OnUnload()` 中关闭套接字/置停止标志，并确保循环中经过 `Thread.Sleep` / `WaitHandle` 等 IL2CPP 可中断等待点，避免阻塞 `il2cpp_shutdown()`。
+
 ## SdkLog — 日志
 
 ```csharp

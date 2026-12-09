@@ -132,6 +132,7 @@
     <ClCompile Include="platform\exports.cpp" />
     <ClCompile Include="runtime\activity_forward.cpp" />
     <ClCompile Include="runtime\crashdump.cpp" />
+    <ClCompile Include="runtime\shutdown_guard.cpp" />
     <ClCompile Include="runtime\watchdog.cpp" />
     <ClCompile Include="runtime\il2cpp_boot.cpp" />
     <ClCompile Include="runtime\loader.cpp" />
@@ -176,6 +177,7 @@
     <ClInclude Include="mods\modmeta.h" />
     <ClInclude Include="runtime\loader_internal.h" />
     <ClInclude Include="runtime\crashdump.h" />
+    <ClInclude Include="runtime\shutdown_guard.h" />
     <ClInclude Include="runtime\watchdog.h" />
     <ClInclude Include="runtime\state.h" />
     <ClInclude Include="shell\command.h" />
