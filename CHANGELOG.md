@@ -2,6 +2,24 @@
 
 欢迎您使用 **CesiumLoader** 模组加载器，衷心感谢您的信任与支持！如果您在游戏或模组加载过程中遇到任何异常、兼容问题或有改进建议，非常欢迎前往 [GitHub Issues](https://github.com/higashitaniyume/CesiumLoader/issues) 反馈，也可以加入企鹅群 **1078464597**（[点击加群](https://qm.qq.com/cgi-bin/qm/qr?k=tYrqev4U2Xr2PPAA4EkILA0NKmP3zgeU&jump_from=webapi&authKey=jHiIqsg0jEV53dBtQ9V3qXohKKHwLDGmfWprcrg7gueM9pU9iz+ST/QHR6d1j3wa)）或 [Discord 频道](https://discord.gg/SZaYSwGX94) 与我们联系交流，我们会认真倾听并尽力协助处理。
 
+## [4.2.2] - 2026-12-09
+
+### 模组
+
+- `SpeedHackMod 3.1.0`：
+  - 跳过大厅主背景、底层全局背景、名片背景与动态卡面等常驻循环 UI 视频，保持其原速播放，修复开启变速后因多路 SofdecPrime 软解视频挤占单条解码线程导致约 3 秒后大幅掉帧的问题；战斗技能演出、抽卡动画等一次性视频仍正常随倍速加速。
+  - 新增超高分辨率一次性视频的单线程软解像素速率上限，并在控制器复用切换回常驻视频时自动还原倍速与 `maxFrameDrop`。
+  - 精简视频同步与跳过日志，按视频键与组件峰值去重输出。
+
+### SDK
+
+- `ModHost` / `ModConfig` 配置热重载轮询迁至独立后台线程（`CesiumConfigPoller`），主线程仅在配置文件实际发生外部变更时应用并派发 `Changed` / `OnConfigChanged`，消除主线程每秒同步读取全部模组配置引起的周期性帧间隔尖刺。
+- 扩展 `GameActions` 与新增 `GameOperationProbe`，完善 `3.3.0-2.0.0` 局内操作探测与窗口交互支持。
+
+### 工具与 MCP 桥接
+
+- 同步更新 `AstralParty.Toys.MCP` 与 `AstralParty.Toys.MCP.Mod` 工具命名（`aptmcp_*`）与 `3.3.0-2.0.0` 窗口支持。
+
 ## [4.2.1] - 2026-12-08
 
 ### 模组
