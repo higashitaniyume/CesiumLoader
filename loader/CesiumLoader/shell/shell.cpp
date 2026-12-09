@@ -16,6 +16,7 @@
 
 #include "shell/shell_internal.h"
 
+#include "logging/logging.h"
 #include "platform/loader.h"
 #include "platform/build_info.h"
 #include "shell/lineedit.h"
@@ -76,6 +77,8 @@ BOOL WINAPI ctrl_handler(DWORD type)
 {
     // 输入模式里已经关掉 ENABLE_PROCESSED_INPUT, 正常情况下 Ctrl+C 只是按键事件;
     // 这里再兜一层: 万一别处把模式改回去, 也不至于把游戏进程直接打死。
+    // CTRL_CLOSE_EVENT 故意返回 FALSE, 交由 console_init() 注册的 console_close_handler
+    // 执行"先向游戏主窗体发 WM_CLOSE 优雅退出, 超时再 TerminateProcess 兜底"流程。
     if (type == CTRL_C_EVENT || type == CTRL_BREAK_EVENT) return TRUE;
     return FALSE;
 }
@@ -120,6 +123,7 @@ DWORD WINAPI thread_proc(LPVOID)
     restore_console_mode();
     SetConsoleCtrlHandler(ctrl_handler, FALSE);
     term::raw_write_locked(L"\r\n");
+    cesium::log::write("[lifecycle] interactive Debug Shell stopped");
     g_running = false;
     return 0;
 }

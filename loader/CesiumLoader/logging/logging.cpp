@@ -24,7 +24,9 @@
 
 #include <windows.h>
 
+#include <atomic>
 #include <cstdio>
+#include <cstring>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -49,6 +51,46 @@ struct State
     std::wstring profile_label;               // 当前 profile 显示名(用于文件名尾缀, 空=无)
     bool profile_applied = false;
 };
+
+// 卸载期无锁直写用的只读路径快照(由 ensure_loader_locked / set_profile_name 在持 s.mtx 时写入)。
+// DllMain(DLL_PROCESS_DETACH, reserved!=null) 期间绝不碰 State::mtx / spdlog / 堆分配,
+// 只凭这份固定静态缓冲区做 CreateFileW(FILE_APPEND_DATA) + WriteFile + CloseHandle。
+constexpr size_t kDetachPathChars = 1024;
+wchar_t           g_detach_log_path[kDetachPathChars] = {};
+std::atomic<bool> g_detach_log_ready{ false };
+
+void publish_detach_log_path_locked(const std::wstring& path)
+{
+    if (path.empty() || path.size() >= kDetachPathChars) return;
+    // 先置 false 再改缓冲, 最后 release 发布 true; 正常期只有启动/改名时写一次。
+    g_detach_log_ready.store(false, std::memory_order_relaxed);
+    std::memcpy(g_detach_log_path, path.c_str(), (path.size() + 1) * sizeof(wchar_t));
+    g_detach_log_ready.store(true, std::memory_order_release);
+}
+
+void append_raw_char(char* buf, size_t cap, size_t& pos, char c)
+{
+    if (pos + 1 < cap) buf[pos++] = c;
+}
+
+void append_raw_str(char* buf, size_t cap, size_t& pos, const char* s)
+{
+    if (s == nullptr) return;
+    while (*s != '\0' && pos + 1 < cap) buf[pos++] = *s++;
+}
+
+void append_raw_u32_pad(char* buf, size_t cap, size_t& pos, unsigned value, int width)
+{
+    char tmp[16];
+    int n = 0;
+    do
+    {
+        tmp[n++] = static_cast<char>('0' + (value % 10u));
+        value /= 10u;
+    } while (value > 0 && n < 16);
+    while (n < width && n < 16) tmp[n++] = '0';
+    while (n > 0) append_raw_char(buf, cap, pos, tmp[--n]);
+}
 
 // 故意 new 出来且不 delete: 进程/DLL 退出时其它线程(如 mod 日志转发线程)可能仍在写日志,
 // 让静态析构与它们竞争会崩。泄漏几十字节换"退出期不崩"是划算的。
@@ -187,6 +229,7 @@ void ensure_loader_locked(State& s)
     {
         const std::wstring path = join_log_path(logs_dir(), kLoaderPrefix, session_id_locked(s));
         s.loader = make_file_logger(path);
+        publish_detach_log_path_locked(path);
     }
     catch (...)
     {
@@ -256,6 +299,7 @@ void set_profile_name(const std::string& profile)
     try_rename(kActivityPrefix);
     try_rename(kErrorsPrefix);
     s.session = candidate;
+    publish_detach_log_path_locked(join_log_path(dir, kLoaderPrefix, candidate));
 }
 
 std::wstring session_id()
@@ -312,6 +356,44 @@ void flush()
     std::lock_guard<std::mutex> lock(s.mtx);
     if (s.loader) { try { s.loader->flush(); } catch (...) {} }
     if (s.errors) { try { s.errors->flush(); } catch (...) {} }
+}
+
+void write_detach_raw(const char* msg)
+{
+    if (msg == nullptr || *msg == '\0') return;
+    if (!g_detach_log_ready.load(std::memory_order_acquire)) return;
+
+    SYSTEMTIME st{};
+    GetLocalTime(&st);
+
+    char line[512];
+    size_t pos = 0;
+    append_raw_char(line, sizeof(line), pos, '[');
+    append_raw_u32_pad(line, sizeof(line), pos, st.wYear, 4);
+    append_raw_char(line, sizeof(line), pos, '-');
+    append_raw_u32_pad(line, sizeof(line), pos, st.wMonth, 2);
+    append_raw_char(line, sizeof(line), pos, '-');
+    append_raw_u32_pad(line, sizeof(line), pos, st.wDay, 2);
+    append_raw_char(line, sizeof(line), pos, ' ');
+    append_raw_u32_pad(line, sizeof(line), pos, st.wHour, 2);
+    append_raw_char(line, sizeof(line), pos, ':');
+    append_raw_u32_pad(line, sizeof(line), pos, st.wMinute, 2);
+    append_raw_char(line, sizeof(line), pos, ':');
+    append_raw_u32_pad(line, sizeof(line), pos, st.wSecond, 2);
+    append_raw_char(line, sizeof(line), pos, '.');
+    append_raw_u32_pad(line, sizeof(line), pos, st.wMilliseconds, 3);
+    append_raw_str(line, sizeof(line), pos, "] ");
+    append_raw_str(line, sizeof(line), pos, msg);
+    append_raw_char(line, sizeof(line), pos, '\r');
+    append_raw_char(line, sizeof(line), pos, '\n');
+
+    HANDLE f = CreateFileW(g_detach_log_path, FILE_APPEND_DATA,
+                           FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                           nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (f == INVALID_HANDLE_VALUE) return;
+    DWORD written = 0;
+    WriteFile(f, line, static_cast<DWORD>(pos), &written, nullptr);
+    CloseHandle(f);
 }
 
 void shutdown()

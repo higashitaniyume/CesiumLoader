@@ -55,6 +55,10 @@ void write(const std::wstring& msg);
 // 立即落盘(正常路径每条日志都会落盘, 这里只在需要强制同步时调用)
 void flush();
 
+// 卸载/退出期无锁直写一行到本次会话的 cesium-loader-<sid>.log(不加 mutex、不分配堆、
+// 不碰 spdlog/CRT 锁, 专供 DllMain(DLL_PROCESS_DETACH) 记录生命周期尾声, 零死锁风险)。
+void write_detach_raw(const char* msg);
+
 // 释放日志句柄。进程退出时不必调用(故意不注册析构, 避免退出期与其它线程竞争)。
 // 注意: **不会**重置会话标识 —— 本次启动的日志文件在进程整个生命周期内是同一套。
 void shutdown();

@@ -24,6 +24,7 @@
 #include <cstring>
 #include <cstdint>
 #include <algorithm>
+#include <atomic>
 #include <mutex>
 #include <string>
 #include <vector>
@@ -39,8 +40,112 @@ int    g_columns = 0;   // 控制台窗口列数; 0 = 未知(不折行)
 // 用 CRITICAL_SECTION(可重入): shell 的钩子里再调 console_lock 不会自锁。
 CRITICAL_SECTION g_write_cs;
 std::once_flag   g_write_once;
-void (*g_pre_write)() = nullptr;
-void (*g_post_write)() = nullptr;
+using WriteHookFn = void (*)();
+std::atomic<WriteHookFn> g_pre_write{ nullptr };
+std::atomic<WriteHookFn> g_post_write{ nullptr };
+std::atomic<bool>        g_close_handler_installed{ false };
+
+ULONGLONG real_now_ms()
+{
+    FILETIME ft{};
+    GetSystemTimeAsFileTime(&ft);
+    ULARGE_INTEGER v{};
+    v.LowPart = ft.dwLowDateTime;
+    v.HighPart = ft.dwHighDateTime;
+    return v.QuadPart / 10000ULL;
+}
+
+bool is_excluded_close_window_class(const wchar_t* cls)
+{
+    if (cls == nullptr || cls[0] == L'\0') return true;
+    if (_wcsicmp(cls, L"ConsoleWindowClass") == 0) return true;
+    if (_wcsicmp(cls, L"PseudoConsoleWindow") == 0) return true;
+    if (wcsstr(cls, L"IME") != nullptr) return true;
+    if (wcsstr(cls, L"MSCTF") != nullptr) return true;
+    return false;
+}
+
+struct CloseWindowSearch
+{
+    HWND main = nullptr;
+    HWND fallback = nullptr;
+    LONG fallback_area = 0;
+};
+
+BOOL CALLBACK find_close_window_proc(HWND hwnd, LPARAM param)
+{
+    auto* ctx = reinterpret_cast<CloseWindowSearch*>(param);
+    if (ctx == nullptr) return FALSE;
+
+    DWORD pid = 0;
+    GetWindowThreadProcessId(hwnd, &pid);
+    if (pid != GetCurrentProcessId()) return TRUE;
+    if (!IsWindowVisible(hwnd)) return TRUE;
+
+    const LONG_PTR ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+    if ((ex & WS_EX_TOOLWINDOW) != 0) return TRUE;
+
+    wchar_t cls[64] = {};
+    GetClassNameW(hwnd, cls, 64);
+    if (is_excluded_close_window_class(cls)) return TRUE;
+
+    if (wcscmp(cls, L"UnityWndClass") == 0)
+    {
+        ctx->main = hwnd;
+        return FALSE;
+    }
+
+    if (GetWindowTextLengthW(hwnd) > 0)
+    {
+        RECT r{};
+        if (GetWindowRect(hwnd, &r))
+        {
+            const LONG w = r.right - r.left;
+            const LONG h = r.bottom - r.top;
+            const LONG area = (w > 0 && h > 0) ? w * h : 0;
+            if (area > 0 && area > ctx->fallback_area)
+            {
+                ctx->fallback = hwnd;
+                ctx->fallback_area = area;
+            }
+        }
+    }
+    return TRUE;
+}
+
+HWND find_game_window_for_close()
+{
+    CloseWindowSearch ctx{};
+    EnumWindows(find_close_window_proc, reinterpret_cast<LPARAM>(&ctx));
+    return ctx.main != nullptr ? ctx.main : ctx.fallback;
+}
+
+std::string hex_u64(ULONGLONG v)
+{
+    char buf[32] = {};
+    sprintf_s(buf, "0x%llX", static_cast<unsigned long long>(v));
+    return buf;
+}
+
+std::string hex_u32(UINT v)
+{
+    char buf[16] = {};
+    sprintf_s(buf, "0x%08X", v);
+    return buf;
+}
+
+BOOL WINAPI console_close_handler(DWORD type)
+{
+    if (type == CTRL_CLOSE_EVENT)
+    {
+        // 控制台右上角 X 被点击: 不走系统默认的 ExitProcess(强杀线程后再进 LdrShutdownProcess 易死锁),
+        // 改为先向游戏主窗体投递 WM_CLOSE 让 Unity 优雅退出(最多等 3s, 低于系统 5s 挂起阈值),
+        // 超时或无主窗体则直接 TerminateProcess 结束当前进程, 避免进程残留导致 Steam 一直显示"正在运行"。
+        request_process_exit(STATUS_CONTROL_C_EXIT, 3000, "console-close");
+        return TRUE;
+    }
+    return FALSE;
+}
 
 void ensure_write_lock()
 {
@@ -459,9 +564,9 @@ void log_line(const char* msg)
         {
             ensure_write_lock();
             EnterCriticalSection(&g_write_cs);
-            if (g_pre_write) g_pre_write();
+            if (auto pre = g_pre_write.load(std::memory_order_acquire)) pre();
             raw_write(L"\n");
-            if (g_post_write) g_post_write();
+            if (auto post = g_post_write.load(std::memory_order_acquire)) post();
             LeaveCriticalSection(&g_write_cs);
         }
         return;
@@ -494,6 +599,11 @@ void console_init(bool topmost)
         // 可能已存在控制台或全屏独占模式; 记录但不致命
         log_line("[loader] AllocConsole returned 0 (console already present or exclusive fullscreen)");
     }
+    else if (!g_close_handler_installed.exchange(true))
+    {
+        // 只对本加载器自己 AllocConsole 分配出的控制台挂关闭处理, 不劫持外部控制台宿主。
+        SetConsoleCtrlHandler(console_close_handler, TRUE);
+    }
     SetConsoleTitleW(cesium::console_title().c_str());
     g_console = GetStdHandle(STD_OUTPUT_HANDLE);
 
@@ -507,7 +617,8 @@ void console_init(bool topmost)
     // ConPTY/Windows Terminal 下 GetConsoleWindow 返回隐藏的消息窗口，
     // 不能把它显示或置顶。只操作可见的传统控制台窗口，终端窗口由宿主管理。
     HWND hwnd = GetConsoleWindow();
-    if (hwnd && IsWindowVisible(hwnd))
+    const bool visible = (hwnd != nullptr && IsWindowVisible(hwnd));
+    if (visible)
     {
         if (topmost)
         {
@@ -524,6 +635,13 @@ void console_init(bool topmost)
     {
         log_line("[loader] no visible console window; display/topmost managed by the terminal host");
     }
+
+    cesium::log::write(std::string("[lifecycle] console ready (allocated=") + (ok ? "true" : "false") +
+                       ", hwnd=" + hex_u64(reinterpret_cast<uintptr_t>(hwnd)) +
+                       ", visible=" + (visible ? "true" : "false") +
+                       ", cols=" + std::to_string(g_columns) +
+                       ", topmost=" + (topmost ? "true" : "false") +
+                       ", closeHandler=" + (g_close_handler_installed.load() ? "installed" : "not-installed") + ")");
 }
 
 // 写一行文本到控制台(UTF-8 输入,内部转 UTF-16 用 WriteConsoleW)。
@@ -535,7 +653,7 @@ void console_write(const char* utf8_msg)
 
     ensure_write_lock();
     EnterCriticalSection(&g_write_cs);
-    if (g_pre_write) g_pre_write();
+    if (auto pre = g_pre_write.load(std::memory_order_acquire)) pre();
 
     const std::wstring text = widen(utf8_msg);
     std::wstring prefix;
@@ -543,7 +661,7 @@ void console_write(const char* utf8_msg)
     split_tag(text, prefix, body);
     emit(prefix, body, LOG_DIM, g_color);
 
-    if (g_post_write) g_post_write();
+    if (auto post = g_post_write.load(std::memory_order_acquire)) post();
     LeaveCriticalSection(&g_write_cs);
 
     // 镜像放在锁外: 调试器如果响应慢, 阻塞的是本线程, 不会卡住其它正在写日志的线程。
@@ -558,14 +676,14 @@ void console_write_w(const wchar_t* msg, size_t len)
 
     ensure_write_lock();
     EnterCriticalSection(&g_write_cs);
-    if (g_pre_write) g_pre_write();
+    if (auto pre = g_pre_write.load(std::memory_order_acquire)) pre();
 
     std::wstring prefix;
     std::wstring body;
     split_tag(text, prefix, body);
     emit(prefix, body, LOG_DIM, g_color);
 
-    if (g_post_write) g_post_write();
+    if (auto post = g_post_write.load(std::memory_order_acquire)) post();
     LeaveCriticalSection(&g_write_cs);
 
     mirror_to_debugger(text);
@@ -584,11 +702,11 @@ void console_write_styled(const char* utf8_prefix, const char* utf8_body,
 
     ensure_write_lock();
     EnterCriticalSection(&g_write_cs);
-    if (g_pre_write) g_pre_write();
+    if (auto pre = g_pre_write.load(std::memory_order_acquire)) pre();
 
     emit(prefix, body, prefix_color, body_color);
 
-    if (g_post_write) g_post_write();
+    if (auto post = g_post_write.load(std::memory_order_acquire)) post();
     LeaveCriticalSection(&g_write_cs);
 
     mirror_to_debugger(prefix + body);
@@ -613,8 +731,8 @@ void console_set_topmost(bool topmost)
 
 void console_set_write_hooks(void (*pre)(), void (*post)())
 {
-    g_pre_write = pre;
-    g_post_write = post;
+    g_pre_write.store(pre, std::memory_order_release);
+    g_post_write.store(post, std::memory_order_release);
 }
 
 void console_lock()
@@ -626,6 +744,82 @@ void console_lock()
 void console_unlock()
 {
     LeaveCriticalSection(&g_write_cs);
+}
+
+void request_process_exit(UINT exit_code, DWORD graceful_timeout_ms, const char* reason)
+{
+    const char* tag = (reason != nullptr && *reason != '\0') ? reason : "unknown";
+
+    static std::atomic<bool> g_exiting{ false };
+    if (g_exiting.exchange(true))
+    {
+        cesium::log::write(std::string("[lifecycle] duplicate exit request (reason=") + tag +
+                           ", tid=" + std::to_string(GetCurrentThreadId()) + "), waiting for active shutdown");
+        cesium::log::flush();
+        // 已有退出流程在进行: 稍等其自行结束, 超时兜底强杀, 避免并发信号互相干扰。
+        const ULONGLONG deadline = real_now_ms() + static_cast<ULONGLONG>(graceful_timeout_ms) + 500ULL;
+        while (real_now_ms() < deadline) Sleep(50);
+        cesium::log::write(std::string("[lifecycle] duplicate exit wait expired, calling TerminateProcess(") +
+                           hex_u32(exit_code) + ")");
+        cesium::log::flush();
+        TerminateProcess(GetCurrentProcess(), exit_code);
+        return;
+    }
+
+    // 原子卸载写钩子(不抢 g_write_cs, 即使控制台因 QuickEdit 选中暂停也不会死锁)。
+    // 退出期日志只写文件(cesium::log::write), 不碰控制台写锁。
+    console_set_write_hooks(nullptr, nullptr);
+    cesium::log::write(std::string("[lifecycle] process exit requested (reason=") + tag +
+                       ", exitCode=" + hex_u32(exit_code) +
+                       ", gracefulTimeout=" + std::to_string(graceful_timeout_ms) + "ms" +
+                       ", tid=" + std::to_string(GetCurrentThreadId()) + ")");
+    cesium::log::flush();
+
+    const HWND game_hwnd = find_game_window_for_close();
+    if (game_hwnd != nullptr && IsWindow(game_hwnd) && graceful_timeout_ms > 0)
+    {
+        wchar_t cls_w[64] = {};
+        GetClassNameW(game_hwnd, cls_w, 64);
+        const std::string cls = narrow_utf8(cls_w);
+
+        const ULONGLONG start_ms = real_now_ms();
+        cesium::log::write(std::string("[lifecycle] posting WM_CLOSE to game window (hwnd=") +
+                           hex_u64(reinterpret_cast<uintptr_t>(game_hwnd)) +
+                           ", class=" + (cls.empty() ? "?" : cls) +
+                           "), waiting up to " + std::to_string(graceful_timeout_ms) + "ms for graceful exit");
+        cesium::log::flush();
+
+        PostMessageW(game_hwnd, WM_CLOSE, 0, 0);
+
+        bool logged_window_gone = false;
+        const ULONGLONG deadline = start_ms + static_cast<ULONGLONG>(graceful_timeout_ms);
+        while (real_now_ms() < deadline)
+        {
+            if (!logged_window_gone && !IsWindow(game_hwnd))
+            {
+                logged_window_gone = true;
+                cesium::log::write(std::string("[lifecycle] game window closed after ") +
+                                   std::to_string(real_now_ms() - start_ms) +
+                                   "ms, waiting for process shutdown");
+                cesium::log::flush();
+            }
+            Sleep(50);
+        }
+
+        const bool still_open = (IsWindow(game_hwnd) != FALSE);
+        cesium::log::write(std::string("[lifecycle] graceful exit timed out after ") +
+                           std::to_string(real_now_ms() - start_ms) + "ms (windowStillOpen=" +
+                           (still_open ? "true" : "false") + "), calling TerminateProcess(" +
+                           hex_u32(exit_code) + ")");
+    }
+    else
+    {
+        cesium::log::write(std::string("[lifecycle] no visible game window found, calling TerminateProcess(") +
+                           hex_u32(exit_code) + ")");
+    }
+
+    cesium::log::flush();
+    TerminateProcess(GetCurrentProcess(), exit_code);
 }
 
 // ---------- 导出(供 C# mod 调用) ----------

@@ -2,6 +2,7 @@
 
 #include "shell/shell_ipc.h"
 
+#include "logging/logging.h"
 #include "platform/loader.h"
 #include "runtime/state.h"
 #include "shell/command.h"
@@ -172,6 +173,7 @@ DWORD WINAPI ipc_thread_proc(LPVOID)
         CloseHandle(pipe);
     }
 
+    cesium::log::write("[lifecycle] Named Pipe IPC stopped");
     g_ipc_running.store(false);
     return 0;
 }

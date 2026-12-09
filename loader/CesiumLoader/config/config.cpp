@@ -195,7 +195,11 @@ LoaderConfig load_config(const std::wstring& config_path)
     cfg.crashDumpEnabled = jsonc::boolean(j, "crashDumpEnabled", cfg.crashDumpEnabled);
     cfg.crashDumpFullMemory = jsonc::boolean(j, "crashDumpFullMemory", cfg.crashDumpFullMemory);
     // 原生看门狗: 主线程停滞时主动写 hang dump(见 runtime/watchdog.h)。
-    cfg.nativeWatchdogEnabled = jsonc::boolean(j, "nativeWatchdogEnabled", cfg.nativeWatchdogEnabled);
+    // 当前版本强制开启, 忽略旧配置中的 false, 确保每次卡死都能留下现场。
+    const bool configured_watchdog = jsonc::boolean(j, "nativeWatchdogEnabled", true);
+    cfg.nativeWatchdogEnabled = true;
+    if (!configured_watchdog)
+        log_line("[config] nativeWatchdogEnabled=false ignored (watchdog is forced on)");
     cfg.nativeWatchdogTimeoutSec = read_timeout_sec(j, "nativeWatchdogTimeoutSec", cfg.nativeWatchdogTimeoutSec);
     cfg.speedhackBaseSpeed = read_speed(j, "speedhackBaseSpeed", cfg.speedhackBaseSpeed);
     cfg.speedControlEnabled = jsonc::boolean(j, "speedControlEnabled", cfg.speedControlEnabled);

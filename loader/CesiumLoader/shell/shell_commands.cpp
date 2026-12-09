@@ -409,7 +409,24 @@ void cmd_exit(const std::vector<std::string>& args)
 
     print(fmt::format("正在结束游戏进程 (pid {})…", GetCurrentProcessId()), LOG_RED);
     cesium::log::flush();
-    ExitProcess(code);
+
+    if (term::is_capturing())
+    {
+        // Named Pipe IPC 调用: 先让 handle_pipe_client 把 JSON 响应写回客户端, 再异步触发退出。
+        HANDLE h = CreateThread(nullptr, 0, [](LPVOID p) -> DWORD {
+            const UINT exit_code = static_cast<UINT>(reinterpret_cast<uintptr_t>(p));
+            Sleep(100);
+            request_process_exit(exit_code, 3000, "shell-ipc-exit");
+            return 0;
+        }, reinterpret_cast<LPVOID>(static_cast<uintptr_t>(code)), 0, nullptr);
+        if (h != nullptr)
+        {
+            CloseHandle(h);
+            return;
+        }
+    }
+
+    request_process_exit(code, 3000, "shell-exit");
 }
 
 // ---------- 更新检查 ----------

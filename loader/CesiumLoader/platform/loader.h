@@ -105,6 +105,14 @@ void console_set_write_hooks(void (*pre)(), void (*post)());
 void console_lock();
 void console_unlock();
 
+// 请求结束当前游戏进程:
+//   - reason 为写入生命周期日志的触发来源标识(如 "console-close" / "shell-exit" / "shell-ipc-exit");
+//   - 若 graceful_timeout_ms > 0 且存在游戏主窗体, 先向主窗体投递 WM_CLOSE 让 Unity 走正常退出,
+//     并按真实时钟(不受变速 hook 缩放)等待至多 graceful_timeout_ms 毫秒;
+//   - 若无主窗体或超时后进程仍未结束, 刷新日志后直接 TerminateProcess(GetCurrentProcess(), exit_code),
+//     避免在其它线程已被强杀的状态下进 LdrShutdownProcess 死锁、导致进程残留。
+void request_process_exit(UINT exit_code, DWORD graceful_timeout_ms = 3000, const char* reason = "unknown");
+
 
 // ---------- 路径 ----------
 std::wstring loader_root();
@@ -155,6 +163,7 @@ using ::loader_root;
 using ::log_line;
 using ::logs_dir;
 using ::mods_dir;
+using ::request_process_exit;
 using ::sdk_dir;
 using ::text_width_w;
 }

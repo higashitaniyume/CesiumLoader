@@ -98,8 +98,8 @@ struct LoaderConfig
     // 原生看门狗: 主线程的 Rip/Rsp 连续 nativeWatchdogTimeoutSec 秒不变(且游戏窗口在前台)时,
     // 自动写一份 hang dump(crash\hang-<会话>.dmp + 同名 .txt)。
     // 卡死不会产生异常, 崩溃处理器抓不到 —— 这是"游戏无响应"时唯一能拿到现场的原生路径。
-    // 默认关: 卡死时它会主动落盘(每段停滞 0.5–2 MB), 排障时再打开。
-    bool nativeWatchdogEnabled = false;
+    // 强制开启: 即使旧配置文件中写成 false, 加载器启动时仍强制启用。
+    bool nativeWatchdogEnabled = true;
 
     // 停滞判定阈值(秒), 建议 20–60。小于 10 秒容易撞上加载画面。
     unsigned nativeWatchdogTimeoutSec = 30;

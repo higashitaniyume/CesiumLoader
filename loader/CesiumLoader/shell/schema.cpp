@@ -92,9 +92,9 @@ const Field kFields[] = {
     { "crashDumpFullMemory", ValueType::Bool, 0, 0, nullptr, Apply::Restart,
       "崩溃转储包含完整内存(文件可能几 GB, 默认只导线程栈)" },
     { "nativeWatchdogEnabled", ValueType::Bool, 0, 0, nullptr, Apply::Restart,
-      "主线程停滞 N 秒时自动写 hang dump(0.5-2 MB/次; 默认关闭)" },
+      "主线程停滞 N 秒时自动写 hang dump(0.5-2 MB/次; 已强制开启, 不可关闭)" },
     { "nativeWatchdogTimeoutSec", ValueType::Int, 10, 600, nullptr, Apply::Restart,
-      "停滞判定阈值秒数(nativeWatchdogEnabled 打开时)" },
+      "停滞判定阈值秒数(看门狗强制开启)" },
     { "bootstrapAssembly", ValueType::String, 0, 0, nullptr, Apply::Restart,
       "托管引导程序文件名" },
     { "bootstrapType", ValueType::String, 0, 0, nullptr, Apply::Restart,
@@ -375,7 +375,15 @@ bool field_assign(LoaderConfig& cfg, const Field& f, const std::string& text, st
     else if (n == "logLevel") cfg.logLevel = v;
     else if (n == "crashDumpEnabled") cfg.crashDumpEnabled = (v == "true");
     else if (n == "crashDumpFullMemory") cfg.crashDumpFullMemory = (v == "true");
-    else if (n == "nativeWatchdogEnabled") cfg.nativeWatchdogEnabled = (v == "true");
+    else if (n == "nativeWatchdogEnabled")
+    {
+        if (v != "true")
+        {
+            err = "nativeWatchdogEnabled 已强制开启，不可关闭";
+            return false;
+        }
+        cfg.nativeWatchdogEnabled = true;
+    }
     else if (n == "nativeWatchdogTimeoutSec") cfg.nativeWatchdogTimeoutSec = (unsigned)std::strtoul(v.c_str(), nullptr, 10);
     else if (n == "bootstrapAssembly") cfg.bootstrapAssembly = v;
     else if (n == "bootstrapType") cfg.bootstrapType = v;

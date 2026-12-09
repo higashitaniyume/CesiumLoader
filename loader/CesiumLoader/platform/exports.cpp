@@ -19,6 +19,7 @@
 #include "cesium_core_abi.h"
 
 #include "config/config.h"
+#include "logging/logging.h"
 #include "speed/speedhack.h"
 #include "speed/speedctl.h"
 #include "steam/steamhack.h"
@@ -28,12 +29,46 @@
 // ---------- 引导线程启动 ----------
 
 static volatile LONG g_boot_started = 0;
+static ULONGLONG g_attach_utc_ms = 0;
+
+static ULONGLONG current_real_utc_ms()
+{
+    FILETIME ft{};
+    GetSystemTimeAsFileTime(&ft);
+    ULARGE_INTEGER v{};
+    v.LowPart = ft.dwLowDateTime;
+    v.HighPart = ft.dwHighDateTime;
+    return v.QuadPart / 10000ULL;
+}
+
+static void raw_append_str(char* buf, size_t cap, size_t& pos, const char* s)
+{
+    if (s == nullptr) return;
+    while (*s != '\0' && pos + 1 < cap) buf[pos++] = *s++;
+    buf[pos] = '\0';
+}
+
+static void raw_append_u64(char* buf, size_t cap, size_t& pos, ULONGLONG v)
+{
+    char tmp[24];
+    int n = 0;
+    do
+    {
+        tmp[n++] = static_cast<char>('0' + (v % 10ULL));
+        v /= 10ULL;
+    } while (v > 0 && n < 24);
+    while (n > 0 && pos + 1 < cap) buf[pos++] = tmp[--n];
+    buf[pos] = '\0';
+}
 
 void maybe_start_boot()
 {
     if (InterlockedCompareExchange(&g_boot_started, 1, 0) == 0)
     {
-        boot_il2cpp_and_load_mods();
+        const bool ok = boot_il2cpp_and_load_mods();
+        log_line(ok
+            ? "[lifecycle] CesiumLoaderStart invoked -> boot thread created"
+            : "[lifecycle] CesiumLoaderStart invoked -> boot thread creation FAILED");
     }
 }
 
@@ -97,21 +132,56 @@ static void log_version_banner()
 
 // ---------- DllMain ----------
 
-BOOL WINAPI DllMain(HINSTANCE, DWORD reason, LPVOID)
+BOOL WINAPI DllMain(HINSTANCE, DWORD reason, LPVOID reserved)
 {
     if (reason == DLL_PROCESS_ATTACH)
     {
+        g_attach_utc_ms = current_real_utc_ms();
         // 只写版本横幅。这里可能在 loader lock 下被调用(由代理的加载线程 LoadLibrary 而来),
         // 所以不做任何重活: 控制台 / hook / 目录扫描全部留给引导线程(见 runtime\loader.cpp)。
         log_version_banner();
-        log_line("[loader] core CesiumLoader.dll loaded (DLL_PROCESS_ATTACH)");
+        log_line("[loader] core CesiumLoader.dll loaded (DLL_PROCESS_ATTACH) · pid " +
+                 std::to_string(GetCurrentProcessId()) + " · tid " +
+                 std::to_string(GetCurrentThreadId()));
     }
     else if (reason == DLL_PROCESS_DETACH)
     {
-        // 先摘掉 steamhack 自己的 hook, 再交给 speedhack 收尾 ——
-        // speedhack_shutdown() 会 MH_Uninitialize(), 卸载整个 MinHook(speedhack 拥有它)。
-        steamhack_uninstall();
-        speedhack_shutdown();
+        // 用纯栈缓冲 + 无锁直写记录卸载事件(不碰 mutex / 堆 / CRT 格式化 / 控制台锁)。
+        const ULONGLONG now_ms = current_real_utc_ms();
+        const ULONGLONG uptime_ms = (g_attach_utc_ms > 0 && now_ms >= g_attach_utc_ms)
+            ? (now_ms - g_attach_utc_ms) : 0ULL;
+
+        char msg[256] = {};
+        size_t pos = 0;
+        raw_append_str(msg, sizeof(msg), pos, "[lifecycle] core CesiumLoader.dll detaching (DLL_PROCESS_DETACH, mode=");
+        raw_append_str(msg, sizeof(msg), pos, reserved != nullptr ? "process-exit" : "free-library");
+        raw_append_str(msg, sizeof(msg), pos, ", pid=");
+        raw_append_u64(msg, sizeof(msg), pos, GetCurrentProcessId());
+        raw_append_str(msg, sizeof(msg), pos, ", tid=");
+        raw_append_u64(msg, sizeof(msg), pos, GetCurrentThreadId());
+        raw_append_str(msg, sizeof(msg), pos, ", uptime=");
+        raw_append_u64(msg, sizeof(msg), pos, uptime_ms);
+        raw_append_str(msg, sizeof(msg), pos, "ms)");
+        cesium::log::write_detach_raw(msg);
+
+        // 进程终止(reserved != nullptr)时不要在 loader lock 下摘 MinHook 或销毁堆:
+        // Windows 此时已强杀其它线程, MH_DisableHook/MH_Uninitialize 里的
+        // CreateToolhelp32Snapshot / SuspendThread / HeapAlloc / VirtualProtect 在退出期
+        // 不仅无意义(内核随即回收整个地址空间), 还可能因锁状态损坏或 GameAssembly.dll
+        // 已被卸载而在 LdrShutdownProcess 中死锁, 导致窗口已关但进程残留、Steam 一直显示"正在运行"。
+        // 仅在动态 FreeLibrary 卸载(reserved == nullptr)时摘钩收尾。
+        if (reserved == nullptr)
+        {
+            // 先摘掉 steamhack 自己的 hook, 再交给 speedhack 收尾 ——
+            // speedhack_shutdown() 会 MH_Uninitialize(), 卸载整个 MinHook(speedhack 拥有它)。
+            steamhack_uninstall();
+            speedhack_shutdown();
+            cesium::log::write_detach_raw("[lifecycle] dynamic unload cleanup complete (steamhack + speedhack), detach finished");
+        }
+        else
+        {
+            cesium::log::write_detach_raw("[lifecycle] process terminating (reserved!=null); skipped MinHook uninstall, detach finished");
+        }
     }
     return TRUE;
 }

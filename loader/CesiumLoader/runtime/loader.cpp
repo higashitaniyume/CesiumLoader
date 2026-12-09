@@ -219,6 +219,10 @@ static DWORD WINAPI boot_thread(LPVOID)
     {
         console_init(cfg.consoleTopmost);
     }
+    else
+    {
+        cesium::log::write("[lifecycle] console disabled (consoleEnabled=false)");
+    }
     log_line("[loader] CesiumLoader.dll Doorstop boot thread started (enabled=" + std::string(cfg.enabled ? "true" : "false") + ")");
 
     // 3. 总开关: disabled 时静默退出, 游戏原样运行
@@ -239,8 +243,8 @@ static DWORD WINAPI boot_thread(LPVOID)
 
     // 3.1b 原生看门狗(见 runtime/watchdog.h): 主线程停滞 N 秒自动写 hang dump。
     //      卡死不产生异常, 崩溃处理器抓不到 —— 这条路径专门用来拿"游戏无响应"的现场。
-    if (cfg.nativeWatchdogEnabled)
-        cesium::watchdog::start(cfg.nativeWatchdogTimeoutSec);
+    //      当前版本强制开启, 不再受配置开关关闭。
+    cesium::watchdog::start(cfg.nativeWatchdogTimeoutSec);
 
     // 3.2 调试闸门: 等调试器附加后再开跑(默认关, 见 config.h 的 debugWaitForDebugger)。
     //     Steam 启动的游戏不能由 VS 直接 F5, 而引导线程从 DllMain 之后 1.5s 就开跑,

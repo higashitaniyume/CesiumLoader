@@ -52,8 +52,8 @@
   "crashDumpFullMemory": false,
   // 原生看门狗: 主线程的指令指针连续 N 秒不动(且游戏窗口在前台)时, 自动写一份
   // hang dump(crash\hang-<会话>.dmp + 同名 .txt), 用于"游戏无响应"这类没有异常的场景。
-  // 默认关闭: 卡死时它会主动落盘(每段停滞 0.5–2 MB), 排障时再打开。
-  "nativeWatchdogEnabled": false,
+  // 当前版本强制开启(即使改成 false 也会被加载器忽略)。
+  "nativeWatchdogEnabled": true,
   // 停滞判定阈值(秒, 10–600)。建议 20–60: 太短容易撞上加载画面。
   "nativeWatchdogTimeoutSec": 30,
   // 变速引擎基础倍率: 游戏启动即应用, 全程保持。1.0=正常(默认), 2.0=全程2倍速。
