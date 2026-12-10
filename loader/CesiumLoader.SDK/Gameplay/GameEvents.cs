@@ -134,6 +134,12 @@ namespace CesiumLoader.SDK.Gameplay
         public static event Action<HeroHpChangeInfo> HeroHpChangedFull;
 
         /// <summary>
+        /// 对局结算原始协议包到达: (GameFinishS2C model, int errId)。
+        /// 即使 <c>NewAchieve</c> 为空也会触发，供需要完整结算字段（ReplayId/RoomId/Rank/Version 等）的模组订阅。
+        /// </summary>
+        public static event Action<GameFinishS2C, int> GameFinishReceived;
+
+        /// <summary>
         /// 本局结算(服务器最终值): 参数是每名玩家的 <see cref="PlayerFinalStats"/> 列表。
         ///
         /// 结算值与本地事件累计口径不同, 只用于已结算状态与对账, 不要覆盖本地累计。
@@ -215,7 +221,7 @@ namespace CesiumLoader.SDK.Gameplay
         public static event Action<RawActionEvent> RawAction;
 
         /// <summary>已定义的事件数量(静态常量, 含 <see cref="RawAction"/>)。</summary>
-        public static int EventCount => 32;
+        public static int EventCount => 33;
 
         /// <summary>当前战斗的子阶段(由战斗快照与投骰广播的先后顺序推导)。</summary>
         public static BattlePhase CurrentBattlePhase => _battlePhase.Phase;
@@ -969,7 +975,7 @@ namespace CesiumLoader.SDK.Gameplay
             var rpc = net.GameFinishS2C;
             if (rpc == null) return;
 
-            if (!_gameFinishHook.Prepare(MatchSettled != null, rpc, rpc.OnGameFinishS2CServerCallBackAsync,
+            if (!_gameFinishHook.Prepare(MatchSettled != null || GameFinishReceived != null, rpc, rpc.OnGameFinishS2CServerCallBackAsync,
                     o => rpc.OnGameFinishS2CServerCallBackAsync = o)) return;
 
             var original = _gameFinishHook.Original;
@@ -986,7 +992,9 @@ namespace CesiumLoader.SDK.Gameplay
 
         private static void OnGameFinish(GameFinishS2C model, int errId)
         {
-            if (model == null || errId != 0 || model.NewAchieve == null) return;
+            if (model == null) return;
+            Emit(GameFinishReceived, model, errId);
+            if (errId != 0 || model.NewAchieve == null) return;
             var list = new List<PlayerFinalStats>(model.NewAchieve.Count);
             foreach (var kv in model.NewAchieve)
             {

@@ -67,7 +67,7 @@ namespace CesiumLoader.SDK.Windowing
 
         /// <summary>
         /// 遗留属性: UDP 模式不再有控制文件目录。这里回环境变量 CESIUM_WINDOW_DIR
-        /// 的值(仅用于诊断展示), 可能为空——传输地址看 <see cref="Describe"/>。
+        /// 的值(仅用于诊断展示), 可能为空——传输地址看 <see cref="Describe()"/>。
         /// </summary>
         public static string Directory
         {

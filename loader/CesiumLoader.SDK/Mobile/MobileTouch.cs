@@ -44,7 +44,7 @@ namespace CesiumLoader.SDK.Mobile
         /// HybridCLR 把 <c>Assembly.GetType</c> 裁掉了，调用处 JIT 阶段就抛
         /// <c>MissingMethodException: MethodNotFind System.Reflection.Assembly::GetType</c>，
         /// 同一个方法内的 try/catch 接不住（每帧 OnUpdate 都会抛，实测刷了 2 MB 日志）。
-        /// 所以这里只走 <see cref="RuntimeAssemblyService.FindType"/>（按类型表逐个比对名称，
+        /// 所以这里只走 <see cref="Runtime.RuntimeAssemblyService.FindType(string)"/>（按类型表逐个比对名称，
         /// 不碰被裁掉的 `Assembly.GetType` 重载）。
         /// </summary>
         private static Type FindInputType()
