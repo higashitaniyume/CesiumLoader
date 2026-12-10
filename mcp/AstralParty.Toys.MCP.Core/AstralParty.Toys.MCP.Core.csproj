@@ -1,16 +1,19 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFramework>net8.0</TargetFramework>
-    <Nullable>disable</Nullable>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
     <LangVersion>latest</LangVersion>
-    <ImplicitUsings>disable</ImplicitUsings>
+    <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>AstralParty.Toys.MCP.Core</AssemblyName>
     <RootNamespace>AstralParty.Toys.MCP</RootNamespace>
     <EnableDefaultCompileItems>true</EnableDefaultCompileItems>
-    <!-- 零 NuGet 依赖: 只用 BCL(System.Text.Json), 保证离线可还原、单文件可分发 -->
     <NuGetAudit>false</NuGetAudit>
   </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="ModelContextProtocol" Version="2.1.0" />
+  </ItemGroup>
 
   <ItemGroup>
     <!-- 桥接目录/命令协议: 与游戏内 mod 共用同一份源码 -->

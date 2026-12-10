@@ -1,3 +1,4 @@
+#nullable disable
 using System;
 using System.IO;
 using System.Text;
@@ -10,7 +11,7 @@ namespace AstralParty.Toys.MCP.Shared
     ///
     /// 同一份源码被两边编译(见 mcp\README.md):
     ///   - 游戏内: <c>mcp\AstralParty.Toys.MCP.Mod</c>  (netstandard2.0, HybridCLR 热更)
-    ///   - 进程外: <c>mcp\AstralParty.Toys.MCP.Core</c>  (net8.0, MCP server)
+    ///   - 进程外: <c>mcp\AstralParty.Toys.MCP.Core</c>  (net10.0, MCP server)
     ///
     /// 硬约束(与加载器一致, 别在这里破坏):
     ///   - 热更程序集**不能 P/Invoke**, 所以只能靠"文件 + 环境变量"通信;

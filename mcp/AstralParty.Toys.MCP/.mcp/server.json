@@ -1,0 +1,46 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-10-17/server.schema.json",
+  "description": "Model Context Protocol (MCP) stdio server for Astral Party / CesiumLoader bridge and mod diagnostics.",
+  "name": "io.github.higashitaniyume/CesiumLoader",
+  "version": "1.0.0",
+  "packages": [
+    {
+      "registryType": "nuget",
+      "identifier": "AstralParty.Toys.MCP",
+      "version": "1.0.0",
+      "transport": {
+        "type": "stdio"
+      },
+      "packageArguments": [
+        {
+          "type": "named",
+          "name": "--agent-dir",
+          "description": "Optional override for the CesiumLoader agent bridge directory.",
+          "isRequired": false
+        },
+        {
+          "type": "named",
+          "name": "--timeout",
+          "description": "Default command round-trip timeout in milliseconds (default: 5000).",
+          "isRequired": false
+        }
+      ],
+      "environmentVariables": [
+        {
+          "name": "CESIUM_AGENT_DIR",
+          "description": "Path to the shared agent bridge directory (defaults to %LocalAppData%\\AstralParty_ModLoader\\agent).",
+          "isRequired": false
+        },
+        {
+          "name": "CESIUM_GAME_DIR",
+          "description": "Optional Astral Party game installation directory for reading loader session logs.",
+          "isRequired": false
+        }
+      ]
+    }
+  ],
+  "repository": {
+    "url": "https://github.com/higashitaniyume/CesiumLoader",
+    "source": "github"
+  }
+}

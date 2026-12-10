@@ -33,11 +33,14 @@ mcp\
 │   ├── Bridge\BridgeSettings.cs          ← mods\AstralParty.Toys.MCP.Mod\config.json
 │   ├── Bridge\BridgeJournal.cs           ← events.jsonl / actions.jsonl
 │   └── AstralParty.Toys.MCP.Mod.json         ← sidecar(id/版本/权限)
-├── AstralParty.Toys.MCP.Core\                ← MCP 协议 + 工具面(net8.0 类库, 零 NuGet 依赖)
-│   ├── McpServer.cs                      ← 手写 JSON-RPC 2.0 / stdio(initialize/tools/list/tools/call…)
-│   ├── AptMcpToolHost.cs                 ← 43 个 aptmcp_* 工具(38 对局 + 5 aptmcp_dev_* 开发诊断)
-│   └── AgentBridgeClient.cs              ← 读写桥接目录 + 命令往返 + 开关控制
-└── AstralParty.Toys.MCP\                     ← stdio 可执行入口(AstralParty.Toys.MCP.exe)
+├── AstralParty.Toys.MCP.Core\                ← MCP 工具面(net10.0 类库, 基于 ModelContextProtocol 官方 C# SDK)
+│   ├── BridgeToolService.cs              ← 共享桥接上下文、心跳校验与结果格式化
+│   ├── AstralPartyMcpServiceExtensions.cs ← 统一 DI 注册(ServerInfo/ServerInstructions + 6 个工具类)
+│   ├── Tools\                            ← 48 个强类型 [McpServerTool] 工具(分 6 个领域类)
+│   └── AgentBridgeClient.cs              ← 读写桥接目录 + 异步可取消命令往返 + 开关控制
+└── AstralParty.Toys.MCP\                     ← stdio 可执行入口(dotnet new mcpserver 模板, 支持 NuGet McpServer 打包)
+    ├── .mcp\server.json                  ← MCP Registry / NuGet 工具清单
+    └── Program.cs                        ← Generic Host + StdioServerTransport + CLI 参数入口
 ```
 
 ## 为什么要"文件通道"而不是命名管道
@@ -110,13 +113,27 @@ dotnet build mcp\AstralParty.Toys.MCP\AstralParty.Toys.MCP.csproj -c Release
 
 ```powershell
 # 看清楚它连的是哪个目录、桥接是否活着、有哪些工具
-.\mcp\AstralParty.Toys.MCP\bin\Release\net8.0\AstralParty.Toys.MCP.exe --print-config
+.\mcp\AstralParty.Toys.MCP\bin\Release\net10.0\AstralParty.Toys.MCP.exe --print-config
 ```
 
-5. 在 MCP 客户端里配置（Claude Desktop / 任意 MCP host）：
+5. 在 MCP 客户端里配置（Claude Desktop / VS Code / 任意 MCP host）：
 
 ```json
 { "mcpServers": { "astralparty-toys": { "command": "C:\\...\\AstralParty.Toys.MCP.exe" } } }
+```
+
+也可直接从源码运行（本地开发）：
+
+```json
+{
+  "servers": {
+    "astralparty-toys": {
+      "type": "stdio",
+      "command": "dotnet",
+      "args": ["run", "--project", "C:\\...\\mcp\\AstralParty.Toys.MCP"]
+    }
+  }
+}
 ```
 
 > `AstralParty.Toys.MCP.exe` 是**标准输入输出协议进程**：stdout 只有 JSON-RPC，日志一律走 stderr。

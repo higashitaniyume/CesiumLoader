@@ -15,18 +15,19 @@ namespace AstralParty.Toys.MCP.Tests
     {
         private readonly string _root;
         private readonly AgentBridgeClient _client;
-        private readonly AptMcpToolHost _host;
+        private readonly McpToolTestHarness _host;
 
         public DevToolsHostTests()
         {
             _root = Path.Combine(Path.GetTempPath(), "astral-dev-mcp-test-" + Guid.NewGuid().ToString("N").Substring(0, 8));
             AgentBridgeLayout.EnsureDirectories(_root);
             _client = new AgentBridgeClient(_root);
-            _host = new AptMcpToolHost(_client, 3000);
+            _host = new McpToolTestHarness(_client, 3000);
         }
 
         public void Dispose()
         {
+            _host.Dispose();
             try { if (Directory.Exists(_root)) Directory.Delete(_root, true); } catch { }
         }
 

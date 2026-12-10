@@ -1,3 +1,4 @@
+#nullable disable
 using System;
 using System.IO;
 using System.Text;
@@ -6,7 +7,7 @@ namespace AstralParty.Toys.MCP.Shared
 {
     /// <summary>
     /// <see cref="AgentBridgeLayout"/> 的 **server-only** 分片: 只被
-    /// <c>mcp\AstralParty.Toys.MCP.Core</c>(net8.0) 编进去, 游戏内的 AgentMod 不包含本文件。
+    /// <c>mcp\AstralParty.Toys.MCP.Core</c>(net10.0) 编进去, 游戏内的 AgentMod 不包含本文件。
     ///
     /// 为什么单独拆一个文件: 热更程序集(HybridCLR/IL2CPP)的 BCL 是残缺的。真机实测
     /// <c>FileStream.Flush(true)</c> 直接抛 <c>MethodNotFind System.IO.FileStream::Flush</c>,

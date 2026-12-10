@@ -4,7 +4,10 @@ using System.IO;
 using System.Text;
 using System.Text.Json;
 using System.Threading;
+using System.Threading.Tasks;
 using AstralParty.Toys.MCP.Shared;
+
+#nullable disable
 
 namespace AstralParty.Toys.MCP
 {
@@ -208,12 +211,24 @@ namespace AstralParty.Toys.MCP
         // ============================== 写 ==============================
 
         /// <summary>
-        /// 下发一条命令并等待游戏侧回执。
+        /// 下发一条命令并等待游戏侧回执(同步包装)。
         /// </summary>
         /// <param name="tool">工具名(不含 aptmcp_ 前缀, 见 <see cref="AgentBridgeLayout.Tool"/>)。</param>
         /// <param name="args">参数(可为 null)。</param>
         /// <param name="timeoutMs">等待回执的超时。</param>
         public BridgeCommandResult SendCommand(string tool, IDictionary<string, object> args, int timeoutMs)
+        {
+            return SendCommandAsync(tool, args, timeoutMs, CancellationToken.None).GetAwaiter().GetResult();
+        }
+
+        /// <summary>
+        /// 下发一条命令并异步等待游戏侧回执(支持客户端取消通知)。
+        /// </summary>
+        public async Task<BridgeCommandResult> SendCommandAsync(
+            string tool,
+            IDictionary<string, object> args,
+            int timeoutMs,
+            CancellationToken cancellationToken = default)
         {
             long seq = Interlocked.Increment(ref _seq);
             string id = "c" + AgentBridgeLayout.NowMs().ToString() + "-" + Guid.NewGuid().ToString("N").Substring(0, 8);
@@ -232,17 +247,31 @@ namespace AstralParty.Toys.MCP
             }
 
             long deadline = AgentBridgeLayout.NowMs() + Math.Max(200, timeoutMs);
-            while (AgentBridgeLayout.NowMs() < deadline)
+            try
             {
-                string text = AgentBridgeLayout.ReadAllTextOrNull(resultPath);
-                if (!string.IsNullOrEmpty(text))
+                while (AgentBridgeLayout.NowMs() < deadline)
                 {
-                    var res = ParseResult(text);
-                    TryDelete(resultPath);
-                    TryDelete(path);
-                    return res;
+                    cancellationToken.ThrowIfCancellationRequested();
+                    string text = AgentBridgeLayout.ReadAllTextOrNull(resultPath);
+                    if (!string.IsNullOrEmpty(text))
+                    {
+                        var res = ParseResult(text);
+                        TryDelete(resultPath);
+                        TryDelete(path);
+                        return res;
+                    }
+                    await Task.Delay(25, cancellationToken).ConfigureAwait(false);
                 }
-                Thread.Sleep(25);
+            }
+            catch (OperationCanceledException)
+            {
+                TryDelete(path);
+                return new BridgeCommandResult
+                {
+                    Ok = false,
+                    Code = "cancelled",
+                    Error = "命令等待已取消"
+                };
             }
 
             // 超时: 再读一次(竞态), 并把命令文件删掉(避免它稍后被"补发")

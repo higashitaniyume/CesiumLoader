@@ -1,18 +1,44 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <RuntimeIdentifiers>win-x64;win-arm64</RuntimeIdentifiers>
     <OutputType>Exe</OutputType>
-    <TargetFramework>net8.0</TargetFramework>
-    <Nullable>disable</Nullable>
+    <Nullable>enable</Nullable>
     <LangVersion>latest</LangVersion>
-    <ImplicitUsings>disable</ImplicitUsings>
+    <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>AstralParty.Toys.MCP</AssemblyName>
     <RootNamespace>AstralParty.Toys.MCP</RootNamespace>
     <InvariantGlobalization>true</InvariantGlobalization>
     <NuGetAudit>false</NuGetAudit>
-    <!-- 单文件自包含发布时不要把控制台编码搞坏(中文工具输出) -->
+    <!-- 单文件自包含发布时保持英文卫星资源，避免多余目录与控制台编码问题 -->
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+
+    <!-- 支持按 dotnet new mcpserver 规范打包为 NuGet MCP Server 工具 (dnx / dotnet tool) -->
+    <PackAsTool>true</PackAsTool>
+    <PackageType>McpServer</PackageType>
+    <ToolCommandName>astralparty-mcp</ToolCommandName>
+    <PackageId>AstralParty.Toys.MCP</PackageId>
+    <Version>1.0.0</Version>
+    <Authors>higashitaniyume, ClassicByte</Authors>
+    <Company>Hiynet.com</Company>
+    <Description>Model Context Protocol (MCP) stdio server for Astral Party / CesiumLoader bridge and mod diagnostics.</Description>
+    <PackageLicenseExpression>AGPL-3.0-only</PackageLicenseExpression>
+    <PackageProjectUrl>https://github.com/higashitaniyume/CesiumLoader</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/higashitaniyume/CesiumLoader.git</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PackageTags>AI;MCP;server;stdio;astralparty;cesium</PackageTags>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
   </PropertyGroup>
+
+  <ItemGroup>
+    <None Include=".mcp\server.json" Pack="true" PackagePath="/.mcp/" />
+    <None Include="..\README.md" Link="README.md" Pack="true" PackagePath="/" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.Hosting" Version="10.0.16" />
+  </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\AstralParty.Toys.MCP.Core\AstralParty.Toys.MCP.Core.csproj" />

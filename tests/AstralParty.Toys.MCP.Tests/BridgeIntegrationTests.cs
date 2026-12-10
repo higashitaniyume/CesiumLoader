@@ -17,18 +17,19 @@ namespace AstralParty.Toys.MCP.Tests
     {
         private readonly string _root;
         private readonly AgentBridgeClient _client;
-        private readonly AptMcpToolHost _host;
+        private readonly McpToolTestHarness _host;
 
         public BridgeIntegrationTests()
         {
             _root = Path.Combine(Path.GetTempPath(), "astral-mcp-test-" + Guid.NewGuid().ToString("N").Substring(0, 8));
             AgentBridgeLayout.EnsureDirectories(_root);
             _client = new AgentBridgeClient(_root);
-            _host = new AptMcpToolHost(_client, 3000);
+            _host = new McpToolTestHarness(_client, 3000);
         }
 
         public void Dispose()
         {
+            _host.Dispose();
             try { if (Directory.Exists(_root)) Directory.Delete(_root, true); } catch { }
         }
 
@@ -79,7 +80,7 @@ namespace AstralParty.Toys.MCP.Tests
             return JsonDocument.Parse(json).RootElement.Clone();
         }
 
-        private string TextOf(McpToolResult r) { return r.Text; }
+        private string TextOf(TestToolCallResult r) { return r.Text; }
 
         // ============================== 只读工具 ==============================
 
@@ -289,7 +290,7 @@ namespace AstralParty.Toys.MCP.Tests
         {
             var r = _host.CallTool("aptmcp_nope", Args("{}"));
             Assert.True(r.IsError);
-            Assert.Contains("未知工具", r.Text);
+            Assert.Contains("aptmcp_nope", r.Text);
         }
 
         [Fact]
@@ -801,7 +802,7 @@ namespace AstralParty.Toys.MCP.Tests
                 Assert.Equal(readOnlyTool, t.ReadOnly);
                 Assert.False(t.ReadOnly && t.Destructive, t.Name + " 不能既只读又有破坏性");
                 Assert.False(string.IsNullOrEmpty(t.Description), t.Name + " 必须有说明");
-                Assert.NotNull(t.InputSchema);
+                Assert.Equal(JsonValueKind.Object, t.InputSchema.ValueKind);
             }
         }
 
@@ -818,8 +819,8 @@ namespace AstralParty.Toys.MCP.Tests
             string relicSchema = null, eventSchema = null;
             foreach (var t in _host.ListTools())
             {
-                if (t.Name == "aptmcp_select_relic") relicSchema = t.InputSchema?.ToJsonString();
-                if (t.Name == "aptmcp_select_event") eventSchema = t.InputSchema?.ToJsonString();
+                if (t.Name == "aptmcp_select_relic") relicSchema = t.InputSchema.GetRawText();
+                if (t.Name == "aptmcp_select_event") eventSchema = t.InputSchema.GetRawText();
             }
 
             Assert.NotNull(relicSchema);
