@@ -27,7 +27,7 @@
     游戏 exe 所在目录(含 AstralParty_CN.exe 与 version.dll)。默认国服 Steam 安装路径。
 
 .PARAMETER SelfContained
-    MCP server 用自包含方式发布(不依赖目标机装 .NET 8 运行时, 体积大一些)。
+    MCP server 用自包含方式发布(不依赖目标机装 .NET 10 运行时, 体积大一些)。
 #>
 [CmdletBinding()]
 param(
@@ -55,7 +55,7 @@ $json = Join-Path $repo 'mcp\AstralParty.Toys.MCP.Mod\AstralParty.Toys.MCP.Mod.j
 if (-not (Test-Path $dll)) { throw "找不到产物: $dll" }
 if (-not (Test-Path $json)) { throw "找不到 sidecar: $json" }
 
-$mcpExe = Join-Path $repo 'mcp\AstralParty.Toys.MCP\bin\Release\net8.0\win-x64\publish\AstralParty.Toys.MCP.exe'
+$mcpExe = Join-Path $repo 'mcp\AstralParty.Toys.MCP\bin\Release\net10.0\win-x64\publish\AstralParty.Toys.MCP.exe'
 if (-not (Test-Path $mcpExe)) { throw "找不到 MCP server: $mcpExe" }
 
 # 加载器是两个原生 DLL(代理 version.dll + 核心 CesiumLoader.dll), 必须成对存在:

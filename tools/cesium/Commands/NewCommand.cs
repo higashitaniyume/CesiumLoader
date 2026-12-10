@@ -294,7 +294,7 @@ namespace Apcsm.Commands
                           - uses: actions/checkout@v4
                           - uses: actions/setup-dotnet@v4
                             with:
-                              dotnet-version: '8.0.x'
+                              dotnet-version: '10.0.x'
                           - name: Install apcsm
                             run: dotnet tool install -g apcsm
                           - name: Fetch refs

@@ -31,7 +31,7 @@
 使用官方 CLI 工具 `apcsm` 完成脚手架、依赖同步、静态预检、部署、打包与实机观测：
 
 ```powershell
-# 安装或更新全局 CLI（需要 .NET 8 SDK）
+# 安装或更新全局 CLI（需要 .NET 10 SDK）
 dotnet tool install -g apcsm
 dotnet tool update -g apcsm
 ```
@@ -130,7 +130,7 @@ Unity 的引擎原生调用（`Time.*`、`Camera.*`、`Transform.*`、`Screen.*`
 ## 5. 离线测试与实机调试闭环
 
 ### 5.1 免开游戏的离线单元测试
-- SDK 全部公开服务均支持脱离 Unity 降级，可将模组纯逻辑直接放进 `net8.0` xUnit 测试工程验证。
+- SDK 全部公开服务均支持脱离 Unity 降级，可将模组纯逻辑直接放进 `net10.0` xUnit 测试工程验证。
 - 对局状态与事件处理测试可直接使用 `CesiumLoader.SDK.Testing`：
   - 在测试工程中引用 `CesiumLoader.SDK.dll` 及 `refs/game/` 下的 `AstralParty.Runtime.dll`、`Google.Protobuf.Runtime.dll`、`UnityEngine.CoreModule.dll`、`UniTask.dll`（均设 `<Private>true</Private>`）；
   - 通过 `GameEventSimulator.Reset()` 清空去重状态，调用 `GameEventSimulator.Feed(...)`、`FeedAction(...)` 或 `FeedReplay(...)` / `FeedReplayFile(...)` 将合成协议消息或真实 `.replay` 回放帧流喂给 `GameEvents`，在毫秒级单测内验证完整对局事件处理；

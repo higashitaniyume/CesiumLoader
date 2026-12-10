@@ -22,7 +22,7 @@ internal static class Program
     private static int Main(string[] args)
     {
         // 默认路径必须相对 exe 目录算: dotnet run 的工作目录不受控。
-        // bin\<配置>\net8.0 → ... → modding\msvc\bin\<配置>\version.dll
+        // bin\<配置>\net10.0 → ... → modding\msvc\bin\<配置>\version.dll
         string dll = args.Length > 0
             ? args[0]
             : Path.GetFullPath(Path.Combine(AppContext.BaseDirectory,
@@ -88,7 +88,7 @@ internal static class Program
         Console.WriteLine("等待引导线程日志 (4s)...");
         Thread.Sleep(4000);
 
-        // loader_root 基于测试 exe 目录: bin/Debug/net8.0/ + AstralParty_ModLoader
+        // loader_root 基于测试 exe 目录: bin/Debug/net10.0/ + AstralParty_ModLoader
         string exeDir = AppContext.BaseDirectory;
         string modRoot = Path.Combine(exeDir, "AstralParty_ModLoader");
         // 加载器每次启动各写一个文件(names 里带会话标识), 取目录里最新的那个

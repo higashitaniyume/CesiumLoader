@@ -83,7 +83,7 @@ Write-Host $bridge -ForegroundColor Cyan
 
 # ============================== 找 server ==============================
 
-$published = Join-Path $repo 'mcp\AstralParty.Toys.MCP\bin\Release\net8.0\win-x64\publish\AstralParty.Toys.MCP.exe'
+$published = Join-Path $repo 'mcp\AstralParty.Toys.MCP\bin\Release\net10.0\win-x64\publish\AstralParty.Toys.MCP.exe'
 if (-not $Exe) { $Exe = $published }
 if (-not (Test-Path $Exe)) {
     Write-Host '[smoke] 没找到已发布的 server, 现场 publish(framework-dependent)...'

@@ -49,7 +49,7 @@ internal static class Program
     private static int Main(string[] args)
     {
         // 默认路径相对 exe 目录算(dotnet run 的工作目录不受控), 与 boottest 一致:
-        // bin\<配置>\net8.0 → ... → modding\msvc\bin\<配置>\version.dll(代理)。
+        // bin\<配置>\net10.0 → ... → modding\msvc\bin\<配置>\version.dll(代理)。
         // 核心 CesiumLoader.dll 与它同目录 —— 代理按自身模块目录去找核心。
         string dll = args.Length > 0
             ? args[0]
