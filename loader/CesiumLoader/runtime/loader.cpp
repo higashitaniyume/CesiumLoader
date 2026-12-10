@@ -418,14 +418,12 @@ static DWORD WINAPI boot_thread(LPVOID)
     //     在 Unity 退出时把主线程永久卡死在 il2cpp_shutdown() 内。
     cesium::shutdown_guard::install(ga);
 
-    Il2CppDomain* domain = nullptr;
-    for (;;)
-    {
-        domain = boot::domain_get();
-        if (domain) break;
-        if (GetTickCount64() - started > (ULONGLONG)cfg.domainTimeoutSec * 1000) { log_line("[loader] il2cpp domain timed out"); return 0; }
-        Sleep(200);
-    }
+    // 4.2 安全等待 IL2CPP 初始化完成并取 root domain:
+    //     绝不能在 il2cpp_init() 完成前直接轮询 il2cpp_domain_get() ——
+    //     当 S_domain 为空时 il2cpp_domain_get() 会主动尝试用尚未赋值的
+    //     il2cpp_defaults.appdomain_class 构造 AppDomain, 在慢盘/冷启动时直接 0xC0000005。
+    Il2CppDomain* domain = boot::wait_il2cpp_domain(ga, cfg.domainTimeoutSec);
+    if (!domain) { log_line("[loader] il2cpp domain timed out"); return 0; }
     boot::thread_attach(domain);
     log_line("[loader] il2cpp runtime ready, waiting for HybridCLR hot update...");
 

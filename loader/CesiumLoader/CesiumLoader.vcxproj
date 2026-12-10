@@ -176,6 +176,7 @@
     <ClInclude Include="logging\logging.h" />
     <ClInclude Include="mods\modmeta.h" />
     <ClInclude Include="runtime\loader_internal.h" />
+    <ClInclude Include="runtime\il2cpp_ready.h" />
     <ClInclude Include="runtime\crashdump.h" />
     <ClInclude Include="runtime\shutdown_guard.h" />
     <ClInclude Include="runtime\watchdog.h" />

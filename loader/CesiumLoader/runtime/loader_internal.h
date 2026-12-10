@@ -84,6 +84,8 @@ struct Il2Cpp
     uint32_t (*gchandle_new)(Il2CppObject*, bool) = nullptr;
     // 阶段6(steamhack.cpp): 构造兜底托管字符串(SteamApps.get_GameLanguage), 可选。
     Il2CppString* (*string_new)(const char*) = nullptr;
+    // 启动就绪只读探针(il2cpp_boot.cpp): 纯比较 s_FinalizerThread != thread, 零副作用, 可选。
+    bool (*is_vm_thread)(Il2CppThread*) = nullptr;
 };
 
 namespace cesium::runtime::boot
@@ -91,6 +93,10 @@ namespace cesium::runtime::boot
 
 // 解析 GameAssembly.dll 里的 il2cpp_* 导出并填充函数表(关键导出缺失 = 失败)。
 bool resolve_il2cpp(HMODULE game_assembly);
+
+// 安全等待 IL2CPP 运行时初始化完成并返回 root domain(超时返回 nullptr)。
+// 绝不在 il2cpp_init 完成前提前调用 il2cpp_domain_get()(详见 runtime/il2cpp_ready.h)。
+Il2CppDomain* wait_il2cpp_domain(HMODULE game_assembly, DWORD timeout_secs);
 
 // 域内入口(引导线程只直接用到这两个; 其余都包在下面的辅助函数里)。
 Il2CppDomain* domain_get();

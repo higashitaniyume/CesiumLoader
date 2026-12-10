@@ -5,11 +5,14 @@
 // 所有日志文本、错误字符串与原实现逐字一致 —— 它们记录了逆向结论, 不要改写。
 
 #include "runtime/loader_internal.h"
+#include "runtime/il2cpp_ready.h"
 
 #include "platform/loader.h"
 
+#include <MinHook.h>
 #include <tlhelp32.h>   // 等待 GameAssembly.dll 用(模块枚举)
 #include <algorithm>
+#include <atomic>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -32,6 +35,137 @@ Il2Cpp g_il2cpp;
 
 // IL2CPP 安全封装用的函数表(由 resolve_il2cpp 填充)
 cesium_safe::il2cpp_tbl g_safe_il2cpp;
+
+// il2cpp_init / il2cpp_init_utf16 与后置哨兵 il2cpp_set_config / il2cpp_set_config_utf16 钩子状态:
+//   - 若引导线程赶在 il2cpp_init 执行前装上钩子, 通过嵌套深度计数精确观察最外层成功返回;
+//   - 若装钩时主线程已进入 il2cpp_init 中途(慢盘冷启动常见), UnityPlayer 在 il2cpp_init() 返回后
+//     紧接着会调用 il2cpp_set_config("unused_application_configuration"), 后置哨兵会在它返回后
+//     立即置位 g_post_init_seen, 精准消除 Runtime::Init 尾声阶段(String.Empty / 模块初始化器)竞态。
+using Il2CppInitFn = int (*)(const char*);
+using Il2CppInitUtf16Fn = int (*)(const wchar_t*);
+using Il2CppSetConfigFn = void (*)(const char*);
+using Il2CppSetConfigUtf16Fn = void (*)(const wchar_t*);
+
+std::atomic<bool> g_init_guard_installed{ false };
+std::atomic<bool> g_init_entered{ false };
+std::atomic<bool> g_init_completed{ false };
+std::atomic<bool> g_post_init_seen{ false };
+std::atomic<int>  g_init_active_depth{ 0 };
+Il2CppInitFn           g_orig_il2cpp_init = nullptr;
+Il2CppInitUtf16Fn      g_orig_il2cpp_init_utf16 = nullptr;
+Il2CppSetConfigFn      g_orig_il2cpp_set_config = nullptr;
+Il2CppSetConfigUtf16Fn g_orig_il2cpp_set_config_utf16 = nullptr;
+
+// 真实墙钟毫秒数(不受 speedhack 缩放影响, 与 shutdown_guard.cpp 保持一致)。
+ULONGLONG real_now_ms()
+{
+    FILETIME ft{};
+    GetSystemTimeAsFileTime(&ft);
+    ULARGE_INTEGER v{};
+    v.LowPart = ft.dwLowDateTime;
+    v.HighPart = ft.dwHighDateTime;
+    return v.QuadPart / 10000ULL;
+}
+
+int hook_il2cpp_init(const char* domain_name)
+{
+    g_init_active_depth.fetch_add(1, std::memory_order_acq_rel);
+    g_init_entered.store(true, std::memory_order_release);
+    const int r = g_orig_il2cpp_init ? g_orig_il2cpp_init(domain_name) : 0;
+    const int prev = g_init_active_depth.fetch_sub(1, std::memory_order_acq_rel);
+    if (prev == 1 && r != 0)
+    {
+        g_init_completed.store(true, std::memory_order_release);
+    }
+    return r;
+}
+
+int hook_il2cpp_init_utf16(const wchar_t* domain_name)
+{
+    g_init_active_depth.fetch_add(1, std::memory_order_acq_rel);
+    g_init_entered.store(true, std::memory_order_release);
+    const int r = g_orig_il2cpp_init_utf16 ? g_orig_il2cpp_init_utf16(domain_name) : 0;
+    const int prev = g_init_active_depth.fetch_sub(1, std::memory_order_acq_rel);
+    if (prev == 1 && r != 0)
+    {
+        g_init_completed.store(true, std::memory_order_release);
+    }
+    return r;
+}
+
+void hook_il2cpp_set_config(const char* executable_path)
+{
+    if (g_orig_il2cpp_set_config) g_orig_il2cpp_set_config(executable_path);
+    // 仅在 corlib 已就绪后记录后置哨兵, 防止某些版本在 il2cpp_init 之前调用 set_config 污染标志。
+    if (g_il2cpp.get_corlib == nullptr || g_il2cpp.get_corlib() != nullptr)
+    {
+        g_post_init_seen.store(true, std::memory_order_release);
+    }
+}
+
+void hook_il2cpp_set_config_utf16(const wchar_t* executable_path)
+{
+    if (g_orig_il2cpp_set_config_utf16) g_orig_il2cpp_set_config_utf16(executable_path);
+    if (g_il2cpp.get_corlib == nullptr || g_il2cpp.get_corlib() != nullptr)
+    {
+        g_post_init_seen.store(true, std::memory_order_release);
+    }
+}
+
+void install_init_guard(HMODULE game_assembly)
+{
+    if (game_assembly == nullptr) return;
+    if (g_init_guard_installed.exchange(true, std::memory_order_acq_rel)) return;
+
+    MH_STATUS mh = MH_Initialize();
+    if (mh != MH_OK && mh != MH_ERROR_ALREADY_INITIALIZED)
+    {
+        log_line("[loader] il2cpp_init guard MH_Initialize failed: " + std::to_string(static_cast<int>(mh)));
+        return;
+    }
+
+    int hooked = 0;
+    if (void* fn = reinterpret_cast<void*>(GetProcAddress(game_assembly, "il2cpp_init")))
+    {
+        if (MH_CreateHook(fn, reinterpret_cast<LPVOID>(&hook_il2cpp_init),
+                          reinterpret_cast<LPVOID*>(&g_orig_il2cpp_init)) == MH_OK &&
+            MH_EnableHook(fn) == MH_OK)
+        {
+            ++hooked;
+        }
+    }
+    if (void* fn = reinterpret_cast<void*>(GetProcAddress(game_assembly, "il2cpp_init_utf16")))
+    {
+        if (MH_CreateHook(fn, reinterpret_cast<LPVOID>(&hook_il2cpp_init_utf16),
+                          reinterpret_cast<LPVOID*>(&g_orig_il2cpp_init_utf16)) == MH_OK &&
+            MH_EnableHook(fn) == MH_OK)
+        {
+            ++hooked;
+        }
+    }
+    if (void* fn = reinterpret_cast<void*>(GetProcAddress(game_assembly, "il2cpp_set_config")))
+    {
+        if (MH_CreateHook(fn, reinterpret_cast<LPVOID>(&hook_il2cpp_set_config),
+                          reinterpret_cast<LPVOID*>(&g_orig_il2cpp_set_config)) == MH_OK &&
+            MH_EnableHook(fn) == MH_OK)
+        {
+            ++hooked;
+        }
+    }
+    if (void* fn = reinterpret_cast<void*>(GetProcAddress(game_assembly, "il2cpp_set_config_utf16")))
+    {
+        if (MH_CreateHook(fn, reinterpret_cast<LPVOID>(&hook_il2cpp_set_config_utf16),
+                          reinterpret_cast<LPVOID*>(&g_orig_il2cpp_set_config_utf16)) == MH_OK &&
+            MH_EnableHook(fn) == MH_OK)
+        {
+            ++hooked;
+        }
+    }
+    if (hooked == 0)
+    {
+        log_line("[loader] il2cpp_init guard could not hook init/set_config exports; relying on readonly probes");
+    }
+}
 
 } // namespace
 
@@ -155,6 +289,8 @@ bool resolve_il2cpp(HMODULE game_assembly)
     g_il2cpp.gchandle_new = reinterpret_cast<uint32_t (*)(Il2CppObject*, bool)>(load_symbol(game_assembly, "il2cpp_gchandle_new"));
     // 阶段6: SteamApps.get_GameLanguage 兜底字符串构造, 可选。
     g_il2cpp.string_new = reinterpret_cast<Il2CppString* (*)(const char*)>(load_symbol(game_assembly, "il2cpp_string_new"));
+    // 启动就绪只读探针: 比较 s_FinalizerThread != thread, 纯只读无副作用, 可选。
+    g_il2cpp.is_vm_thread = reinterpret_cast<bool (*)(Il2CppThread*)>(load_symbol(game_assembly, "il2cpp_is_vm_thread"));
     {
         // 缺失只记日志(照现有风格): 记下"哪些大厅绕过所需的导出缺失", 便于下一轮定位。
         struct { const char* n; const void* p; } extra[] = {
@@ -458,6 +594,62 @@ bool run_entry(Il2CppAssembly* asm_, const char* entry_type, const char* entry_m
 }
 
 // ---------- 引导线程直接使用的入口 ----------
+
+Il2CppDomain* wait_il2cpp_domain(HMODULE game_assembly, DWORD timeout_secs)
+{
+    // 先挂钩 il2cpp_init / il2cpp_init_utf16: 若主线程尚未调用 il2cpp_init,
+    // 钩子会在它返回后精确置位 g_init_completed; 若已进入或已完成, 则由只读探针兜底。
+    install_init_guard(game_assembly);
+
+    const ULONGLONG start_ms = real_now_ms();
+    const ULONGLONG limit_ms = static_cast<ULONGLONG>(timeout_secs) * 1000ULL;
+    il2cpp_ready::ReadyGate gate;
+    il2cpp_ready::ReadyReason ready_reason = il2cpp_ready::ReadyReason::NotReady;
+
+    for (;;)
+    {
+        const ULONGLONG now_ms = real_now_ms();
+
+        if (ready_reason == il2cpp_ready::ReadyReason::NotReady)
+        {
+            il2cpp_ready::ProbeState state;
+            state.init_hook_entered = g_init_entered.load(std::memory_order_acquire);
+            state.init_hook_completed = g_init_completed.load(std::memory_order_acquire);
+            state.post_init_hook_seen = g_post_init_seen.load(std::memory_order_acquire);
+            state.has_corlib_export = (g_il2cpp.get_corlib != nullptr);
+            state.corlib_ready = state.has_corlib_export && (g_il2cpp.get_corlib() != nullptr);
+            state.has_is_vm_thread = (g_il2cpp.is_vm_thread != nullptr);
+            state.is_vm_thread_null = state.has_is_vm_thread && g_il2cpp.is_vm_thread(nullptr);
+
+            ready_reason = gate.evaluate(state, now_ms);
+        }
+
+        if (ready_reason != il2cpp_ready::ReadyReason::NotReady)
+        {
+            Il2CppDomain* domain = g_il2cpp.domain_get();
+            if (domain != nullptr)
+            {
+                const ULONGLONG waited_ms = (now_ms >= start_ms) ? (now_ms - start_ms) : 0ULL;
+                log_line("[loader] il2cpp domain ready (via " +
+                         std::string(il2cpp_ready::reason_name(ready_reason)) +
+                         ", waited " + std::to_string(waited_ms) + " ms)");
+                return domain;
+            }
+        }
+
+        const ULONGLONG elapsed_ms = (now_ms >= start_ms) ? (now_ms - start_ms) : 0ULL;
+        if (elapsed_ms >= limit_ms)
+        {
+            log_line("[loader] il2cpp domain wait timed out after " + std::to_string(elapsed_ms) +
+                     " ms (initEntered=" + std::string(g_init_entered.load(std::memory_order_acquire) ? "1" : "0") +
+                     ", initCompleted=" + std::string(g_init_completed.load(std::memory_order_acquire) ? "1" : "0") +
+                     ", postInitSeen=" + std::string(g_post_init_seen.load(std::memory_order_acquire) ? "1" : "0") +
+                     ", corlibReady=" + std::string((g_il2cpp.get_corlib && g_il2cpp.get_corlib() != nullptr) ? "1" : "0") + ")");
+            return nullptr;
+        }
+        Sleep(50);
+    }
+}
 
 Il2CppDomain* domain_get()
 {
