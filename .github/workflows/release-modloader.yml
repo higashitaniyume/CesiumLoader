@@ -19,10 +19,9 @@ permissions:
 env:
   SOLUTION: CesiumLoader.slnx
   APP_NAME: cesium-loader
-  # AI agent 接管(AstralParty.Toys.MCP.Mod + AstralParty.Toys.MCP.exe)是实验性、真机没验完的可选能力,
-  # 默认不产出 cesium-agent-mcp*.zip；Release 必需资产为加载器、默认皮肤与 SDK 工具包。
-  # 想重新发这个包: 把这里改成 'true'。
-  PUBLISH_AGENT_PACKAGE: 'false'
+  # AI agent / 开发诊断 MCP 桥接包(AstralParty.Toys.MCP.Mod + AstralParty.Toys.MCP.exe)为可选组件，
+  # 随 Release 独立产出 cesium-agent-mcp*.zip 与 AstralParty.Toys.MCP*.nupkg，不进加载器本体包。
+  PUBLISH_AGENT_PACKAGE: 'true'
 
 jobs:
   # =========================================================================
@@ -350,14 +349,22 @@ jobs:
 
           dotnet publish mcp\AstralParty.Toys.MCP\AstralParty.Toys.MCP.csproj -c Release -r win-x64 `
             --self-contained true -p:PublishSingleFile=true `
-            -p:IncludeNativeLibrariesForSelfExtract=true -o agent-tools --nologo
+            -p:IncludeNativeLibrariesForSelfExtract=true -p:Version=${{ steps.version.outputs.version }} `
+            -o agent-tools --nologo
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           if (-not (Test-Path "agent-tools/AstralParty.Toys.MCP.exe")) { throw "AstralParty.Toys.MCP.exe 未生成" }
+
+          dotnet pack mcp\AstralParty.Toys.MCP\AstralParty.Toys.MCP.csproj -c Release `
+            -p:Version=${{ steps.version.outputs.version }} -o . --nologo
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
           New-Item -ItemType Directory -Path "agent-staging/mods/AstralParty.Toys.MCP.Mod", "agent-staging/docs" -Force | Out-Null
           Copy-Item "agent-tools/AstralParty.Toys.MCP.exe" "agent-staging/AstralParty.Toys.MCP.exe" -Force
           Copy-Item "$modBin/AstralParty.Toys.MCP.Mod.dll"  "agent-staging/mods/AstralParty.Toys.MCP.Mod/AstralParty.Toys.MCP.Mod.dll"  -Force
           Copy-Item "$modSrc/AstralParty.Toys.MCP.Mod.json" "agent-staging/mods/AstralParty.Toys.MCP.Mod/AstralParty.Toys.MCP.Mod.json" -Force
+          if (Test-Path "$modSrc/config.json") {
+            Copy-Item "$modSrc/config.json" "agent-staging/mods/AstralParty.Toys.MCP.Mod/config.json" -Force
+          }
           if (Test-Path "$modBin/AstralParty.Toys.MCP.Mod.pdb") {
             Copy-Item "$modBin/AstralParty.Toys.MCP.Mod.pdb" "agent-staging/mods/AstralParty.Toys.MCP.Mod/AstralParty.Toys.MCP.Mod.pdb" -Force
           } else {
@@ -365,28 +372,8 @@ jobs:
           }
           Copy-Item "mcp/README.md" "agent-staging/docs/MCP-README.md" -Force
 
-          $readme = @(
-            "cesium-agent-mcp ${{ steps.version.outputs.version }} —— AI agent 接管《吉星派对》对局 (可选组件)",
-            "",
-            "这一包不属于加载器本体, 需要先装好 CesiumLoader(version.dll + AstralParty_ModLoader\)。",
-            "",
-            "安装:",
-            "  1. AstralParty.Toys.MCP.exe                     → 放任意目录(MCP server, 自包含无需 .NET 运行时)",
-            "  2. mods\AstralParty.Toys.MCP.Mod\*.dll/.json(.pdb) → 整个文件夹复制到 <游戏exe目录>\AstralParty_ModLoader\mods\ 下",
-            "  3. 启动游戏(桥接会自己建 %LocalAppData%\AstralParty_ModLoader\agent\)",
-            "  4. 自检: AstralParty.Toys.MCP.exe --print-config   (看到『心跳: 活着』即通)",
-            "",
-            "在 MCP 客户端(Claude Desktop 等)里配置:",
-            '  { "mcpServers": { "astralparty-toys": { "command": "<AstralParty.Toys.MCP.exe 的完整路径>" } } }',
-            "",
-            "安全开关(control.json, 或用工具的 aptmcp_control / aptmcp_emergency_stop):",
-            "  enableActions=false → 只读; pauseActions=true → 急停; dryRun=true → 只记录不发指令",
-            "",
-            "⚠ 服务器权威: agent 只能替你点合法的客户端操作, 不能改数值。",
-            "   请只在自己的房间/账号上使用; 详见 mcp\README.md 的边界说明。",
-            "卸载: 删除 AstralParty_ModLoader\mods\AstralParty.Toys.MCP.Mod\ 目录即可, 不影响加载器与其它 mod。"
-          ) -join [Environment]::NewLine
-          Set-Content -Path "agent-staging/README.txt" -Value $readme -Encoding UTF8
+          $readme = (Get-Content -LiteralPath "mcp/RELEASE-README.md" -Raw -Encoding UTF8).Replace('{{VERSION}}', "${{ steps.version.outputs.version }}")
+          Set-Content -Path "agent-staging/README.md" -Value $readme -Encoding UTF8
 
       - name: Package zip
         shell: pwsh
@@ -421,6 +408,7 @@ jobs:
             cesium-loader*.zip
             cesium-default-skins*.zip
             cesium-agent-mcp*.zip
+            AstralParty.Toys.MCP*.nupkg
             CHANGELOG.md
           if-no-files-found: error
           retention-days: 1
@@ -625,6 +613,12 @@ jobs:
             test -s "artifacts/$package.zip"
             test -s "artifacts/$package-$version.zip"
           done
+          if [ "${PUBLISH_AGENT_PACKAGE:-false}" = "true" ]; then
+            test -s "artifacts/cesium-agent-mcp.zip"
+            test -s "artifacts/cesium-agent-mcp-$version.zip"
+            test -s "artifacts/AstralParty.Toys.MCP.$version.nupkg"
+            test -s "artifacts/AstralParty.Toys.MCP.win-x64.$version.nupkg"
+          fi
           test -s "artifacts/apcsm.$version.nupkg"
           test -s "artifacts/version.json"
           test -s "artifacts/CHANGELOG.md"
@@ -644,7 +638,7 @@ jobs:
           # 这里不用 action-gh-release 的 prerelease/make_latest 输入：模板表达式的结果是
           # 字符串 "false"，而 action 内部按真值判断，等于每次都变成 prerelease。
           case "$GITHUB_REF_NAME" in
-            modloader-3.5.1|modloader-3.5.2|modloader-3.6.0|modloader-3.7.1|modloader-4.1.0)
+            modloader-3.5.1|modloader-3.5.2|modloader-3.6.0|modloader-3.7.1|modloader-4.1.0|modloader-4.2.6)
               gh release create "$GITHUB_REF_NAME" artifacts/* \
                 --title "$GITHUB_REF_NAME" --notes "" --prerelease ;;
             *)
@@ -654,14 +648,14 @@ jobs:
 
       # 候选版本不推 NuGet: apcsm 的稳定通道只发正式版, 候选版留给手动安装。
       - name: NuGet login (OIDC Trusted Publishing)
-        if: github.ref_name != 'modloader-3.6.0' && github.ref_name != 'modloader-3.7.1' && github.ref_name != 'modloader-4.1.0'
+        if: github.ref_name != 'modloader-3.6.0' && github.ref_name != 'modloader-3.7.1' && github.ref_name != 'modloader-4.1.0' && github.ref_name != 'modloader-4.2.6'
         uses: NuGet/login@v1
         id: nuget-login
         with:
           user: ${{ secrets.NUGET_USER }}
 
       - name: Publish apcsm to NuGet.org
-        if: github.ref_name != 'modloader-3.6.0' && github.ref_name != 'modloader-3.7.1' && github.ref_name != 'modloader-4.1.0'
+        if: github.ref_name != 'modloader-3.6.0' && github.ref_name != 'modloader-3.7.1' && github.ref_name != 'modloader-4.1.0' && github.ref_name != 'modloader-4.2.6'
         shell: bash
         run: |
           dotnet nuget push artifacts/apcsm.*.nupkg \
