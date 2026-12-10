@@ -50,7 +50,7 @@ namespace AstralParty.Toys.MCP.Mod.Bridge
             {
                 if (!_settings.EnableActions)
                     return BridgeResult.Failure(cmd.Id, cmd.Tool, AgentBridgeLayout.Code.Rejected,
-                        "桥接处于只读模式 (mods\\AstralParty.Toys.MCP.Mod\\config.json 里 enableActions=false)");
+                        "桥接处于只读模式 (mods\\McpBridgeMod\\config.json 里 enableActions=false)");
                 if (_settings.PauseActions)
                     return BridgeResult.Failure(cmd.Id, cmd.Tool, AgentBridgeLayout.Code.Paused,
                         "急停生效中 (agent\\control.json 的 PauseActions=true); 解除后用 aptmcp_resume");

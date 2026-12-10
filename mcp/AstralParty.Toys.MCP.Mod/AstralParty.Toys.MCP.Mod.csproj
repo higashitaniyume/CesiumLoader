@@ -4,8 +4,8 @@
     <TargetFramework>netstandard2.0</TargetFramework>
     <Nullable>disable</Nullable>
     <LangVersion>latest</LangVersion>
-    <AssemblyName>AstralParty.Toys.MCP.Mod</AssemblyName>
-    <RootNamespace>AstralParty.Toys.MCP.Mod</RootNamespace>
+    <AssemblyName>McpBridgeMod</AssemblyName>
+    <RootNamespace>McpBridgeMod</RootNamespace>
     <EnableDefaultCompileItems>true</EnableDefaultCompileItems>
     <AllowUnsafeBlocks>false</AllowUnsafeBlocks>
   </PropertyGroup>
@@ -45,7 +45,7 @@
 
   <ItemGroup>
     <!-- sidecar: 随 dll 一起进构建输出, 便于部署/打包 -->
-    <None Update="AstralParty.Toys.MCP.Mod.json">
+    <None Update="McpBridgeMod.json">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
   </ItemGroup>

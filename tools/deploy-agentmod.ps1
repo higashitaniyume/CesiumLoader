@@ -50,8 +50,8 @@ else { $mcpArgs += @('-r', 'win-x64', '--self-contained', 'false') }
 dotnet @mcpArgs | Out-Null
 if ($LASTEXITCODE -ne 0) { throw "MCP server 发布失败" }
 
-$dll = Join-Path $repo 'mcp\AstralParty.Toys.MCP.Mod\bin\Release\netstandard2.0\AstralParty.Toys.MCP.Mod.dll'
-$json = Join-Path $repo 'mcp\AstralParty.Toys.MCP.Mod\AstralParty.Toys.MCP.Mod.json'
+$dll = Join-Path $repo 'mcp\AstralParty.Toys.MCP.Mod\bin\Release\netstandard2.0\McpBridgeMod.dll'
+$json = Join-Path $repo 'mcp\AstralParty.Toys.MCP.Mod\McpBridgeMod.json'
 if (-not (Test-Path $dll)) { throw "找不到产物: $dll" }
 if (-not (Test-Path $json)) { throw "找不到 sidecar: $json" }
 
@@ -71,16 +71,16 @@ if (-not (Test-Path $loaderDir)) { throw "找不到加载器目录: $loaderDir (
 $proc = Get-Process -Name 'AstralParty_CN' -ErrorAction SilentlyContinue
 if ($proc) { Write-Warning "检测到游戏正在运行 —— 新 DLL 需重启游戏才加载, 且可能占用文件导致复制失败。" }
 
-$modDir = Join-Path $loaderDir 'mods\AstralParty.Toys.MCP.Mod'
-$legacyModDir = Join-Path $loaderDir 'mods\AstralParty.AgentMod'
+$modDir = Join-Path $loaderDir 'mods\McpBridgeMod'
+$legacyModDir = Join-Path $loaderDir 'mods\AstralParty.Toys.MCP.Mod'
 $cfgDst = Join-Path $modDir 'config.json'
 $legacyCfg = Join-Path $legacyModDir 'config.json'
 New-Item -ItemType Directory -Path $modDir -Force | Out-Null
-Copy-Item $dll  (Join-Path $modDir 'AstralParty.Toys.MCP.Mod.dll')  -Force
-Copy-Item $json (Join-Path $modDir 'AstralParty.Toys.MCP.Mod.json') -Force
+Copy-Item $dll  (Join-Path $modDir 'McpBridgeMod.dll')  -Force
+Copy-Item $json (Join-Path $modDir 'McpBridgeMod.json') -Force
 # 符号: 桥接是实验性代码, 排障基本都要看栈行号(存在才复制, 不影响部署)
-$pdb = Join-Path $repo 'mcp\AstralParty.Toys.MCP.Mod\bin\Release\netstandard2.0\AstralParty.Toys.MCP.Mod.pdb'
-if (Test-Path $pdb) { Copy-Item $pdb (Join-Path $modDir 'AstralParty.Toys.MCP.Mod.pdb') -Force }
+$pdb = Join-Path $repo 'mcp\AstralParty.Toys.MCP.Mod\bin\Release\netstandard2.0\McpBridgeMod.pdb'
+if (Test-Path $pdb) { Copy-Item $pdb (Join-Path $modDir 'McpBridgeMod.pdb') -Force }
 # 若首次迁移且目标无 config.json，优先沿用旧版目录的 config.json，其次写入默认配置。
 if (-not (Test-Path $cfgDst)) {
     $defaultCfg = Join-Path $repo 'mcp\AstralParty.Toys.MCP.Mod\config.json'

@@ -11,9 +11,9 @@ using CesiumLoader.SDK.Mods;
 using CesiumLoader.SDK.Scenes;
 using UnityEngine.SceneManagement;
 
-namespace AstralParty.Toys.MCP.Mod
+namespace McpBridgeMod
 {
-    /// <summary>入口。原生加载器调用 <c>AstralParty.Toys.MCP.Mod.ModEntry.Main()</c>。</summary>
+    /// <summary>入口。原生加载器调用 <c>McpBridgeMod.ModEntry.Main()</c>。</summary>
     public static class ModEntry
     {
         public static void Main()

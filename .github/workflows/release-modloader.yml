@@ -344,8 +344,8 @@ jobs:
           }
           $modSrc = "mcp/AstralParty.Toys.MCP.Mod"
           $modBin = "$modSrc/bin/Release/netstandard2.0"
-          if (-not (Test-Path "$modBin/AstralParty.Toys.MCP.Mod.dll")) { throw "缺少构建产物: $modBin/AstralParty.Toys.MCP.Mod.dll" }
-          if (-not (Test-Path "$modSrc/AstralParty.Toys.MCP.Mod.json")) { throw "缺少 sidecar: $modSrc/AstralParty.Toys.MCP.Mod.json" }
+          if (-not (Test-Path "$modBin/McpBridgeMod.dll")) { throw "缺少构建产物: $modBin/McpBridgeMod.dll" }
+          if (-not (Test-Path "$modSrc/McpBridgeMod.json")) { throw "缺少 sidecar: $modSrc/McpBridgeMod.json" }
 
           dotnet publish mcp\AstralParty.Toys.MCP\AstralParty.Toys.MCP.csproj -c Release -r win-x64 `
             --self-contained true -p:PublishSingleFile=true `
@@ -358,17 +358,17 @@ jobs:
             -p:Version=${{ steps.version.outputs.version }} -o . --nologo
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-          New-Item -ItemType Directory -Path "agent-staging/mods/AstralParty.Toys.MCP.Mod", "agent-staging/docs" -Force | Out-Null
+          New-Item -ItemType Directory -Path "agent-staging/mods/McpBridgeMod", "agent-staging/docs" -Force | Out-Null
           Copy-Item "agent-tools/AstralParty.Toys.MCP.exe" "agent-staging/AstralParty.Toys.MCP.exe" -Force
-          Copy-Item "$modBin/AstralParty.Toys.MCP.Mod.dll"  "agent-staging/mods/AstralParty.Toys.MCP.Mod/AstralParty.Toys.MCP.Mod.dll"  -Force
-          Copy-Item "$modSrc/AstralParty.Toys.MCP.Mod.json" "agent-staging/mods/AstralParty.Toys.MCP.Mod/AstralParty.Toys.MCP.Mod.json" -Force
+          Copy-Item "$modBin/McpBridgeMod.dll"  "agent-staging/mods/McpBridgeMod/McpBridgeMod.dll"  -Force
+          Copy-Item "$modSrc/McpBridgeMod.json" "agent-staging/mods/McpBridgeMod/McpBridgeMod.json" -Force
           if (Test-Path "$modSrc/config.json") {
-            Copy-Item "$modSrc/config.json" "agent-staging/mods/AstralParty.Toys.MCP.Mod/config.json" -Force
+            Copy-Item "$modSrc/config.json" "agent-staging/mods/McpBridgeMod/config.json" -Force
           }
-          if (Test-Path "$modBin/AstralParty.Toys.MCP.Mod.pdb") {
-            Copy-Item "$modBin/AstralParty.Toys.MCP.Mod.pdb" "agent-staging/mods/AstralParty.Toys.MCP.Mod/AstralParty.Toys.MCP.Mod.pdb" -Force
+          if (Test-Path "$modBin/McpBridgeMod.pdb") {
+            Copy-Item "$modBin/McpBridgeMod.pdb" "agent-staging/mods/McpBridgeMod/McpBridgeMod.pdb" -Force
           } else {
-            Write-Warning "符号缺失, 本包不含 AstralParty.Toys.MCP.Mod.pdb"
+            Write-Warning "符号缺失, 本包不含 McpBridgeMod.pdb"
           }
           Copy-Item "mcp/README.md" "agent-staging/docs/MCP-README.md" -Force
 

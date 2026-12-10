@@ -8,7 +8,7 @@
 | 文件 / 目录 | 说明 |
 | --- | --- |
 | `AstralParty.Toys.MCP.exe` | 基于官方 ModelContextProtocol C# SDK 的 stdio MCP Server（Win-x64 自包含单文件，无需额外安装 .NET 运行时） |
-| `mods/AstralParty.Toys.MCP.Mod/` | 游戏内桥接模组（`.dll` / `.json` / `.pdb` / 默认 `config.json`） |
+| `mods/McpBridgeMod/` | 游戏内桥接模组（`.dll` / `.json` / `.pdb` / 默认 `config.json`） |
 | `docs/MCP-README.md` | 完整工具清单、文件通道契约与安全机制说明 |
 
 ---
@@ -17,10 +17,10 @@
 
 ### 1. 安装游戏内桥接模组
 
-将本包内的 `mods\AstralParty.Toys.MCP.Mod\` 整个目录复制到游戏目录的加载器模组文件夹中：
+将本包内的 `mods\McpBridgeMod\` 整个目录复制到游戏目录的加载器模组文件夹中：
 
 ```text
-<游戏 exe 所在目录>\AstralParty_ModLoader\mods\AstralParty.Toys.MCP.Mod\
+<游戏 exe 所在目录>\AstralParty_ModLoader\mods\McpBridgeMod\
 ```
 
 `AstralParty.Toys.MCP.exe` 可放置在任意英文路径下（例如 `D:\Tools\AstralPartyMcp\AstralParty.Toys.MCP.exe`）。
@@ -74,7 +74,7 @@
 
 ## 默认安全模式与工具概览
 
-- **默认只读**：`mods\AstralParty.Toys.MCP.Mod\config.json` 中 `enableActions` 默认为 **`false`**。在此模式下所有写操作均会被拒绝，只读工具可直接安全使用：
+- **默认只读**：`mods\McpBridgeMod\config.json` 中 `enableActions` 默认为 **`false`**。在此模式下所有写操作均会被拒绝，只读工具可直接安全使用：
   - **对局只读观测（5 个）**：`aptmcp_status`、`aptmcp_state`、`aptmcp_pending`、`aptmcp_events`、`aptmcp_actions`
   - **模组开发只读诊断（5 个）**：`aptmcp_dev_mods`、`aptmcp_dev_diagnostics`、`aptmcp_dev_inspect_ui`、`aptmcp_dev_logs`、`aptmcp_dev_shell`
 - **开启对局动作**：如需允许执行对局操作，可在 `config.json` 中将 `enableActions` 设为 `true`，或通过 `aptmcp_control` 切换；随时可调用 `aptmcp_emergency_stop` 立即急停（`aptmcp_resume` 解除）。
@@ -82,4 +82,4 @@
 
 ## 卸载
 
-退出游戏后直接删除 `<游戏目录>\AstralParty_ModLoader\mods\AstralParty.Toys.MCP.Mod\` 目录与 `AstralParty.Toys.MCP.exe` 即可，不影响加载器与其它模组。
+退出游戏后直接删除 `<游戏目录>\AstralParty_ModLoader\mods\McpBridgeMod\` 目录与 `AstralParty.Toys.MCP.exe` 即可，不影响加载器与其它模组。

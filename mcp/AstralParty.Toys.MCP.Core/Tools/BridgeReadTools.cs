@@ -31,7 +31,7 @@ public sealed class BridgeReadTools
         {
             sb.AppendLine("❌ 桥接未连接: 找不到心跳文件 bridge.json");
             sb.AppendLine("桥接目录: " + client.Root);
-            sb.AppendLine("排查: 1) 游戏是否在运行 2) 加载器是否装了 version.dll 3) mods\\AstralParty.Toys.MCP.Mod\\AstralParty.Toys.MCP.Mod.dll 是否存在");
+            sb.AppendLine("排查: 1) 游戏是否在运行 2) 加载器是否装了 version.dll 3) mods\\McpBridgeMod\\McpBridgeMod.dll 是否存在");
             return BridgeToolService.Error(sb.ToString());
         }
 
@@ -46,7 +46,7 @@ public sealed class BridgeReadTools
             return BridgeToolService.Error(sb.ToString());
         }
 
-        sb.AppendLine("mod: AstralParty.Toys.MCP.Mod " + lv.ModVersion + " (SDK " + lv.SdkVersion + ")");
+        sb.AppendLine("mod: McpBridgeMod " + lv.ModVersion + " (SDK " + lv.SdkVersion + ")");
         sb.AppendLine("场景: " + (lv.Scene ?? "?") + "   房间: " + BridgeToolService.Yes(lv.InRoom) + "   战斗: " + BridgeToolService.Yes(lv.InBattle));
         sb.AppendLine("状态版本: " + lv.StateSeq + "   命令: 成功 " + lv.CommandsExecuted + " / 拒绝 " + lv.CommandsRejected);
 

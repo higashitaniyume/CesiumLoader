@@ -2,8 +2,8 @@
 
 > ## ⚠ 可选独立组件：**默认不装，默认只读**
 >
-> - **独立可选包**：`AstralParty.Toys.MCP.Mod` 不在 `tools\builtin-mods.json` 中，安装加载器本体与内置模组不会自动携带它。
->   可通过 GitHub Release 附件 **`cesium-agent-mcp-<版本>.zip`** 安装（含自包含单文件 `AstralParty.Toys.MCP.exe`、`mods\AstralParty.Toys.MCP.Mod\` 与 `README.md`），或在源码仓库运行 `tools\deploy-agentmod.ps1`；删除 `mods\AstralParty.Toys.MCP.Mod\` 即可卸载。
+> - **独立可选包**：`McpBridgeMod` 不在 `tools\builtin-mods.json` 中，安装加载器本体与内置模组不会自动携带它。
+>   可通过 GitHub Release 附件 **`cesium-agent-mcp-<版本>.zip`** 安装（含自包含单文件 `AstralParty.Toys.MCP.exe`、`mods\McpBridgeMod\` 与 `README.md`），或在源码仓库运行 `tools\deploy-agentmod.ps1`；删除 `mods\McpBridgeMod\` 即可卸载。
 > - **默认只读**：`config.json` 中 `enableActions` 默认 **`false`** —— 此时任何动作命令都会被拒绝，只读状态工具（`aptmcp_status` / `aptmcp_state` / `aptmcp_pending` / `aptmcp_events` / `aptmcp_actions`）与 5 个开发态只读诊断工具（`aptmcp_dev_*`）可直接使用。
 >   如需开启对局动作，需自行将 `enableActions` 改为 `true`，并自负风险（服务器权威，违规操作可能被处罚）。
 
@@ -97,8 +97,8 @@ dotnet build mcp\AstralParty.Toys.MCP\AstralParty.Toys.MCP.csproj -c Release
 ## 部署
 
 1. 先装好 CesiumLoader 本体的加载器（`version.dll` + `AstralParty_ModLoader\`）。
-2. 把 mod 放进 `AstralParty_ModLoader\mods\AstralParty.Toys.MCP.Mod\`：
-   `AstralParty.Toys.MCP.Mod.dll` + `AstralParty.Toys.MCP.Mod.json`。
+2. 把 mod 放进 `AstralParty_ModLoader\mods\McpBridgeMod\`：
+   `McpBridgeMod.dll` + `McpBridgeMod.json`。
 3. 起游戏（mod 会自己建桥接目录并开始写 `state.json` / `bridge.json`）。
 4. 起 MCP server，或用一条命令直接排障：
 
