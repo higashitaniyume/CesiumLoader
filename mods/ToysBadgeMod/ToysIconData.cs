@@ -296,7 +296,7 @@ namespace ToysBadgeMod
                         if (load != null)
                         {
                             Texture2D tex = new Texture2D(2, 2, TextureFormat.RGBA32, false);
-                            tex.name = "ToysBadgeMod.CustomIcon";
+                            SetObjectNameRaw(tex, "ToysBadgeMod.CustomIcon");
                             tex.wrapMode = TextureWrapMode.Clamp;
                             tex.filterMode = FilterMode.Bilinear;
                             object okObj = load3 != null
@@ -306,7 +306,7 @@ namespace ToysBadgeMod
                             {
                                 return tex;
                             }
-                            UnityEngine.Object.Destroy(tex);
+                            DestroyUnityObjectRaw(tex);
                         }
                     }
                 }
@@ -318,5 +318,11 @@ namespace ToysBadgeMod
 
             return CreateDefaultTexture();
         }
+
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        private static void SetObjectNameRaw(UnityEngine.Object obj, string name) => obj.name = name;
+
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        private static void DestroyUnityObjectRaw(UnityEngine.Object obj) => UnityEngine.Object.Destroy(obj);
     }
 }

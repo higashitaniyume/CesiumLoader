@@ -45,7 +45,7 @@ namespace PvePanelMod
                 var tex = new Texture2D(2, 2, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp };
                 bool ok = (bool)_loadImage.Invoke(null, _loadImage.GetParameters().Length == 3
                     ? new object[] { tex, bytes, false } : new object[] { tex, bytes });
-                if (!ok) { UnityEngine.Object.Destroy(tex); return null; }
+                if (!ok) { DestroyUnityObject(tex); return null; }
                 return new NTexture(tex) { destroyMethod = DestroyMethod.None };
             }
             catch { return null; }
@@ -69,9 +69,12 @@ namespace PvePanelMod
         {
             foreach (var t in _cache.Values)
             {
-                try { if (t?.nativeTexture != null) UnityEngine.Object.Destroy(t.nativeTexture); } catch { }
+                try { if (t?.nativeTexture != null) DestroyUnityObject(t.nativeTexture); } catch { }
             }
             _cache.Clear();
         }
+
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        private static void DestroyUnityObject(UnityEngine.Object obj) => UnityEngine.Object.Destroy(obj);
     }
 }

@@ -152,11 +152,14 @@ namespace PvePanelMod
                 }
                 if (_mouseGetter == null) return false;
                 var v = _mouseGetter();
-                mouse = new Vector2(v.x, Screen.height - v.y);
+                mouse = new Vector2(v.x, ReadScreenHeight() - v.y);
                 return true;
             }
             catch { return false; }
         }
+
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        private static int ReadScreenHeight() => Screen.height;
 
         public void Dispose()
         {

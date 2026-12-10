@@ -627,7 +627,7 @@ namespace ToysBadgeMod
                 if (_mouseGetter != null)
                 {
                     Vector3 v = _mouseGetter();
-                    pointer = new Vector2(v.x, Screen.height - v.y);
+                    pointer = new Vector2(v.x, ReadScreenHeightRaw() - v.y);
                     return true;
                 }
 
@@ -637,7 +637,7 @@ namespace ToysBadgeMod
                     if (raw is Vector3)
                     {
                         Vector3 v = (Vector3)raw;
-                        pointer = new Vector2(v.x, Screen.height - v.y);
+                        pointer = new Vector2(v.x, ReadScreenHeightRaw() - v.y);
                         return true;
                     }
                 }
@@ -868,12 +868,18 @@ namespace ToysBadgeMod
             {
                 if (_nativeTexture != null)
                 {
-                    UnityEngine.Object.Destroy(_nativeTexture);
+                    DestroyUnityObjectRaw(_nativeTexture);
                 }
             }
             catch { }
             _nativeTexture = null;
         }
+
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        private static int ReadScreenHeightRaw() => Screen.height;
+
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        private static void DestroyUnityObjectRaw(UnityEngine.Object obj) => UnityEngine.Object.Destroy(obj);
 
         private UIBattleInfoPanel FindPanel(float now)
         {

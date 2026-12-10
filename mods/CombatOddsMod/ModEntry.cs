@@ -557,7 +557,7 @@ namespace CombatOddsMod
                     if (hp == null || hp.RealChangeHp >= 0) continue;
                     string source = update.Cause.S + "#" + update.Cause.Id;
                     string eventKey = hp.PlayerId + "|" + source + "|" + hp.RealChangeHp + "|" + hp.OriHp + "|" + hp.CurrHp;
-                    float now = UnityEngine.Time.realtimeSinceStartup;
+                    float now = CesiumLoader.SDK.Engine.UnityTime.RealtimeSinceStartup;
                     if (_recentDamageEvents.TryGetValue(eventKey, out var seenAt) && now - seenAt < 0.5f) continue;
                     _recentDamageEvents[eventKey] = now;
                     if (now - _lastDamagePruneTime > 10f)

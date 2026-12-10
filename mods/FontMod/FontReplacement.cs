@@ -1319,12 +1319,15 @@ namespace FontMod
             try
             {
                 UnityEngine.Object uo = obj as UnityEngine.Object;
-                if (uo != null) UnityEngine.Object.Destroy(uo);
+                if (uo != null) DestroyUnityObjectRaw(uo);
             }
             catch
             {
             }
         }
+
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        private static void DestroyUnityObjectRaw(UnityEngine.Object obj) => UnityEngine.Object.Destroy(obj);
 
         private static string JsonString(string value)
         {

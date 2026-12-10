@@ -269,14 +269,14 @@ namespace ContentPatcherMod
                         Texture2D next = AssetGateway.CompositeTexture(current, croppedOverlay, toRect, mode, assetKey);
                         if (next != null)
                         {
-                            if (latestGenerated != null) UnityEngine.Object.Destroy(latestGenerated);
+                            if (latestGenerated != null) DestroyUnityObjectRaw(latestGenerated);
                             latestGenerated = next;
                             current = next;
                         }
                     }
                     finally
                     {
-                        if (createdCrop && croppedOverlay != null) UnityEngine.Object.Destroy(croppedOverlay);
+                        if (createdCrop && croppedOverlay != null) DestroyUnityObjectRaw(croppedOverlay);
                         if (!overlayN.disposed)
                         {
                             overlayN.destroyMethod = DestroyMethod.Destroy;
@@ -386,11 +386,14 @@ namespace ContentPatcherMod
             {
                 try
                 {
-                    if (_ownedUnityTextures[i] != null) UnityEngine.Object.Destroy(_ownedUnityTextures[i]);
+                    if (_ownedUnityTextures[i] != null) DestroyUnityObjectRaw(_ownedUnityTextures[i]);
                 }
                 catch { }
             }
             _ownedUnityTextures.Clear();
         }
+
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        private static void DestroyUnityObjectRaw(UnityEngine.Object obj) => UnityEngine.Object.Destroy(obj);
     }
 }

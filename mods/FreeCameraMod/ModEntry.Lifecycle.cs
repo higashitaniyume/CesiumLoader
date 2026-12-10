@@ -132,7 +132,7 @@ namespace FreeCameraMod
                 // ---- 安卓触摸: 捏合缩放 + 单指拖动旋转(手机上没有滚轮和方向键) ----
                 HandleTouchInput();
 
-                if (_active) _lastFollowInteractionAt = UnityEngine.Time.realtimeSinceStartup;
+                if (_active) _lastFollowInteractionAt = CesiumLoader.SDK.Engine.UnityTime.RealtimeSinceStartup;
             }
             catch (Exception e)
             {

@@ -417,7 +417,7 @@ namespace CombatOddsMod
                 {
                     _scaleLogged = true;
                     SdkLog.Info("CombatOdds", "[hud] 轮询坐标参考: contentScaleFactor=" + GRoot.contentScaleFactor
-                        + " 屏幕=" + Screen.width + "x" + Screen.height);
+                        + " 屏幕=" + ReadScreenWidth() + "x" + ReadScreenHeight());
                 }
 
                 var hit = HitBox(UnityPointer());
@@ -459,13 +459,19 @@ namespace CombatOddsMod
                 object raw = _mouseProp.GetValue(null);
                 if (!(raw is Vector3 m)) return new Vector2(-1f, -1f);
 
-                var p = new Vector2(m.x, Screen.height - m.y);   // 左下原点 → 左上原点
+                var p = new Vector2(m.x, ReadScreenHeight() - m.y);   // 左下原点 → 左上原点
                 float cs = GRoot.contentScaleFactor;
                 if (cs > 0f && (cs < 0.999f || cs > 1.001f)) { p.x /= cs; p.y /= cs; }
                 return p;
             }
             catch { return new Vector2(-1f, -1f); }
         }
+
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        private static int ReadScreenWidth() => Screen.width;
+
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        private static int ReadScreenHeight() => Screen.height;
 
         private int _pollCount;
         private Vector2 _lastDiagPointer = new Vector2(-9999f, -9999f);

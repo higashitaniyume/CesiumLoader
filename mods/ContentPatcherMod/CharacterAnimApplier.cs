@@ -400,7 +400,7 @@ namespace ContentPatcherMod
                             float py = f.HasPivot ? f.PivotY : e.PivotY;
                             float ppu = (e.PixelsPerUnit > 0f ? e.PixelsPerUnit : 100f) / (e.Scale > 0f ? e.Scale : 1f);
                             var sp = Sprite.Create(tex, new Rect(f.X, unityY, f.Width, f.Height), new Vector2(px, py), ppu, 0, SpriteMeshType.FullRect);
-                            sp.name = "CP_" + p.Pack.Manifest.Id + "_" + f.Name;
+                            SetObjectNameRaw(sp, "CP_" + p.Pack.Manifest.Id + "_" + f.Name);
                             _ownedSprites.Add(sp);
                             result.Add(sp);
                         }
@@ -429,7 +429,7 @@ namespace ContentPatcherMod
                         if (!(nTex?.nativeTexture is Texture2D tex)) continue;
                         _ownedTextures.Add(tex);
                         var sp = Sprite.Create(tex, new Rect(0, 0, tex.width, tex.height), pivot, ppu, 0, SpriteMeshType.FullRect);
-                        sp.name = "CP_Frame_" + i;
+                        SetObjectNameRaw(sp, "CP_Frame_" + i);
                         _ownedSprites.Add(sp);
                         result.Add(sp);
                     }
@@ -537,15 +537,21 @@ namespace ContentPatcherMod
 
             for (int i = 0; i < _ownedSprites.Count; i++)
             {
-                try { if (_ownedSprites[i] != null) UnityEngine.Object.Destroy(_ownedSprites[i]); } catch { }
+                try { if (_ownedSprites[i] != null) DestroyUnityObjectRaw(_ownedSprites[i]); } catch { }
             }
             _ownedSprites.Clear();
 
             for (int i = 0; i < _ownedTextures.Count; i++)
             {
-                try { if (_ownedTextures[i] != null) UnityEngine.Object.Destroy(_ownedTextures[i]); } catch { }
+                try { if (_ownedTextures[i] != null) DestroyUnityObjectRaw(_ownedTextures[i]); } catch { }
             }
             _ownedTextures.Clear();
         }
+
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        private static void SetObjectNameRaw(UnityEngine.Object obj, string name) => obj.name = name;
+
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        private static void DestroyUnityObjectRaw(UnityEngine.Object obj) => UnityEngine.Object.Destroy(obj);
     }
 }

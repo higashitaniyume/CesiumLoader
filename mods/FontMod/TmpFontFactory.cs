@@ -35,12 +35,15 @@ namespace FontMod
             try
             {
                 UnityEngine.Object uo = obj as UnityEngine.Object;
-                if (uo != null) UnityEngine.Object.Destroy(uo);
+                if (uo != null) DestroyUnityObjectRaw(uo);
             }
             catch
             {
             }
         }
+
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        private static void DestroyUnityObjectRaw(UnityEngine.Object obj) => UnityEngine.Object.Destroy(obj);
     }
 
     /// <summary>
@@ -414,7 +417,7 @@ namespace FontMod
                             + ", atlas=" + (atlasTex == null ? "null" : (atlasTex.width + "x" + atlasTex.height)));
                     }
                     UnityEngine.Object uo = tmpAsset as UnityEngine.Object;
-                    if (uo != null) UnityEngine.Object.Destroy(uo);
+                    if (uo != null) DestroyUnityObjectSafe(uo);
                     return null;
                 }
 
@@ -990,6 +993,9 @@ namespace FontMod
             if (delta < 0) delta = 0;
             return delta / 10000L;
         }
+
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        private static void DestroyUnityObjectSafe(UnityEngine.Object obj) => UnityEngine.Object.Destroy(obj);
 
         private static void SetHideFlags(object obj)
         {

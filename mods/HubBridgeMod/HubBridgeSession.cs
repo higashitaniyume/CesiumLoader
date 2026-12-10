@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Reflection;
 using CesiumLoader.SDK.Configuration;
+using CesiumLoader.SDK.Gameplay;
 using CesiumLoader.SDK.Logging;
 using CesiumLoader.SDK.Mods;
 using Core;
@@ -56,11 +57,8 @@ namespace HubBridgeMod
         private float _pendingCreateDeadline;
         private bool _stopped;
         private bool _warnedHttpMissing;
-
-        // GameFinishS2C 回调包装（与 SDK HookSlot 同款的幂等保护，确保不断游戏链）
-        private object _hookedRpcOwner;
-        private GameFinishS2CRPC.OnGameFinishS2CServerDelegate _wrappedGameFinish;
-        private GameFinishS2CRPC.OnGameFinishS2CServerDelegate _originalGameFinish;
+        private bool _gameFinishSubscribed;
+        private ModLogger _lastLog;
 
         public HubBridgeSession(string modsDir)
         {
@@ -333,57 +331,24 @@ namespace HubBridgeMod
 
         private void EnsureGameFinishHook(ModLogger log)
         {
-            try
-            {
-                if (!MonoSingletonProvider<NetManager>.hasInstance) return;
-                NetManager netInst = MonoSingletonProvider<NetManager>.inst;
-                RPCMsgManager rpcMgr = netInst != null ? netInst.RPC : null;
-                GameFinishS2CRPC rpc = rpcMgr != null ? rpcMgr.GameFinishS2C : null;
-                if (rpc == null) return;
-
-                var current = rpc.OnGameFinishS2CServerCallBackAsync;
-                if (current == null) return;
-                if (_wrappedGameFinish != null && ReferenceEquals(current, _wrappedGameFinish)) return;
-                if (_wrappedGameFinish != null && ReferenceEquals(_hookedRpcOwner, rpc) && !ReferenceEquals(current, _originalGameFinish))
-                {
-                    // 其它订阅者在我们的包装之上又套了一层，不再重复包裹。
-                    return;
-                }
-
-                GameFinishS2CRPC.OnGameFinishS2CServerDelegate original = current;
-                GameFinishS2CRPC.OnGameFinishS2CServerDelegate wrapped = (model, errId, isDispatch) =>
-                {
-                    ModCallbackGuard.Run("HubBridge/GameFinish", () => CaptureGameFinish(model, errId, log));
-                    if (original != null) return original(model, errId, isDispatch);
-                    return UniTask.CompletedTask;
-                };
-
-                _originalGameFinish = original;
-                _wrappedGameFinish = wrapped;
-                _hookedRpcOwner = rpc;
-                rpc.OnGameFinishS2CServerCallBackAsync = wrapped;
-            }
-            catch (Exception ex)
-            {
-                log?.Warn("挂载 GameFinishS2C 回调失败: " + ex.Message);
-            }
+            _lastLog = log;
+            if (_gameFinishSubscribed) return;
+            _gameFinishSubscribed = true;
+            GameEvents.GameFinishReceived += OnGameFinishReceived;
+            GameEvents.StartAutoHook();
         }
 
         private void RestoreGameFinishHook()
         {
-            try
-            {
-                GameFinishS2CRPC rpc = _hookedRpcOwner as GameFinishS2CRPC;
-                if (rpc != null && _wrappedGameFinish != null && ReferenceEquals(rpc.OnGameFinishS2CServerCallBackAsync, _wrappedGameFinish))
-                {
-                    rpc.OnGameFinishS2CServerCallBackAsync = _originalGameFinish;
-                }
-            }
-            catch { }
+            if (!_gameFinishSubscribed) return;
+            _gameFinishSubscribed = false;
+            GameEvents.GameFinishReceived -= OnGameFinishReceived;
+        }
 
-            _wrappedGameFinish = null;
-            _originalGameFinish = null;
-            _hookedRpcOwner = null;
+        private void OnGameFinishReceived(GameFinishS2C model, int errId)
+        {
+            if (_stopped) return;
+            ModCallbackGuard.Run("HubBridge/GameFinish", () => CaptureGameFinish(model, errId, _lastLog));
         }
 
         private void CaptureGameFinish(GameFinishS2C model, int errId, ModLogger log)

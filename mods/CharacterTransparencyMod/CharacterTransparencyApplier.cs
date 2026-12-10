@@ -44,7 +44,7 @@ namespace CharacterTransparencyMod
                     {
                         var pd = pds[i];
                         var ch = pd != null ? pd.CharacterInst : null;
-                        if (ch != null && ch.gameObject != null && ch.gameObject.activeInHierarchy)
+                        if (ch != null && ch.gameObject != null && ReadActiveInHierarchy(ch.gameObject))
                         {
                             ApplyToCharacter(ch, targetAlpha);
                         }
@@ -65,7 +65,7 @@ namespace CharacterTransparencyMod
                         for (int i = 0; i < animators.Length; i++)
                         {
                             var anim = animators[i];
-                            if (anim == null || anim.gameObject == null || !anim.gameObject.activeInHierarchy) continue;
+                            if (anim == null || anim.gameObject == null || !ReadActiveInHierarchy(anim.gameObject)) continue;
                             if (anim.owner != null)
                             {
                                 ApplyToCharacter(anim.owner, targetAlpha);
@@ -83,6 +83,9 @@ namespace CharacterTransparencyMod
             // 3. 保持已跟踪的渲染器 alpha 为目标值（应对动画或帧刷新重置 color 的情况）
             MaintainTrackedAlphas(targetAlpha);
         }
+
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        private static bool ReadActiveInHierarchy(GameObject go) => go.activeInHierarchy;
 
         /// <summary>
         /// 仅维持已跟踪渲染器的透明度（用于 LateUpdate 避免重复全量遍历与 GetComponentsInChildren 产生 GC 压力）。

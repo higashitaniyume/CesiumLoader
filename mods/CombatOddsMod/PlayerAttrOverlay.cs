@@ -192,7 +192,7 @@ namespace CombatOddsMod
                         if (_hoverId == id) HideTip();
                         continue;
                     }
-                    pos.y = Screen.height - pos.y;
+                    pos.y = ReadScreenHeight() - pos.y;
                     var screenPoint = new Vector2(pos.x, pos.y);
                     var local = container.GlobalToLocal(screenPoint);
                     // 可见范围要在 GRoot 坐标系比较，不能把容器局部坐标与 root 尺寸混用。
@@ -205,7 +205,7 @@ namespace CombatOddsMod
 
                     // 数值: 只在 0.2s 节流窗口内重算评估/移速/文本; 位置/可见性仍每帧更新,
                     // 避免每帧做 ReadAtkInput/Evaluate + 字符串排版。
-                    bool needData = Time.realtimeSinceStartup >= _nextDataAt;
+                    bool needData = CesiumLoader.SDK.Engine.UnityTime.RealtimeSinceStartup >= _nextDataAt;
                     int atk = player.Property.ATK != null ? player.Property.ATK.Value : 0;
                     int def = player.Property.DEF != null ? player.Property.DEF.Value : 0;
                     int hp = player.Property.HP != null ? player.Property.HP.Value : 0;
@@ -259,7 +259,8 @@ namespace CombatOddsMod
                 foreach (var pair in _entries) if (!_active.Contains(pair.Key)) _stale.Add(pair.Key);
                 foreach (long id in _stale) Hide(id);
                 RaiseEntries(container);
-                if (Time.realtimeSinceStartup >= _nextDataAt) _nextDataAt = Time.realtimeSinceStartup + 0.2f;
+                float nowRt = CesiumLoader.SDK.Engine.UnityTime.RealtimeSinceStartup;
+                if (nowRt >= _nextDataAt) _nextDataAt = nowRt + 0.2f;
             }
             catch (Exception e) { SdkLog.Warn("CombatOdds", "更新棋盘玩家攻防显示失败: " + e.Message); }
         }
@@ -404,7 +405,7 @@ namespace CombatOddsMod
                     try
                     {
                         var point = _readMousePosition();
-                        return new Vector2(point.x, Screen.height - point.y);
+                        return new Vector2(point.x, ReadScreenHeight() - point.y);
                     }
                     catch { }
                 }
@@ -414,12 +415,15 @@ namespace CombatOddsMod
                 if (raw is Vector3 p)
                 {
                     // GlobalToLocal 接收 Stage 全局坐标；这里只翻转 Y，不预先除 UI 缩放。
-                    return new Vector2(p.x, Screen.height - p.y);
+                    return new Vector2(p.x, ReadScreenHeight() - p.y);
                 }
             }
             catch { }
             return Stage.inst.touchPosition;
         }
+
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        private static int ReadScreenHeight() => Screen.height;
 
         private void ShowTip(Entry entry)
         {
