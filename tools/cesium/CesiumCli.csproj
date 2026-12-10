@@ -13,7 +13,7 @@
 
     <!-- NuGet 包元数据 -->
     <PackageId>apcsm</PackageId>
-    <Version>4.2.5</Version>
+    <Version>4.2.6</Version>
     <Authors>higashitaniyume, ClassicByte</Authors>
     <Company>Hiynet.com</Company>
     <Description>CesiumLoader CLI tool (apcsm) for Astral Party mod development, validation, deployment, and packaging.</Description>
