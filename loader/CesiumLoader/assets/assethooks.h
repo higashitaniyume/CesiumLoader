@@ -6,7 +6,7 @@ namespace cesium::assets
 {
 
 // 安装 Windows 原生层 AOT 资源拦截钩子:
-//   - AK.Wwise.Unity.API.dll :: AkSoundEngine.PostEvent (2 参 / 5 参)
+//   - AK.Wwise.Unity.API.dll :: AkSoundEngine.PostEvent (uint/string × 2 参/5 参 GameObject 重载)
 //   - CriMw.CriWare.Assets.Runtime.dll :: CriManaPlayerExtentionForAsset.SetAsset
 // 命中后通过 il2cpp_runtime_invoke 转发至 CesiumLoader.SDK.Assets.AssetGateway。
 // 必须在 CesiumLoader.SDK.dll 加载完成之后、mod 入口执行之前调用。

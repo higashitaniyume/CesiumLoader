@@ -52,6 +52,7 @@ namespace CesiumLoader.SDK.Audio
         private static bool _cycleBreakLogged;
         [ThreadStatic] private static bool _inOriginalPlaySoundInvoke;
         internal static bool IsInOriginalPlaySoundInvoke => _inOriginalPlaySoundInvoke;
+        internal static bool HasSoundListeners => _beforeSoundPlay != null || _afterSoundPlay != null || _beforeBgmPlay != null;
         [ThreadStatic] private static int _soundCallbackDepth;
         private static bool _autoHookStarted;
         private static int _interceptedCount;

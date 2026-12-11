@@ -318,6 +318,11 @@ namespace CesiumLoader.SDK.Assets
             _nativeHooksActive = true;
             if (wwiseEventId == 0 || _audioDispatchDepth > 3) return false;
 
+            bool hasInterceptors;
+            lock (_gate) hasInterceptors = _audioInterceptors.Count > 0;
+            if (!hasInterceptors && !AudioService.HasRules && !AudioEvents.HasSoundListeners)
+                return false;
+
             EnsureAudioEventMap();
             if (_bgmWwiseEventIds != null && _bgmWwiseEventIds.Contains(wwiseEventId))
             {
@@ -854,6 +859,37 @@ namespace CesiumLoader.SDK.Assets
         // Wwise 映射与 CRIWARE 视频控制
         // =====================================================================
 
+        /// <summary>计算 Wwise 标准事件名哈希（FNV-1 32-bit，小写 ASCII）。</summary>
+        public static uint ComputeWwiseEventHash(string eventName)
+        {
+            if (string.IsNullOrEmpty(eventName)) return 0u;
+            uint h = 2166136261u;
+            for (int i = 0; i < eventName.Length; i++)
+            {
+                char ch = eventName[i];
+                if (ch >= 'A' && ch <= 'Z') ch = (char)(ch - 'A' + 'a');
+                h = unchecked(h * 16777619u) ^ (byte)(ch & 0xFF);
+            }
+            return h;
+        }
+
+        internal static void ResetAudioEventMapForTesting()
+        {
+            _audioMapBuilt = false;
+            _wwiseIdToConfigId = null;
+            _bgmWwiseEventIds = null;
+        }
+
+        internal static bool LoadAudioEventMapFromConfig(object audioCfg)
+        {
+            if (!TryBuildAudioEventMap(audioCfg, out var map, out var bgmSet))
+                return false;
+            _wwiseIdToConfigId = map;
+            _bgmWwiseEventIds = bgmSet;
+            _audioMapBuilt = true;
+            return true;
+        }
+
         private static void EnsureAudioEventMap()
         {
             if (_audioMapBuilt) return;
@@ -863,58 +899,119 @@ namespace CesiumLoader.SDK.Assets
                 var audioProp = staticCfg?.GetProperty("Audio", BindingFlags.Public | BindingFlags.Static);
                 var audioCfg = audioProp?.GetValue(null, null);
                 if (audioCfg == null) return;
+                LoadAudioEventMapFromConfig(audioCfg);
+            }
+            catch { }
+        }
 
-                var eventDictProp = audioCfg.GetType().GetProperty("EventDict");
-                var eventDict = eventDictProp?.GetValue(audioCfg, null) as IDictionary;
-                if (eventDict == null || eventDict.Count == 0) return;
+        internal static bool TryBuildAudioEventMap(object audioCfg, out Dictionary<uint, int> wwiseToConfig, out HashSet<uint> bgmEvents)
+        {
+            wwiseToConfig = null;
+            bgmEvents = null;
+            if (audioCfg == null) return false;
+
+            try
+            {
+                var cfgType = audioCfg.GetType();
+                var eventDict = cfgType.GetProperty("EventDict")?.GetValue(audioCfg, null) as IDictionary;
+                if (eventDict == null || eventDict.Count == 0) return false;
 
                 var map = new Dictionary<uint, int>(eventDict.Count);
                 foreach (DictionaryEntry de in eventDict)
                 {
-                    int cfgId = Convert.ToInt32(de.Key);
+                    int cfgId = ToIntSafe(de.Key);
                     var item = de.Value;
                     if (item == null) continue;
-                    var eidObj = item.GetType().GetProperty("EventID")?.GetValue(item, null);
-                    if (eidObj == null) continue;
-                    uint eid = Convert.ToUInt32(eidObj);
+                    uint eid = ReadUIntProperty(item, "EventID");
                     if (eid != 0 && !map.ContainsKey(eid)) map[eid] = cfgId;
                 }
 
                 var bgmSet = new HashSet<uint>();
-                var bgmDict = audioCfg.GetType().GetProperty("BgmDict")?.GetValue(audioCfg, null) as IDictionary;
+                // 游戏的 AudioConfigure 中 BGM 播放/停止事件配置在 BankDict (AudioBankConfigure.PlayEventId / StopEventId)
+                var bankDict = cfgType.GetProperty("BankDict")?.GetValue(audioCfg, null) as IDictionary;
+                if (bankDict != null)
+                {
+                    foreach (DictionaryEntry de in bankDict)
+                    {
+                        var item = de.Value;
+                        if (item == null) continue;
+                        AddBgmEventFromConfig(item, "PlayEventId", bgmSet, eventDict);
+                        AddBgmEventFromConfig(item, "StopEventId", bgmSet, eventDict);
+                        AddBgmEventFromConfig(item, "PlayEventID", bgmSet, eventDict);
+                        AddBgmEventFromConfig(item, "StopEventID", bgmSet, eventDict);
+                    }
+                }
+
+                // 兼容历史/自定义结构直接在 BGMDict/BgmDict 上挂 PlayEventId 的情形
+                var bgmDict = (cfgType.GetProperty("BGMDict") ?? cfgType.GetProperty("BgmDict"))?.GetValue(audioCfg, null) as IDictionary;
                 if (bgmDict != null)
                 {
                     foreach (DictionaryEntry de in bgmDict)
                     {
                         var item = de.Value;
                         if (item == null) continue;
-                        AddEventFromConfig(map, item, "PlayEventID", bgmSet, eventDict);
-                        AddEventFromConfig(map, item, "StopEventID", bgmSet, eventDict);
+                        AddBgmEventFromConfig(item, "PlayEventId", bgmSet, eventDict);
+                        AddBgmEventFromConfig(item, "StopEventId", bgmSet, eventDict);
+                        AddBgmEventFromConfig(item, "PlayEventID", bgmSet, eventDict);
+                        AddBgmEventFromConfig(item, "StopEventID", bgmSet, eventDict);
                     }
                 }
 
-                _wwiseIdToConfigId = map;
-                _bgmWwiseEventIds = bgmSet;
-                _audioMapBuilt = true;
+                wwiseToConfig = map;
+                bgmEvents = bgmSet;
+                return true;
             }
-            catch { }
+            catch
+            {
+                return false;
+            }
         }
 
-        private static void AddEventFromConfig(Dictionary<uint, int> map, object item, string propName, HashSet<uint> target, IDictionary eventDict)
+        private static void AddBgmEventFromConfig(object item, string propName, HashSet<uint> target, IDictionary eventDict)
         {
             try
             {
                 var val = item.GetType().GetProperty(propName)?.GetValue(item, null);
                 if (val == null) return;
-                int cfgId = Convert.ToInt32(val);
+                int cfgId = ToIntSafe(val);
                 if (cfgId != 0 && eventDict.Contains(cfgId))
                 {
                     var ev = eventDict[cfgId];
-                    var eidObj = ev?.GetType().GetProperty("EventID")?.GetValue(ev, null);
-                    if (eidObj != null) target.Add(Convert.ToUInt32(eidObj));
+                    uint eid = ReadUIntProperty(ev, "EventID");
+                    if (eid != 0) target.Add(eid);
                 }
             }
             catch { }
+        }
+
+        private static int ToIntSafe(object value)
+        {
+            if (value == null) return 0;
+            try
+            {
+                if (value is int i) return i;
+                if (value is uint u) return unchecked((int)u);
+                if (value is long l) return unchecked((int)l);
+                if (value is ulong ul) return unchecked((int)ul);
+                return Convert.ToInt32(value);
+            }
+            catch { return 0; }
+        }
+
+        private static uint ReadUIntProperty(object item, string propName)
+        {
+            if (item == null) return 0u;
+            try
+            {
+                var val = item.GetType().GetProperty(propName)?.GetValue(item, null);
+                if (val == null) return 0u;
+                if (val is uint u) return u;
+                if (val is int i) return unchecked((uint)i);
+                if (val is ulong ul) return unchecked((uint)ul);
+                if (val is long l) return unchecked((uint)l);
+                return Convert.ToUInt32(val);
+            }
+            catch { return 0u; }
         }
 
         private static void EnsureCriReflection()

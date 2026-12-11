@@ -27,6 +27,7 @@ namespace ContentPatcherMod
 
         private readonly Dictionary<int, AudioBinding> _byConfigId = new Dictionary<int, AudioBinding>();
         private readonly Dictionary<string, AudioBinding> _byName = new Dictionary<string, AudioBinding>(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<uint, AudioBinding> _byWwiseHash = new Dictionary<uint, AudioBinding>();
         private readonly List<int> _registeredConfigIds = new List<int>();
         private readonly List<string> _registeredEventNames = new List<string>();
         private readonly Dictionary<string, object> _clipCache = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);
@@ -103,6 +104,8 @@ namespace ContentPatcherMod
                 {
                     binding.EventName = key;
                     _byName[key] = binding;
+                    uint hash = AssetGateway.ComputeWwiseEventHash(key);
+                    if (hash != 0u) _byWwiseHash[hash] = binding;
                 }
             }
 
@@ -136,6 +139,10 @@ namespace ContentPatcherMod
         private bool OnAudioGatewayEvent(AudioEventContext ctx)
         {
             if (ctx == null) return false;
+            // BGM 由 AudioEvents 监视状态机按循环与挂起/恢复语义接管，避免在这里被当作一次性音效拦截。
+            if (ctx.ConfigId > 0 && (AudioEvents.IsBgmEvent(ctx.ConfigId) || AudioEvents.IsBgmStopEvent(ctx.ConfigId)))
+                return false;
+
             AudioBinding binding = null;
             if (ctx.ConfigId > 0) _byConfigId.TryGetValue(ctx.ConfigId, out binding);
             if (binding == null && ctx.ConfigId > 0)
@@ -143,6 +150,8 @@ namespace ContentPatcherMod
                 if (StaticConfigure.Audio?.EventDict != null && StaticConfigure.Audio.EventDict.TryGetValue(ctx.ConfigId, out var ev) && !string.IsNullOrEmpty(ev.EventName))
                     _byName.TryGetValue(ev.EventName, out binding);
             }
+            if (binding == null && ctx.WwiseEventId != 0u)
+                _byWwiseHash.TryGetValue(ctx.WwiseEventId, out binding);
             if (binding == null) return false;
 
             if (!binding.MuteOnly && binding.Clip != null)
@@ -171,6 +180,7 @@ namespace ContentPatcherMod
             _registeredEventNames.Clear();
             _byConfigId.Clear();
             _byName.Clear();
+            _byWwiseHash.Clear();
             _clipCache.Clear();
         }
     }
