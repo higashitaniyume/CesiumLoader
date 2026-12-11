@@ -39,7 +39,7 @@ namespace UpdateNoticeMod
     public sealed class UpdateNoticeController : ModBase
     {
         public override string Name { get { return "加载器更新提示"; } }
-        public override string Version { get { return "1.1.0"; } }
+        public override string Version { get { return "1.2.0"; } }
         public override string Author { get { return "CesiumLoader"; } }
 
         /// <summary>状态文件轮询间隔（秒）。文件 < 2 KB，读一次的成本可以忽略。</summary>

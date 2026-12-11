@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 using System.Text;
 using CesiumLoader.SDK.Logging;
 using CesiumLoader.SDK.Updates;
@@ -9,24 +10,55 @@ using UnityEngine;
 namespace UpdateNoticeMod
 {
     /// <summary>
-    /// 更新提示面板（uGUI，经 SDK 的 <see cref="WidgetService"/> 反射创建）。
+    /// 更新提示详情弹窗（uGUI，经 SDK 的 <see cref="WidgetService"/> 反射创建）。
     ///
-    /// 为什么用 WidgetService 而不是游戏的 FairyGUI：
-    ///   - 这个面板要在**登录界面**就能出现（那时游戏 UI 还没建好），uGUI 独立 Canvas 最省事；
-    ///   - 不引用任何游戏类型/资源图集，游戏更新后不会因为 UI 包改版而崩；
-    ///   - 层级固定在 3000，压在游戏 UI 之上，但只让按钮接收点击（面板本体不挡游戏操作）。
+    /// 视觉语言与 <see cref="UpdateToast"/> 保持统一：
+    ///   - 白色圆角卡片 + 双层柔和阴影 + 1px 浅灰描边 + 轻微屏幕压暗遮罩；
+    ///   - 左上角同款圆环状态图标（更新/最新为绿色对勾，失败为红色感叹号，关闭为灰色横杠）+ 左对齐标题与版本副标题 + 右上角 × 关闭；
+    ///   - 中部浅灰圆角信息卡片承载版本标签、日期与更新说明；
+    ///   - 右下角主次分明的操作按钮（主操作沿用 Toast 同款翡翠绿，次操作为浅灰圆角按钮），底部配同款 3px 状态强调条。
     ///
-    /// 坐标是 CanvasScaler 的参考分辨率（1920×1080）下的像素，面板固定在屏幕中心。
+    /// 坐标基于 CanvasScaler 参考分辨率（1920×1080），面板居中显示，仅按钮接收点击。
     /// </summary>
     internal sealed class UpdatePanel : IDisposable
     {
         private const int SortingOrder = 3000;
-        private const float PanelWidth = 640f;
-        private const float PanelHeight = 380f;
-        private const float ButtonWidth = 180f;
-        private const float ButtonHeight = 44f;
-        private const float ButtonGap = 14f;
-        private const float ButtonBottomOffset = 56f;
+        private const float PanelWidth = 560f;
+        private const float PanelHeight = 368f;
+        private const float SidePadding = 24f;
+        private const float ContentWidth = PanelWidth - SidePadding * 2f;
+
+        private const float ButtonWidth = 132f;
+        private const float ButtonHeight = 40f;
+        private const float ButtonGap = 10f;
+        private const float ButtonBottomOffset = 50f;
+
+        /// <summary>正文区一行的最大显示列数（14px 字号、480px 宽，中文 2 列、ASCII 1 列）。</summary>
+        private const int MaxNoteColumns = 64;
+
+        // 视觉色板：与 UpdateToast.cs 严格统一
+        private static readonly Color Green = new Color(0.20f, 0.72f, 0.38f, 1f);
+        private static readonly Color GreenSoft = new Color(0.91f, 0.97f, 0.93f, 1f);
+        private static readonly Color ErrorRed = new Color(0.86f, 0.28f, 0.26f, 1f);
+        private static readonly Color ErrorSoft = new Color(0.99f, 0.93f, 0.93f, 1f);
+        private static readonly Color MutedAccent = new Color(0.50f, 0.54f, 0.60f, 1f);
+        private static readonly Color MutedSoft = new Color(0.94f, 0.95f, 0.96f, 1f);
+
+        private static readonly Color ScrimColor = new Color(0.06f, 0.08f, 0.12f, 0.22f);
+        private static readonly Color CardColor = new Color(1f, 1f, 1f, 0.985f);
+        private static readonly Color CardBorderColor = new Color(0.88f, 0.90f, 0.93f, 0.96f);
+        private static readonly Color DividerColor = new Color(0.91f, 0.92f, 0.94f, 1f);
+        private static readonly Color SurfaceMutedColor = new Color(0.96f, 0.97f, 0.985f, 1f);
+        private static readonly Color SurfaceBorderColor = new Color(0.90f, 0.92f, 0.95f, 1f);
+
+        private static readonly Color TitleColor = new Color(0.13f, 0.14f, 0.17f, 1f);
+        private static readonly Color BodyColor = new Color(0.24f, 0.27f, 0.32f, 1f);
+        private static readonly Color SubtitleColor = new Color(0.42f, 0.45f, 0.50f, 1f);
+        private static readonly Color HintColor = new Color(0.55f, 0.58f, 0.64f, 1f);
+        private static readonly Color CloseColor = new Color(0.50f, 0.52f, 0.56f, 1f);
+
+        private static readonly Color SecondaryBtnBg = new Color(0.93f, 0.94f, 0.96f, 1f);
+        private static readonly Color SubtleBtnBg = new Color(0.95f, 0.96f, 0.975f, 1f);
 
         private readonly ModLogger _log;
         private readonly Action _openPage;
@@ -35,13 +67,20 @@ namespace UpdateNoticeMod
         private readonly Action _dismiss;
 
         private readonly List<ButtonSlot> _slots = new List<ButtonSlot>();
+        private readonly List<WidgetHandle> _checkGlyphParts = new List<WidgetHandle>();
+        private readonly List<WidgetHandle> _errorGlyphParts = new List<WidgetHandle>();
+        private readonly List<WidgetHandle> _disabledGlyphParts = new List<WidgetHandle>();
 
         private WidgetScope _scope;
-        private WidgetHandle _panel;
+        private WidgetHandle _root;
+        private WidgetHandle _card;
+        private WidgetHandle _iconHalo;
+        private WidgetHandle _iconRing;
         private WidgetHandle _title;
         private WidgetHandle _version;
         private WidgetHandle _notes;
         private WidgetHandle _hint;
+        private WidgetHandle _bottomBar;
 
         private ButtonSlot _openSlot;
         private ButtonSlot _ignoreSlot;
@@ -51,6 +90,8 @@ namespace UpdateNoticeMod
         private bool _built;
         private bool _disposed;
         private bool _warnedUnavailable;
+
+        private enum VisualTone { Success, Error, Muted }
 
         public UpdatePanel(ModLogger log, Action openPage, Action ignoreVersion, Action retry, Action dismiss)
         {
@@ -69,7 +110,7 @@ namespace UpdateNoticeMod
         /// </summary>
         public bool NeedsRebuild
         {
-            get { return _built && (_panel == null || !_panel.IsAlive); }
+            get { return _built && (_root == null || !_root.IsAlive); }
         }
 
         // =====================================================================
@@ -81,7 +122,7 @@ namespace UpdateNoticeMod
             if (_disposed) return false;
             if (_built)
             {
-                if (_panel != null && _panel.IsAlive) return true;
+                if (_root != null && _root.IsAlive) return true;
 
                 // 场景切换/容器销毁把 Canvas 带走了：清句柄重建，否则之后按 F8 只会看到空气。
                 _log.Info("面板画布已随场景销毁，重建一次");
@@ -106,68 +147,134 @@ namespace UpdateNoticeMod
                 _log.Warn("面板构建失败：Canvas 创建失败");
                 return false;
             }
-            WidgetService.EnsureEventSystem();   // 按钮点击需要 EventSystem，没有才会建
+            WidgetService.EnsureEventSystem();
 
-            _panel = WidgetService.Panel(canvas.Rect, new Color(0.055f, 0.07f, 0.105f, 0.95f), rounded: true);
-            if (_panel == null)
+            // 轻微压暗背景（默认 raycastTarget=false，不拦截游戏操作），让浅色卡片在亮色场景下同样清晰。
+            _root = WidgetService.Panel(canvas.Rect, ScrimColor, rounded: false);
+            if (_root == null)
             {
-                _log.Warn("面板构建失败：Panel 创建失败");
+                _log.Warn("面板构建失败：根节点创建失败");
                 return false;
             }
-            WidgetService.Place(_panel.Rect, WidgetAnchor.Center, Vector2.zero, new Vector2(PanelWidth, PanelHeight));
-            _scope.Track(_panel);
+            WidgetService.Stretch(_root.Rect);
+            _scope.Track(_root);
 
-            // 顶部强调条：一条细色带，和加载器控制台的品红标题呼应。
-            var accent = WidgetService.Panel(_panel.Rect, new Color(0.62f, 0.35f, 0.85f, 0.95f), rounded: true);
-            if (accent != null)
+            // 居中卡片容器（承载双层投影、1px 边框与白色圆角主体，结构对齐 UpdateToast）。
+            var cardHost = WidgetService.Panel(_root.Rect, new Color(0f, 0f, 0f, 0f), rounded: false);
+            if (cardHost == null)
             {
-                WidgetService.Place(accent.Rect, WidgetAnchor.Top, new Vector2(0f, -7f),
-                    new Vector2(PanelWidth - 40f, 4f));
-                _scope.Track(accent);
+                _log.Warn("面板构建失败：卡片容器创建失败");
+                return false;
+            }
+            WidgetService.Place(cardHost.Rect, WidgetAnchor.Center, Vector2.zero, new Vector2(PanelWidth, PanelHeight));
+
+            BuildShadow(cardHost.Rect, new Vector2(-10f, -14f), new Vector2(10f, 4f), 0.07f);
+            BuildShadow(cardHost.Rect, new Vector2(-4f, -6f), new Vector2(4f, 2f), 0.11f);
+
+            var border = WidgetService.Panel(cardHost.Rect, CardBorderColor, rounded: true);
+            if (border != null)
+            {
+                WidgetService.Anchor(border.Rect, Vector2.zero, Vector2.one, new Vector2(-1f, -1f), new Vector2(1f, 1f));
             }
 
-            _title = WidgetService.Text(_panel.Rect, "加载器有新版本可用", 26, Color.white, WidgetAnchor.Top);
+            _card = WidgetService.Panel(cardHost.Rect, CardColor, rounded: true);
+            if (_card == null)
+            {
+                _log.Warn("面板构建失败：卡片主体创建失败");
+                return false;
+            }
+            WidgetService.Stretch(_card.Rect);
+
+            // 头部：状态圆环图标 + 左对齐标题/版本副标题 + 右上角 × 关闭按钮
+            BuildStatusIcon(_card.Rect);
+
+            _title = WidgetService.Text(_card.Rect, "", 20, TitleColor, WidgetAnchor.MiddleLeft);
             if (_title != null)
             {
-                WidgetService.Place(_title.Rect, WidgetAnchor.Top, new Vector2(0f, -24f),
-                    new Vector2(PanelWidth - 60f, 36f));
-                _scope.Track(_title);
+                WidgetService.Place(_title.Rect, WidgetAnchor.TopLeft, new Vector2(76f, -18f),
+                    new Vector2(PanelWidth - 76f - 56f, 28f));
             }
 
-            _version = WidgetService.Text(_panel.Rect, "", 19, new Color(0.78f, 0.86f, 1f, 1f), WidgetAnchor.Top);
+            _version = WidgetService.Text(_card.Rect, "", 14, SubtitleColor, WidgetAnchor.MiddleLeft);
             if (_version != null)
             {
-                WidgetService.Place(_version.Rect, WidgetAnchor.Top, new Vector2(0f, -64f),
-                    new Vector2(PanelWidth - 60f, 26f));
-                _scope.Track(_version);
-            }
-
-            _notes = WidgetService.Text(_panel.Rect, "", 15, new Color(0.88f, 0.9f, 0.96f, 1f), WidgetAnchor.TopLeft);
-            if (_notes != null)
-            {
-                WidgetService.Place(_notes.Rect, WidgetAnchor.Top, new Vector2(0f, -94f),
-                    new Vector2(PanelWidth - 80f, 104f));
-                _scope.Track(_notes);
-            }
-
-            _hint = WidgetService.Text(_panel.Rect, "", 13, new Color(0.68f, 0.7f, 0.78f, 1f), WidgetAnchor.Bottom);
-            if (_hint != null)
-            {
-                WidgetService.Place(_hint.Rect, WidgetAnchor.Bottom, new Vector2(0f, 18f),
-                    new Vector2(PanelWidth - 60f, 22f));
-                _scope.Track(_hint);
+                WidgetService.Place(_version.Rect, WidgetAnchor.TopLeft, new Vector2(76f, -48f),
+                    new Vector2(PanelWidth - 76f - 56f, 22f));
             }
 
             if (WidgetService.IsButtonAvailable)
             {
-                _openSlot = MakeButton("打开发布页", new Color(0.24f, 0.5f, 0.82f, 0.95f), _openPage);
-                _ignoreSlot = MakeButton("忽略此版本", new Color(0.24f, 0.26f, 0.32f, 0.95f), _ignoreVersion);
-                _retrySlot = MakeButton("立即重试", new Color(0.24f, 0.5f, 0.82f, 0.95f), _retry);
-                _closeSlot = MakeButton("稍后再看", new Color(0.2f, 0.22f, 0.27f, 0.95f), _dismiss);
+                var closeTop = WidgetService.Button(_card.Rect, new Color(1f, 1f, 1f, 0f), rounded: true);
+                if (closeTop != null)
+                {
+                    WidgetService.Place(closeTop.Rect, WidgetAnchor.TopRight, new Vector2(-16f, -16f), new Vector2(34f, 34f));
+                    var xLabel = WidgetService.Text(closeTop.Rect, "×", 22, CloseColor, WidgetAnchor.Center);
+                    if (xLabel != null) WidgetService.Stretch(xLabel.Rect);
+                    WidgetService.SetOnClick(closeTop.Rect, () =>
+                    {
+                        if (_disposed) return;
+                        if (_dismiss != null) _dismiss();
+                    });
+                }
+            }
+
+            // 头部细分隔线
+            var divider = WidgetService.Panel(_card.Rect, DividerColor, rounded: false);
+            if (divider != null)
+            {
+                WidgetService.Place(divider.Rect, WidgetAnchor.TopLeft, new Vector2(SidePadding, -84f),
+                    new Vector2(ContentWidth, 1f));
+            }
+
+            // 中部浅灰圆角信息卡片（带 1px 柔和描边），承载标签/日期与更新说明
+            var notesBorder = WidgetService.Panel(_card.Rect, SurfaceBorderColor, rounded: true);
+            if (notesBorder != null)
+            {
+                WidgetService.Place(notesBorder.Rect, WidgetAnchor.TopLeft, new Vector2(SidePadding - 1f, -99f),
+                    new Vector2(ContentWidth + 2f, 158f));
+            }
+
+            var notesBox = WidgetService.Panel(_card.Rect, SurfaceMutedColor, rounded: true);
+            if (notesBox != null)
+            {
+                WidgetService.Place(notesBox.Rect, WidgetAnchor.TopLeft, new Vector2(SidePadding, -100f),
+                    new Vector2(ContentWidth, 156f));
+
+                _notes = WidgetService.Text(notesBox.Rect, "", 14, BodyColor, WidgetAnchor.TopLeft);
+                if (_notes != null)
+                {
+                    WidgetService.Anchor(_notes.Rect, Vector2.zero, Vector2.one,
+                        new Vector2(16f, 12f), new Vector2(-16f, -12f));
+                }
+            }
+
+            // 底部按钮区（主操作翡翠绿 + 次操作浅灰圆角，与浅色卡片风格统一）
+            if (WidgetService.IsButtonAvailable)
+            {
+                _openSlot = MakeButton("<b>打开发布页</b>", Green, Color.white, _openPage);
+                _retrySlot = MakeButton("<b>立即重试</b>", Green, Color.white, _retry);
+                _ignoreSlot = MakeButton("忽略此版本", SubtleBtnBg, SubtitleColor, _ignoreVersion);
+                _closeSlot = MakeButton("稍后再看", SecondaryBtnBg, TitleColor, _dismiss);
             }
             else
             {
                 _log.Info("按钮控件不可用（uGUI Button 缺失），面板改用键盘操作提示");
+            }
+
+            // 底部辅助提示
+            _hint = WidgetService.Text(_card.Rect, "", 12, HintColor, WidgetAnchor.MiddleLeft);
+            if (_hint != null)
+            {
+                WidgetService.Place(_hint.Rect, WidgetAnchor.BottomLeft, new Vector2(SidePadding, 16f),
+                    new Vector2(ContentWidth, 20f));
+            }
+
+            // 底部 3px 圆角状态强调条：直接呼应 UpdateToast 底部的绿色细条
+            _bottomBar = WidgetService.Panel(_card.Rect, Green, rounded: true);
+            if (_bottomBar != null)
+            {
+                WidgetService.Place(_bottomBar.Rect, WidgetAnchor.BottomLeft, new Vector2(12f, 4f),
+                    new Vector2(PanelWidth - 24f, 3f));
             }
 
             SetActive(false);
@@ -177,50 +284,110 @@ namespace UpdateNoticeMod
             return true;
         }
 
+        private static void BuildShadow(RectTransform parent, Vector2 offsetMin, Vector2 offsetMax, float alpha)
+        {
+            var shadow = WidgetService.Panel(parent, new Color(0f, 0f, 0f, alpha), rounded: true);
+            if (shadow != null)
+            {
+                WidgetService.Anchor(shadow.Rect, Vector2.zero, Vector2.one, offsetMin, offsetMax);
+            }
+        }
+
+        /// <summary>
+        /// 头部左上角状态圆环图标：与 UpdateToast 的圆环 + 几何对勾一脉相承，
+        /// 并按状态切换对勾（有更新/已是最新）、感叹号（检查失败）、横杠（已关闭）。
+        /// </summary>
+        private void BuildStatusIcon(RectTransform parent)
+        {
+            _iconHalo = WidgetService.Panel(parent, GreenSoft, rounded: true);
+            if (_iconHalo == null) return;
+            WidgetService.Place(_iconHalo.Rect, WidgetAnchor.TopLeft, new Vector2(SidePadding, -22f), new Vector2(40f, 40f));
+
+            _iconRing = WidgetService.Panel(_iconHalo.Rect, Green, rounded: true);
+            if (_iconRing == null) return;
+            WidgetService.Place(_iconRing.Rect, WidgetAnchor.Center, Vector2.zero, new Vector2(26f, 26f));
+
+            var hole = WidgetService.Panel(_iconRing.Rect, Color.white, rounded: true);
+            if (hole != null)
+            {
+                WidgetService.Place(hole.Rect, WidgetAnchor.Center, Vector2.zero, new Vector2(21f, 21f));
+            }
+
+            // 对勾（同 UpdateToast 旋转细条，不依赖字体字形）
+            AddGlyphStroke(_checkGlyphParts, _iconRing.Rect, Green, new Vector2(-3.2f, -1.6f), new Vector2(2.4f, 5.0f), 45f);
+            AddGlyphStroke(_checkGlyphParts, _iconRing.Rect, Green, new Vector2(1.6f, 0.3f), new Vector2(2.4f, 10.0f), -42.7f);
+
+            // 感叹号 !
+            AddGlyphStroke(_errorGlyphParts, _iconRing.Rect, ErrorRed, new Vector2(0f, 1.9f), new Vector2(2.4f, 7.6f), 0f);
+            AddGlyphStroke(_errorGlyphParts, _iconRing.Rect, ErrorRed, new Vector2(0f, -4.4f), new Vector2(2.4f, 2.4f), 0f);
+
+            // 横杠 —
+            AddGlyphStroke(_disabledGlyphParts, _iconRing.Rect, MutedAccent, Vector2.zero, new Vector2(9.6f, 2.4f), 0f);
+        }
+
+        private void AddGlyphStroke(List<WidgetHandle> bucket, RectTransform parent, Color color, Vector2 center, Vector2 size, float angle)
+        {
+            var stroke = WidgetService.Panel(parent, color, rounded: true);
+            if (stroke == null) return;
+            WidgetService.Place(stroke.Rect, WidgetAnchor.Center, center, size);
+            if (Math.Abs(angle) > 0.01f)
+            {
+                try { Rotate(stroke.Rect, angle); }
+                catch (Exception e) { _log.Warn("图标笔画旋转失败：" + e.Message); }
+            }
+            bucket.Add(stroke);
+        }
+
+        // Transform.localEulerAngles 是 ECall：单独成方法，失败时外层 try/catch 能接住。
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static void Rotate(RectTransform rect, float angle)
+        {
+            rect.localEulerAngles = new Vector3(0f, 0f, angle);
+        }
+
         /// <summary>清掉构建状态（保留 <see cref="_disposed"/>），下次 <see cref="EnsureBuilt"/> 重建。</summary>
         private void ResetBuild()
         {
             try { if (_scope != null) _scope.Dispose(); } catch { }
             _scope = null;
-            _panel = null;
+            _root = null;
+            _card = null;
+            _iconHalo = null;
+            _iconRing = null;
             _title = null;
             _version = null;
             _notes = null;
             _hint = null;
+            _bottomBar = null;
             _openSlot = null;
             _ignoreSlot = null;
             _retrySlot = null;
             _closeSlot = null;
             _slots.Clear();
+            _checkGlyphParts.Clear();
+            _errorGlyphParts.Clear();
+            _disabledGlyphParts.Clear();
             _built = false;
         }
 
-        private ButtonSlot MakeButton(string text, Color background, Action action)
+        private ButtonSlot MakeButton(string text, Color background, Color textColor, Action action)
         {
-            var button = WidgetService.Button(_panel.Rect, background, rounded: true);
+            var button = WidgetService.Button(_card.Rect, background, rounded: true);
             if (button == null) return null;
-            _scope.Track(button);
 
-            var label = WidgetService.Text(button.Rect, text, 16, Color.white, WidgetAnchor.Center);
+            var label = WidgetService.Text(button.Rect, text, 15, textColor, WidgetAnchor.Center);
             if (label != null)
             {
                 WidgetService.Stretch(label.Rect);
-                _scope.Track(label);
             }
 
             WidgetService.SetOnClick(button.Rect, () =>
             {
                 if (_disposed) return;
-                if (_retrySlot != null && _retrySlot.Button == button && action == null)
-                {
-                    // 「立即重试」：请求加载器强制重查，然后把面板收起来等结果。
-                    Hide();
-                    return;
-                }
                 if (action != null) action();
             });
 
-            var slot = new ButtonSlot { Button = button, Label = label, Text = text, Action = action };
+            var slot = new ButtonSlot { Button = button, Label = label, Action = action };
             _slots.Add(slot);
             return slot;
         }
@@ -229,7 +396,6 @@ namespace UpdateNoticeMod
         {
             public WidgetHandle Button;
             public WidgetHandle Label;
-            public string Text;
             public Action Action;
         }
 
@@ -247,48 +413,93 @@ namespace UpdateNoticeMod
 
             if (state.HasUpdate)
             {
-                SetText(_title, "加载器有新版本可用");
-                SetText(_version, state.CurrentVersion + "   →   " + state.LatestVersion);
+                ApplyTone(VisualTone.Success);
+                SetText(_title, "<b>加载器有新版本可用</b>");
+                SetText(_version, state.CurrentVersion + "   →   <b><color=#1D8A46>" + state.LatestVersion + "</color></b>");
                 SetText(_notes, BuildNotes(state, showNotes, allowIgnore));
-                visible.Add(_openSlot);
-                if (allowIgnore) visible.Add(_ignoreSlot);
+                SetSlotLabel(_closeSlot, "稍后再看");
                 visible.Add(_closeSlot);
+                if (allowIgnore) visible.Add(_ignoreSlot);
+                visible.Add(_openSlot);
                 SetText(_hint, WidgetService.IsButtonAvailable
-                    ? "安装请用 Toys 或发布页 · F8 关闭"
-                    : "按钮不可用：请手动访问 " + ShortUrl(state) + " · F8 关闭");
+                    ? "安装请使用 Toys 或前往发布页 · 按 F8 / Esc 关闭"
+                    : "按钮不可用：请手动访问 " + ShortUrl(state) + " · 按 F8 / Esc 关闭");
             }
             else if (state.IsError)
             {
-                SetText(_title, "更新检查失败");
-                SetText(_version, "当前 " + state.CurrentVersion);
+                ApplyTone(VisualTone.Error);
+                SetText(_title, "<b>更新检查失败</b>");
+                SetText(_version, "当前版本 " + state.CurrentVersion);
                 SetText(_notes, BuildNotes(state, showNotes, allowIgnore));
-                visible.Add(_retrySlot);
+                SetSlotLabel(_closeSlot, "稍后再看");
                 visible.Add(_closeSlot);
-                SetText(_hint, "不影响游戏与模组 · F8 关闭");
+                visible.Add(_retrySlot);
+                SetText(_hint, "不影响游戏与模组运行 · 按 F8 / Esc 关闭");
             }
             else if (state.IsDisabled)
             {
-                SetText(_title, "更新检查已关闭");
-                SetText(_version, "当前 " + state.CurrentVersion);
+                ApplyTone(VisualTone.Muted);
+                SetText(_title, "<b>更新检查已关闭</b>");
+                SetText(_version, "当前版本 " + state.CurrentVersion);
                 SetText(_notes, BuildNotes(state, showNotes, allowIgnore));
+                SetSlotLabel(_closeSlot, "知道了");
                 visible.Add(_closeSlot);
-                SetText(_hint, "在 doorstop_config.json 里把 updateCheckEnabled 改成 true 可开启 · F8 关闭");
+                SetText(_hint, "可在 doorstop_config.json 中将 updateCheckEnabled 改为 true · 按 F8 / Esc 关闭");
             }
             else
             {
-                SetText(_title, "已是最新版本");
-                SetText(_version, "当前 " + state.CurrentVersion);
+                ApplyTone(VisualTone.Success);
+                SetText(_title, "<b>已是最新版本</b>");
+                SetText(_version, "当前版本 " + state.CurrentVersion);
                 SetText(_notes, BuildNotes(state, showNotes, allowIgnore));
+                SetSlotLabel(_closeSlot, "知道了");
                 visible.Add(_closeSlot);
                 SetText(_hint, state.CheckedAtUtc == DateTime.MinValue
-                    ? "来自加载器的更新检查结果 · F8 关闭"
-                    : "检查于 " + state.CheckedAtUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm") + " · F8 关闭");
+                    ? "来自加载器的更新检查结果 · 按 F8 / Esc 关闭"
+                    : "检查于 " + state.CheckedAtUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm") + " · 按 F8 / Esc 关闭");
             }
 
-            Layout(visible);
+            LayoutButtons(visible);
             SetActive(true);
             IsVisible = true;
             _log.Info("面板显示：" + state.Describe());
+        }
+
+        private void ApplyTone(VisualTone tone)
+        {
+            Color accent;
+            Color halo;
+            switch (tone)
+            {
+                case VisualTone.Error:
+                    accent = ErrorRed;
+                    halo = ErrorSoft;
+                    break;
+                case VisualTone.Muted:
+                    accent = MutedAccent;
+                    halo = MutedSoft;
+                    break;
+                default:
+                    accent = Green;
+                    halo = GreenSoft;
+                    break;
+            }
+
+            if (_iconHalo != null) _iconHalo.SetColor(halo);
+            if (_iconRing != null) _iconRing.SetColor(accent);
+            if (_bottomBar != null) _bottomBar.SetColor(accent);
+
+            SetHandlesActive(_checkGlyphParts, tone == VisualTone.Success);
+            SetHandlesActive(_errorGlyphParts, tone == VisualTone.Error);
+            SetHandlesActive(_disabledGlyphParts, tone == VisualTone.Muted);
+        }
+
+        private static void SetHandlesActive(List<WidgetHandle> handles, bool active)
+        {
+            for (var i = 0; i < handles.Count; i++)
+            {
+                if (handles[i] != null) handles[i].SetActive(active);
+            }
         }
 
         public void Hide()
@@ -304,12 +515,19 @@ namespace UpdateNoticeMod
             IsVisible = false;
             try { if (_scope != null) _scope.Dispose(); } catch { }
             _scope = null;
-            _panel = null;
+            _root = null;
+            _card = null;
+            _iconHalo = null;
+            _iconRing = null;
             _title = null;
             _version = null;
             _notes = null;
             _hint = null;
+            _bottomBar = null;
             _slots.Clear();
+            _checkGlyphParts.Clear();
+            _errorGlyphParts.Clear();
+            _disabledGlyphParts.Clear();
         }
 
         // =====================================================================
@@ -322,49 +540,55 @@ namespace UpdateNoticeMod
 
             if (state.HasUpdate)
             {
-                // 第一行：tag · 日期。发布页不再单独占一行 —— 它就在「打开发布页」按钮后面；
-                // 按钮不可用时由底部提示条给出地址。
-                if (!string.IsNullOrEmpty(state.ReleaseTag)) sb.Append(state.ReleaseTag);
+                var meta = new StringBuilder();
+                if (!string.IsNullOrEmpty(state.ReleaseTag)) meta.Append(state.ReleaseTag);
                 if (!string.IsNullOrEmpty(state.ReleaseDate))
                 {
-                    if (sb.Length > 0) sb.Append(" · ");
-                    sb.Append(state.ReleaseDate);
+                    if (meta.Length > 0) meta.Append("  ·  ");
+                    meta.Append(state.ReleaseDate);
                 }
-                if (sb.Length > 0) sb.Append('\n');
+                if (meta.Length > 0)
+                {
+                    sb.Append("<color=#6B7380><b>").Append(meta).Append("</b></color>");
+                }
 
                 if (showNotes && !string.IsNullOrEmpty(state.ReleaseNotes))
                 {
-                    sb.Append('\n').Append(TrimNotes(state.ReleaseNotes));
+                    if (sb.Length > 0) sb.Append("\n\n");
+                    sb.Append(TrimNotes(state.ReleaseNotes));
                 }
                 else if (!string.IsNullOrEmpty(state.ReleaseUrl))
                 {
-                    sb.Append('\n').Append(state.ReleaseUrl);
+                    if (sb.Length > 0) sb.Append("\n\n");
+                    sb.Append(state.ReleaseUrl);
                 }
 
-                if (!allowIgnore) sb.Append("\n\n此版本已在「忽略」列表里，不再自动弹出。");
+                if (!allowIgnore)
+                {
+                    if (sb.Length > 0) sb.Append("\n\n");
+                    sb.Append("<color=#6B7380>此版本已在「忽略」列表中，不会再自动弹出提示。</color>");
+                }
             }
             else if (state.IsError)
             {
-                sb.Append("原因：").Append(string.IsNullOrEmpty(state.Error) ? "未知错误" : state.Error).Append('\n');
-                sb.Append('\n').Append("检查失败不影响游戏与模组；可以点「立即重试」，或在发布页手动查看。");
+                sb.Append("<b>错误原因：</b>").Append(string.IsNullOrEmpty(state.Error) ? "未知错误" : state.Error).Append('\n');
+                sb.Append('\n').Append("检查失败不影响游戏与模组运行；可以点击「立即重试」，或前往发布页手动查看。");
             }
             else if (state.IsDisabled)
             {
-                sb.Append("加载器配置里 updateCheckEnabled=false，启动时不会联网检查。\n");
-                sb.Append("想收到提示就把它改成 true，然后重启游戏。");
+                sb.Append("当前加载器配置中 <color=#1D8A46>updateCheckEnabled=false</color>，启动时不会联网检查更新。\n\n");
+                sb.Append("如需重新接收更新提示，请将其改为 true 后重启游戏。");
             }
             else
             {
-                sb.Append("当前 ").Append(state.CurrentVersion).Append(" 已经是发布通道上的最新版本。");
+                sb.Append("当前版本 <b>").Append(state.CurrentVersion).Append("</b> 已经是发布通道上的最新版本。");
             }
 
             return sb.ToString();
         }
 
         /// <summary>
-        /// 更新说明只给 4 行版面：多出来的部分交给发布页。每行还要按**显示宽度**裁一次 ——
-        /// 中文/全角记 2 列、ASCII 记 1 列，15px 字号下正文区约 74 列；
-        /// 只按"字符数"裁的话，一行 40 个汉字会折成两行，整个面板就撑出按钮区。
+        /// 更新说明控制在 4 行内，超出交给发布页；按显示列宽（全角 2 列 / 半角 1 列）裁剪，避免折行撑出卡片。
         /// </summary>
         private static string TrimNotes(string notes)
         {
@@ -391,13 +615,10 @@ namespace UpdateNoticeMod
             if (truncated)
             {
                 var result = sb.ToString();
-                return result.Length > 0 ? result + "…" : result;
+                return result.Length > 0 && !result.EndsWith("…", StringComparison.Ordinal) ? result + "…" : result;
             }
             return sb.ToString();
         }
-
-        /// <summary>正文区一行的最大显示列数（15px 字号、560px 宽）。</summary>
-        private const int MaxNoteColumns = 74;
 
         /// <summary>按显示列宽裁一行；CJK/全角/emoji 记 2 列。</summary>
         private static string ClampLine(string line, int maxColumns, out bool clipped)
@@ -440,9 +661,8 @@ namespace UpdateNoticeMod
         // 布局
         // =====================================================================
 
-        private void Layout(List<ButtonSlot> visible)
+        private void LayoutButtons(List<ButtonSlot> visible)
         {
-            // 先全部收起来，再按本次要显示的按钮居中排开 —— 三/四个按钮混用时不会留空洞。
             for (var i = 0; i < _slots.Count; i++)
             {
                 var slot = _slots[i];
@@ -456,15 +676,20 @@ namespace UpdateNoticeMod
             }
             if (shown.Count == 0) return;
 
-            var total = shown.Count * ButtonWidth + (shown.Count - 1) * ButtonGap;
-            var x = -total / 2f + ButtonWidth / 2f;
-            for (var i = 0; i < shown.Count; i++)
+            // 右对齐排列（最右侧为主要操作按钮），视觉与浅色卡片风格更协调。
+            var rightOffset = SidePadding;
+            for (var i = shown.Count - 1; i >= 0; i--)
             {
                 shown[i].Button.SetActive(true);
-                WidgetService.Place(shown[i].Button.Rect, WidgetAnchor.Bottom,
-                    new Vector2(x, ButtonBottomOffset), new Vector2(ButtonWidth, ButtonHeight));
-                x += ButtonWidth + ButtonGap;
+                WidgetService.Place(shown[i].Button.Rect, WidgetAnchor.BottomRight,
+                    new Vector2(-rightOffset, ButtonBottomOffset), new Vector2(ButtonWidth, ButtonHeight));
+                rightOffset += ButtonWidth + ButtonGap;
             }
+        }
+
+        private static void SetSlotLabel(ButtonSlot slot, string text)
+        {
+            if (slot != null && slot.Label != null) slot.Label.SetText(text ?? "");
         }
 
         private static void SetText(WidgetHandle handle, string text)
@@ -474,7 +699,7 @@ namespace UpdateNoticeMod
 
         private void SetActive(bool active)
         {
-            if (_panel != null) _panel.SetActive(active);
+            if (_root != null) _root.SetActive(active);
         }
     }
 }
