@@ -11,7 +11,7 @@ namespace AstralParty.Toys.MCP;
 public sealed class BridgeToolService
 {
     public const string ServerName = "astralparty-toys-mcp";
-    public const string ServerVersion = "4.2.6";
+    public const string ServerVersion = "4.2.7";
 
     public const string ServerInstructions =
         "《吉星派对 / Astral Party》对局接管 server(派对模式, 服务器权威)。\n" +
