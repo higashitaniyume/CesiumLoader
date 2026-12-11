@@ -28,7 +28,7 @@ namespace StarCoinShopMod
                 "是否在星币商店标题旁显示「一键购买」按钮。",
                 "是否在星幣商店標題旁顯示「一鍵購買」按鈕。",
                 "Show the 'One-Click Buy' button next to the Star Coin Shop title.",
-                "スターコインショップの見出し横に「一括購入」按钮を表示するかどうか。"));
+                "スターコインショップの見出し横に「一括購入」ボタンを表示するかどうか。"));
             changed |= config.Describe("buttonOffsetX", D(
                 "「一键购买」按钮水平微调（像素，负数向左，正数向右）。",
                 "「一鍵購買」按鈕水平微調（像素，負數向左，正數向右）。",

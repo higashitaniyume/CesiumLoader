@@ -16,104 +16,315 @@ namespace StarCoinShopMod
 {
     public sealed class StarCoinShopController : ModBase
     {
+        private static readonly string[] NativeButtonCandidates =
+        {
+            "Common|Button_ConfirmRounded",
+            "Common|Button_Confirm"
+        };
+
+        // 回退自绘按钮色板（仅在 Common 包尚未就绪时使用）
+        private static readonly Color BgNormalColor = new Color(0.18f, 0.72f, 0.37f, 0.98f);
+        private static readonly Color BgHoverColor = new Color(0.22f, 0.78f, 0.42f, 1.0f);
+        private static readonly Color BgBusyColor = new Color(0.46f, 0.50f, 0.55f, 0.95f);
+        private static readonly Color BorderNormalColor = new Color(0.11f, 0.50f, 0.25f, 0.98f);
+        private static readonly Color BorderBusyColor = new Color(0.32f, 0.35f, 0.40f, 0.95f);
+        private static readonly Color ShadowColor = new Color(0f, 0f, 0f, 0.24f);
+        private static readonly Color TextStrokeColor = new Color(0.06f, 0.26f, 0.13f, 0.60f);
+
         private readonly StarCoinShopConfig _cfg = new StarCoinShopConfig();
         private bool _isPurchasing;
-        private ProductRecommendationPanel _injectedPanel;
-        private GComponent _quickBuyButton;
-        private GTextField _buttonText;
-        private GGraph _buttonBg;
+        private bool _isHovered;
+
+        private UIManager _cachedUiManager;
+        private object _injectedPanel;
+
+        // 外层动画容器（pivot=0.5,0.5 且 pivotAsAnchor=true），与内层原生 GButton 的 downEffect 缩放完全解耦
+        private GComponent _buttonHost;
+        private GButton _nativeButton;
+        private int _nativeBaseFontSize = 46;
+
+        // 回退自绘控件
+        private GGraph _fallbackShadow;
+        private GGraph _fallbackBorder;
+        private GGraph _fallbackBg;
+        private GTextField _fallbackText;
+
+        private float _buttonWidth = ShopButtonLayout.ExchangeButtonWidth;
+        private float _buttonHeight = ShopButtonLayout.ExchangeButtonHeight;
+        private float _buttonRadius = ShopButtonLayout.ExchangeCornerRadius;
+
+        // 低开销布局缓存
+        private float _lastAnchorX = float.NaN;
+        private float _lastAnchorY = float.NaN;
+        private float _lastAnchorTextWidth = float.NaN;
+        private float _lastTabsRight = float.NaN;
+        private float _lastOffsetX = float.NaN;
 
         public override string Name => "星币商店助手";
-        public override string Version => "1.0.0";
+        public override string Version => "1.1.0";
         public override string Author => "CesiumLoader";
-        public override string Description => "主界面商城星币商店一键顺序购买全部商品，带可配置的冷却间隔。";
+        public override string Description => "主界面商城星币商店一键顺序购买所选每日商品，适配新版兑换商店界面，带可配置的冷却间隔与槽位过滤。";
 
         public override void OnInitialize()
         {
             ReadConfig(isInitial: true);
             Context?.RegisterCleanup(OnCleanup);
-            Log.Info("星币商店助手已启用：进入商城推荐面板可一键顺序购买 8 个每日商品。");
+            Log.Info("星币商店助手已启用：进入星币商店（新版兑换商店或推荐商城）可一键顺序购买所选每日商品。");
         }
 
-        private UIManager _cachedUiManager;
+        public override void OnConfigChanged()
+        {
+            ReadConfig(isInitial: false);
+            _lastOffsetX = float.NaN;
+            if (_buttonHost != null && (!_cfg.Enabled || !_cfg.ShowButton))
+            {
+                HideButtonHost();
+            }
+        }
 
         public override void OnUpdate()
         {
-            if (!_cfg.Enabled) return;
+            if (!_cfg.Enabled)
+            {
+                HideButtonHost();
+                return;
+            }
 
             var mgr = _cachedUiManager ?? (_cachedUiManager = SimpleSingletonProvider<UIManager>.inst);
             if (mgr == null) return;
 
-            var currentPanel = mgr.currentPanel as ProductRecommendationPanel;
-            bool isShopOpen = currentPanel != null && currentPanel.IsOpen() && currentPanel.UIObject != null;
+            var current = mgr.currentPanel;
 
-            if (!isShopOpen)
+            // 新版商店 UI：StorePanel -> StoreExchangePanel（星币商店在 ShopTabType.Groceries 分页）
+            var exchangePanel = current as StoreExchangePanel;
+            if (exchangePanel != null && exchangePanel.IsOpen() && exchangePanel.UIObject != null)
             {
-                if (_injectedPanel != null)
+                HandleStoreExchangePanel(exchangePanel);
+                return;
+            }
+
+            // 兼容回退：旧版 ProductRecommendationPanel
+            var legacyPanel = current as ProductRecommendationPanel;
+            if (legacyPanel != null && legacyPanel.IsOpen() && legacyPanel.UIObject != null)
+            {
+                HandleLegacyRecommendationPanel(legacyPanel);
+                return;
+            }
+
+            ResetInjectedState();
+        }
+
+        private void HandleStoreExchangePanel(StoreExchangePanel panel)
+        {
+            var ui = panel.UIObject;
+            bool isGroceriesTab = IsGroceriesTabActive(ui);
+
+            if (!isGroceriesTab)
+            {
+                if (_injectedPanel == panel)
                 {
-                    _injectedPanel = null;
-                    _cachedUiManager = null;
-                    _quickBuyButton = null;
-                    _buttonText = null;
-                    _buttonBg = null;
+                    HideButtonHost();
                 }
                 return;
             }
 
-            if (_cfg.ShowButton && (_injectedPanel != currentPanel || _quickBuyButton == null || _quickBuyButton.parent == null))
+            if (_cfg.ShowButton)
             {
-                EnsureButtonInjected(currentPanel);
+                EnsureExchangeButtonInjected(panel, ui);
+            }
+            else
+            {
+                HideButtonHost();
             }
 
-            if (!_isPurchasing && InputService.IsKeyPressed(_cfg.ParsedQuickBuyKey))
+            if (!_isPurchasing && !FairyGuiHelper.IsAnyTextInputFocused() && InputService.IsKeyPressed(_cfg.ParsedQuickBuyKey))
             {
-                TriggerQuickBuy(currentPanel);
+                TriggerQuickBuy(fromHotkey: true);
             }
+        }
+
+        private void HandleLegacyRecommendationPanel(ProductRecommendationPanel panel)
+        {
+            if (_cfg.ShowButton)
+            {
+                EnsureLegacyButtonInjected(panel);
+            }
+            else
+            {
+                HideButtonHost();
+            }
+
+            if (!_isPurchasing && !FairyGuiHelper.IsAnyTextInputFocused() && InputService.IsKeyPressed(_cfg.ParsedQuickBuyKey))
+            {
+                TriggerQuickBuy(fromHotkey: true);
+            }
+        }
+
+        private static bool IsGroceriesTabActive(UIStoreExchangePanel ui)
+        {
+            if (ui == null) return false;
+            // StoreExchangePanel 仅在 curShopData.tabType == ShopTabType.Groceries 时显示 txt_RefreshTime 与 btn_BuyAll
+            if (ui.txt_RefreshTime != null && ui.txt_RefreshTime.visible) return true;
+            if (ui.btn_BuyAll != null && ui.btn_BuyAll.visible) return true;
+            return false;
+        }
+
+        private void HideButtonHost()
+        {
+            if (_buttonHost == null) return;
+            _isHovered = false;
+            try { GTween.Kill(_buttonHost, false); } catch { }
+            _buttonHost.visible = false;
+            _buttonHost.SetScale(1f, 1f);
+            _buttonHost.alpha = 1f;
+        }
+
+        private void ResetInjectedState()
+        {
+            if (_injectedPanel == null && _buttonHost == null) return;
+            if (_buttonHost != null)
+            {
+                try { GTween.Kill(_buttonHost, false); } catch { }
+            }
+            _injectedPanel = null;
+            _cachedUiManager = null;
+            _buttonHost = null;
+            _nativeButton = null;
+            _fallbackShadow = null;
+            _fallbackBorder = null;
+            _fallbackBg = null;
+            _fallbackText = null;
+            _isHovered = false;
+            ResetLayoutCache();
+        }
+
+        private void ResetLayoutCache()
+        {
+            _lastAnchorX = float.NaN;
+            _lastAnchorY = float.NaN;
+            _lastAnchorTextWidth = float.NaN;
+            _lastTabsRight = float.NaN;
+            _lastOffsetX = float.NaN;
         }
 
         private void ReadConfig(bool isInitial = false)
         {
-            if (Config != null)
+            if (Config == null) return;
+
+            if (isInitial)
             {
-                if (isInitial)
+                StarCoinShopConfigDocs.Apply(Config);
+                Config.SetDefault("enabled", true);
+                Config.SetDefault("cooldownSeconds", 0.8f);
+                Config.SetDefault("quickBuyKey", "F");
+                Config.SetDefault("showButton", true);
+                Config.SetDefault("buttonOffsetX", 0f);
+                Config.SetDefault("notifyOnComplete", true);
+                Config.SetDefault("buySlot1", true);
+                Config.SetDefault("buySlot2", true);
+                Config.SetDefault("buySlot3", false);
+                Config.SetDefault("buySlot4", false);
+                Config.SetDefault("buySlot5", false);
+                Config.SetDefault("buySlot6", false);
+                Config.SetDefault("buySlot7", true);
+                Config.SetDefault("buySlot8", true);
+            }
+
+            _cfg.Enabled = Config.GetBool("enabled", true);
+            _cfg.CooldownSeconds = Math.Max(0.2f, Math.Min(5.0f, Config.GetFloat("cooldownSeconds", 0.8f)));
+            _cfg.QuickBuyKey = Config.GetString("quickBuyKey", "F");
+            _cfg.ShowButton = Config.GetBool("showButton", true);
+            _cfg.ButtonOffsetX = Config.GetFloat("buttonOffsetX", 0f);
+            _cfg.NotifyOnComplete = Config.GetBool("notifyOnComplete", true);
+            _cfg.BuySlot1 = Config.GetBool("buySlot1", Config.GetBool("buyItem1", true));
+            _cfg.BuySlot2 = Config.GetBool("buySlot2", Config.GetBool("buyItem2", true));
+            _cfg.BuySlot3 = Config.GetBool("buySlot3", Config.GetBool("buyItem3", false));
+            _cfg.BuySlot4 = Config.GetBool("buySlot4", Config.GetBool("buyItem4", false));
+            _cfg.BuySlot5 = Config.GetBool("buySlot5", Config.GetBool("buyItem5", false));
+            _cfg.BuySlot6 = Config.GetBool("buySlot6", Config.GetBool("buyItem6", false));
+            _cfg.BuySlot7 = Config.GetBool("buySlot7", Config.GetBool("buyItem7", true));
+            _cfg.BuySlot8 = Config.GetBool("buySlot8", Config.GetBool("buyItem8", true));
+
+            if (isInitial) Config.SaveIfDirty();
+        }
+
+        private void EnsureExchangeButtonInjected(StoreExchangePanel panel, UIStoreExchangePanel ui)
+        {
+            try
+            {
+                var txtRefresh = ui.txt_RefreshTime;
+                var listTabs = ui.list_ShopTab;
+
+                bool hasRefresh = txtRefresh != null;
+                float refreshX = hasRefresh ? txtRefresh.x : 0f;
+                float refreshY = hasRefresh ? txtRefresh.y : 0f;
+                float refreshW = hasRefresh ? txtRefresh.width : 0f;
+                float refreshH = hasRefresh ? txtRefresh.height : 0f;
+                float refreshTw = hasRefresh ? txtRefresh.textWidth : 0f;
+
+                bool hasVisibleTabs = false;
+                float tabsRight = 0f;
+                if (listTabs != null && listTabs.visible && listTabs.numChildren > 0)
                 {
-                    StarCoinShopConfigDocs.Apply(Config);
-                    Config.SetDefault("enabled", true);
-                    Config.SetDefault("cooldownSeconds", 0.8f);
-                    Config.SetDefault("quickBuyKey", "F");
-                    Config.SetDefault("showButton", true);
-                    Config.SetDefault("buttonOffsetX", 0f);
-                    Config.SetDefault("notifyOnComplete", true);
-                    Config.SetDefault("buySlot1", true);
-                    Config.SetDefault("buySlot2", true);
-                    Config.SetDefault("buySlot3", false);
-                    Config.SetDefault("buySlot4", false);
-                    Config.SetDefault("buySlot5", false);
-                    Config.SetDefault("buySlot6", false);
-                    Config.SetDefault("buySlot7", true);
-                    Config.SetDefault("buySlot8", true);
+                    tabsRight = listTabs.x;
+                    for (int i = 0; i < listTabs.numChildren; i++)
+                    {
+                        var child = listTabs.GetChildAt(i);
+                        if (child != null && child.visible)
+                        {
+                            float right = listTabs.x + child.x + child.width;
+                            if (right > tabsRight) tabsRight = right;
+                            hasVisibleTabs = true;
+                        }
+                    }
                 }
 
-                _cfg.Enabled = Config.GetBool("enabled", true);
-                _cfg.CooldownSeconds = Math.Max(0.2f, Math.Min(5.0f, Config.GetFloat("cooldownSeconds", 0.8f)));
-                _cfg.QuickBuyKey = Config.GetString("quickBuyKey", "F");
-                _cfg.ShowButton = Config.GetBool("showButton", true);
-                _cfg.ButtonOffsetX = Config.GetFloat("buttonOffsetX", 0f);
-                _cfg.NotifyOnComplete = Config.GetBool("notifyOnComplete", true);
-                _cfg.BuySlot1 = Config.GetBool("buySlot1", Config.GetBool("buyItem1", true));
-                _cfg.BuySlot2 = Config.GetBool("buySlot2", Config.GetBool("buyItem2", true));
-                _cfg.BuySlot3 = Config.GetBool("buySlot3", Config.GetBool("buyItem3", false));
-                _cfg.BuySlot4 = Config.GetBool("buySlot4", Config.GetBool("buyItem4", false));
-                _cfg.BuySlot5 = Config.GetBool("buySlot5", Config.GetBool("buyItem5", false));
-                _cfg.BuySlot6 = Config.GetBool("buySlot6", Config.GetBool("buyItem6", false));
-                _cfg.BuySlot7 = Config.GetBool("buySlot7", Config.GetBool("buyItem7", true));
-                _cfg.BuySlot8 = Config.GetBool("buySlot8", Config.GetBool("buyItem8", true));
+                bool needCreateOrAttach = _injectedPanel != panel || _buttonHost == null || _buttonHost.parent != ui;
+                bool layoutChanged = needCreateOrAttach
+                    || !NearlyEqual(_lastAnchorX, refreshX)
+                    || !NearlyEqual(_lastAnchorY, refreshY)
+                    || !NearlyEqual(_lastAnchorTextWidth, refreshTw)
+                    || !NearlyEqual(_lastTabsRight, hasVisibleTabs ? tabsRight : -1f)
+                    || !NearlyEqual(_lastOffsetX, _cfg.ButtonOffsetX);
 
-                if (isInitial) Config.SaveIfDirty();
+                if (!layoutChanged)
+                {
+                    if (_buttonHost != null && !_buttonHost.visible)
+                    {
+                        ShowButtonWithPopIn();
+                    }
+                    return;
+                }
+
+                var rect = ShopButtonLayout.ComputeForStoreExchange(
+                    hasRefresh,
+                    refreshX,
+                    refreshY,
+                    refreshW,
+                    refreshH,
+                    refreshTw,
+                    hasRefresh ? MapAlign(txtRefresh.align) : TextHorizontalAlign.Right,
+                    hasVisibleTabs,
+                    tabsRight,
+                    _cfg.ButtonOffsetX);
+
+                AttachOrUpdateButton(panel, ui, rect, bindCenterRelations: true);
+
+                _lastAnchorX = refreshX;
+                _lastAnchorY = refreshY;
+                _lastAnchorTextWidth = refreshTw;
+                _lastTabsRight = hasVisibleTabs ? tabsRight : -1f;
+                _lastOffsetX = _cfg.ButtonOffsetX;
+
+                Log.Info($"[StarCoinShop] 新版商店按钮布局({(_nativeButton != null ? "原生" : "回退")}): pos=({rect.X:F1}, {rect.Y:F1}), size=({rect.Width:F0}x{rect.Height:F0}), refreshX={refreshX:F1}, refreshTw={refreshTw:F1}, tabsRight={(hasVisibleTabs ? tabsRight : 0f):F1}");
+            }
+            catch (Exception e)
+            {
+                Log.Warn("注入新版商店一键购买按钮异常: " + e.Message);
             }
         }
 
-        private void EnsureButtonInjected(ProductRecommendationPanel panel)
+        private void EnsureLegacyButtonInjected(ProductRecommendationPanel panel)
         {
             try
             {
@@ -123,86 +334,51 @@ namespace StarCoinShopMod
                 var txtTitle = comGoods.txt_Title;
                 var txtTime = comGoods.txt_Time;
 
-                // 计算标题「星币商店」的文字实际左边缘（处理对齐与实际文本宽度）
-                float titleVisualLeft;
-                if (txtTitle != null)
-                {
-                    float tw = txtTitle.textWidth > 0 ? txtTitle.textWidth : 160f;
-                    if (txtTitle.align == AlignType.Right)
-                    {
-                        titleVisualLeft = txtTitle.x + txtTitle.width - tw;
-                    }
-                    else if (txtTitle.align == AlignType.Center)
-                    {
-                        titleVisualLeft = txtTitle.x + (txtTitle.width - tw) / 2f;
-                    }
-                    else
-                    {
-                        titleVisualLeft = txtTitle.x;
-                    }
-                }
-                else
-                {
-                    titleVisualLeft = 520f;
-                }
+                bool hasTitle = txtTitle != null;
+                float titleX = hasTitle ? txtTitle.x : 0f;
+                float titleY = hasTitle ? txtTitle.y : 0f;
+                float titleTw = hasTitle ? txtTitle.textWidth : 0f;
+                float timeTw = txtTime != null ? txtTime.textWidth : 0f;
 
-                // 按钮放置在标题左侧，留出 30 像素空隙
-                const float buttonWidth = 110f;
-                float x = titleVisualLeft - buttonWidth - 30f + _cfg.ButtonOffsetX;
-                float y = (txtTitle != null) ? txtTitle.y + (txtTitle.height - 32f) / 2f : 10f;
+                bool needCreateOrAttach = _injectedPanel != panel || _buttonHost == null || _buttonHost.parent != comGoods;
+                bool layoutChanged = needCreateOrAttach
+                    || !NearlyEqual(_lastAnchorX, titleX)
+                    || !NearlyEqual(_lastAnchorY, titleY)
+                    || !NearlyEqual(_lastAnchorTextWidth, titleTw)
+                    || !NearlyEqual(_lastTabsRight, timeTw)
+                    || !NearlyEqual(_lastOffsetX, _cfg.ButtonOffsetX);
 
-                // 避免与倒计时文字（刷新倒计时:...）重叠：必须使用 textWidth（实际文字宽度），不能用容器 width（常为占位大矩形）
-                if (txtTime != null)
+                if (!layoutChanged)
                 {
-                    float timeRight = txtTime.x + (txtTime.textWidth > 0 ? txtTime.textWidth : 200f) + 12f;
-                    if (x < timeRight)
+                    if (_buttonHost != null && !_buttonHost.visible)
                     {
-                        x = timeRight;
+                        ShowButtonWithPopIn();
                     }
-                }
-
-                Log.Info($"[StarCoinShop] 按钮布局: titleVisualLeft={titleVisualLeft:F1}, buttonX={x:F1}, buttonY={y:F1}");
-
-                var existing = comGoods.GetChild("btn_QuickBuy") as GComponent;
-                if (existing != null)
-                {
-                    _quickBuyButton = existing;
-                    _buttonBg = existing.GetChild("bg") as GGraph;
-                    _buttonText = existing.GetChild("title") as GTextField;
-                    _quickBuyButton.SetPosition(x, y, 0f);
-                    _injectedPanel = panel;
                     return;
                 }
 
-                _quickBuyButton = new GComponent { name = "btn_QuickBuy" };
-                _quickBuyButton.SetSize(buttonWidth, 32f);
+                var rect = ShopButtonLayout.ComputeForProductRecommendation(
+                    hasTitle,
+                    titleX,
+                    titleY,
+                    hasTitle ? txtTitle.width : 0f,
+                    hasTitle ? txtTitle.height : 0f,
+                    titleTw,
+                    hasTitle ? MapAlign(txtTitle.align) : TextHorizontalAlign.Left,
+                    txtTime != null,
+                    txtTime != null ? txtTime.x : 0f,
+                    timeTw,
+                    _cfg.ButtonOffsetX);
 
-                _buttonBg = new GGraph { name = "bg" };
-                _buttonBg.SetSize(buttonWidth, 32f);
-                _buttonBg.DrawRoundRect(buttonWidth, 32f, new Color(0.2f, 0.7f, 0.35f, 0.95f), new float[] { 6f, 6f, 6f, 6f });
-                _quickBuyButton.AddChild(_buttonBg);
+                AttachOrUpdateButton(panel, comGoods, rect, bindCenterRelations: false);
 
-                _buttonText = new GTextField
-                {
-                    name = "title",
-                    text = "一键购买",
-                    textFormat = new TextFormat { size = 18, bold = true, color = Color.white },
-                    align = AlignType.Center,
-                    verticalAlign = VertAlignType.Middle,
-                    touchable = false
-                };
-                _buttonText.SetSize(buttonWidth, 32f);
-                _quickBuyButton.AddChild(_buttonText);
+                _lastAnchorX = titleX;
+                _lastAnchorY = titleY;
+                _lastAnchorTextWidth = titleTw;
+                _lastTabsRight = timeTw;
+                _lastOffsetX = _cfg.ButtonOffsetX;
 
-                _quickBuyButton.touchable = true;
-                _quickBuyButton.onClick.Add(() => TriggerQuickBuy(panel));
-
-                comGoods.AddChild(_quickBuyButton);
-                _quickBuyButton.SetPosition(x, y, 0f);
-
-                Log.Info($"[StarCoinShop] 按钮布局完成: titleVisualLeft={titleVisualLeft}, buttonX={x}, buttonY={y}");
-
-                _injectedPanel = panel;
+                Log.Info($"[StarCoinShop] 旧版商城按钮布局({(_nativeButton != null ? "原生" : "回退")}): pos=({rect.X:F1}, {rect.Y:F1}), size=({rect.Width:F0}x{rect.Height:F0})");
             }
             catch (Exception e)
             {
@@ -210,13 +386,299 @@ namespace StarCoinShopMod
             }
         }
 
-        public void TriggerQuickBuy(ProductRecommendationPanel panel)
+        private void AttachOrUpdateButton(object panel, GComponent container, ShopButtonRect rect, bool bindCenterRelations)
         {
-            if (_isPurchasing) return;
-            CoroutineService.StartCoroutine(RunPurchaseRoutine(panel), Context);
+            _buttonWidth = rect.Width;
+            _buttonHeight = rect.Height;
+            _buttonRadius = rect.CornerRadius;
+
+            float centerX = rect.X + rect.Width / 2f;
+            float centerY = rect.Y + rect.Height / 2f;
+
+            var existing = container.GetChild("btn_QuickBuy") as GComponent;
+            if (existing != null)
+            {
+                bool wasHidden = !existing.visible;
+                _buttonHost = existing;
+                _nativeButton = existing.GetChild("native_btn") as GButton;
+                _fallbackShadow = existing.GetChild("shadow") as GGraph;
+                _fallbackBorder = existing.GetChild("border") as GGraph;
+                _fallbackBg = existing.GetChild("bg") as GGraph;
+                _fallbackText = existing.GetChild("title") as GTextField;
+
+                _buttonHost.SetPivot(0.5f, 0.5f, true);
+                ApplyHostAndChildSizing(rect);
+                _buttonHost.SetPosition(centerX, centerY, 0f);
+                _injectedPanel = panel;
+
+                if (wasHidden)
+                {
+                    ShowButtonWithPopIn();
+                }
+                else
+                {
+                    _buttonHost.visible = true;
+                }
+                return;
+            }
+
+            _buttonHost = new GComponent { name = "btn_QuickBuy" };
+            _buttonHost.SetSize(rect.Width, rect.Height);
+            _buttonHost.SetPivot(0.5f, 0.5f, true);
+
+            // 优先借用游戏原生圆角确认按钮（自带京南波波黑居中标题、原版美术、点击音效与按压缩放）
+            _nativeButton = TryCreateNativeButton();
+            if (_nativeButton != null)
+            {
+                _nativeButton.name = "native_btn";
+                _nativeButton.SetPivot(0.5f, 0.5f, true);
+                _buttonHost.AddChild(_nativeButton);
+
+                var tf = _nativeButton.GetTextField();
+                if (tf != null)
+                {
+                    if (tf.textFormat != null && tf.textFormat.size > 0)
+                    {
+                        _nativeBaseFontSize = tf.textFormat.size;
+                    }
+                    tf.autoSize = AutoSizeType.None;
+                    tf.align = AlignType.Center;
+                    tf.verticalAlign = VertAlignType.Middle;
+                }
+                _nativeButton.title = "一键购买";
+
+                _nativeButton.onClick.Add(() => TriggerQuickBuy(fromHotkey: false));
+                _nativeButton.onRollOver.Add(OnButtonHoverEnter);
+                _nativeButton.onRollOut.Add(OnButtonHoverExit);
+            }
+            else
+            {
+                BuildFallbackVisuals(rect);
+                _buttonHost.touchable = true;
+                _buttonHost.onClick.Add(() => TriggerQuickBuy(fromHotkey: false));
+                _buttonHost.onRollOver.Add(OnButtonHoverEnter);
+                _buttonHost.onRollOut.Add(OnButtonHoverExit);
+            }
+
+            ApplyHostAndChildSizing(rect);
+
+            container.AddChild(_buttonHost);
+            _buttonHost.SetPosition(centerX, centerY, 0f);
+            if (bindCenterRelations)
+            {
+                // 与 StoreExchangePanel 原生子控件一致，保证窗口缩放或超宽屏下同步居中定位
+                _buttonHost.relations.Add(container, FairyGUI.RelationType.Center_Center);
+                _buttonHost.relations.Add(container, FairyGUI.RelationType.Middle_Middle);
+            }
+
+            _injectedPanel = panel;
+            ShowButtonWithPopIn();
         }
 
-        private IEnumerator RunPurchaseRoutine(ProductRecommendationPanel panel)
+        private GButton TryCreateNativeButton()
+        {
+            var created = FairyGuiHelper.TryCreateFirstAvailable(NativeButtonCandidates) as GButton;
+            return created;
+        }
+
+        private void BuildFallbackVisuals(ShopButtonRect rect)
+        {
+            _fallbackShadow = new GGraph { name = "shadow", touchable = false };
+            _buttonHost.AddChild(_fallbackShadow);
+
+            _fallbackBorder = new GGraph { name = "border", touchable = false };
+            _buttonHost.AddChild(_fallbackBorder);
+
+            _fallbackBg = new GGraph { name = "bg", touchable = false };
+            _buttonHost.AddChild(_fallbackBg);
+
+            // 关键：必须显式设置 autoSize = AutoSizeType.None，否则 SetSize 不会生效导致文字挤在左上角
+            _fallbackText = new GTextField
+            {
+                name = "title",
+                autoSize = AutoSizeType.None,
+                text = "一键购买",
+                align = AlignType.Center,
+                verticalAlign = VertAlignType.Middle,
+                touchable = false,
+                stroke = 1f,
+                strokeColor = TextStrokeColor
+            };
+            _buttonHost.AddChild(_fallbackText);
+        }
+
+        private void ApplyHostAndChildSizing(ShopButtonRect rect)
+        {
+            if (_buttonHost != null)
+            {
+                _buttonHost.SetSize(rect.Width, rect.Height);
+            }
+
+            if (_nativeButton != null)
+            {
+                float nativeW = _nativeButton.sourceWidth > 0 ? _nativeButton.sourceWidth : 298f;
+                float nativeH = _nativeButton.sourceHeight > 0 ? _nativeButton.sourceHeight : 101f;
+                float scale = Math.Min(rect.Width / nativeW, rect.Height / nativeH);
+                _nativeButton.SetPosition(rect.Width / 2f, rect.Height / 2f, 0f);
+                _nativeButton.SetScale(scale, scale);
+                return;
+            }
+
+            float[] outerCorners = { rect.CornerRadius, rect.CornerRadius, rect.CornerRadius, rect.CornerRadius };
+            float innerRadius = Math.Max(4f, rect.CornerRadius - 2f);
+            float[] innerCorners = { innerRadius, innerRadius, innerRadius, innerRadius };
+
+            if (_fallbackShadow != null)
+            {
+                _fallbackShadow.SetPosition(0f, 3f, 0f);
+                _fallbackShadow.SetSize(rect.Width, rect.Height);
+                _fallbackShadow.DrawRoundRect(rect.Width, rect.Height, ShadowColor, outerCorners);
+            }
+
+            if (_fallbackBorder != null)
+            {
+                _fallbackBorder.SetPosition(0f, 0f, 0f);
+                _fallbackBorder.SetSize(rect.Width, rect.Height);
+            }
+
+            if (_fallbackBg != null)
+            {
+                _fallbackBg.SetPosition(2f, 2f, 0f);
+                _fallbackBg.SetSize(rect.Width - 4f, rect.Height - 4f);
+            }
+
+            if (_fallbackText != null)
+            {
+                _fallbackText.autoSize = AutoSizeType.None;
+                _fallbackText.align = AlignType.Center;
+                _fallbackText.verticalAlign = VertAlignType.Middle;
+                _fallbackText.SetPosition(0f, 0f, 0f);
+                _fallbackText.SetSize(rect.Width, rect.Height);
+                _fallbackText.textFormat = new TextFormat { size = rect.FontSize, bold = true, color = Color.white };
+            }
+
+            RedrawFallbackFill(outerCorners, innerCorners);
+        }
+
+        // =====================================================================
+        // 动画反馈（运行在外层 _buttonHost 上，不与原生 GButton.downEffect 冲突）
+        // =====================================================================
+
+        private void ShowButtonWithPopIn()
+        {
+            if (_buttonHost == null) return;
+            _buttonHost.visible = true;
+            try
+            {
+                GTween.Kill(_buttonHost, false);
+                _buttonHost.SetScale(0.78f, 0.78f);
+                _buttonHost.alpha = 0f;
+                _buttonHost.TweenScale(Vector2.one, 0.26f).SetEase(EaseType.BackOut);
+                _buttonHost.TweenFade(1f, 0.18f).SetEase(EaseType.QuadOut);
+            }
+            catch
+            {
+                _buttonHost.SetScale(1f, 1f);
+                _buttonHost.alpha = 1f;
+            }
+        }
+
+        private void OnButtonHoverEnter()
+        {
+            _isHovered = true;
+            if (_isPurchasing || _buttonHost == null) return;
+            try
+            {
+                GTween.Kill(_buttonHost, TweenPropType.Scale, false);
+                _buttonHost.TweenScale(new Vector2(1.06f, 1.06f), 0.14f).SetEase(EaseType.BackOut);
+            }
+            catch { }
+            RedrawFallbackFill();
+        }
+
+        private void OnButtonHoverExit()
+        {
+            _isHovered = false;
+            if (_buttonHost == null) return;
+            try
+            {
+                GTween.Kill(_buttonHost, TweenPropType.Scale, false);
+                _buttonHost.TweenScale(Vector2.one, 0.16f).SetEase(EaseType.QuadOut);
+            }
+            catch { }
+            RedrawFallbackFill();
+        }
+
+        private void PlayPulse(float peakScale, float duration)
+        {
+            if (_buttonHost == null) return;
+            try
+            {
+                GTween.Kill(_buttonHost, TweenPropType.Scale, false);
+                _buttonHost.SetScale(peakScale, peakScale);
+                _buttonHost.TweenScale(Vector2.one, duration).SetEase(EaseType.BackOut);
+            }
+            catch
+            {
+                _buttonHost.SetScale(1f, 1f);
+            }
+        }
+
+        private void RedrawFallbackFill()
+        {
+            if (_nativeButton != null) return;
+            float[] outerCorners = { _buttonRadius, _buttonRadius, _buttonRadius, _buttonRadius };
+            float innerRadius = Math.Max(4f, _buttonRadius - 2f);
+            float[] innerCorners = { innerRadius, innerRadius, innerRadius, innerRadius };
+            RedrawFallbackFill(outerCorners, innerCorners);
+        }
+
+        private void RedrawFallbackFill(float[] outerCorners, float[] innerCorners)
+        {
+            if (_fallbackBorder != null)
+            {
+                var borderColor = _isPurchasing ? BorderBusyColor : BorderNormalColor;
+                _fallbackBorder.DrawRoundRect(_buttonWidth, _buttonHeight, borderColor, outerCorners);
+            }
+
+            if (_fallbackBg != null)
+            {
+                var bgColor = _isPurchasing
+                    ? BgBusyColor
+                    : (_isHovered ? BgHoverColor : BgNormalColor);
+                _fallbackBg.DrawRoundRect(_buttonWidth - 4f, _buttonHeight - 4f, bgColor, innerCorners);
+            }
+        }
+
+        private static TextHorizontalAlign MapAlign(AlignType align)
+        {
+            switch (align)
+            {
+                case AlignType.Right: return TextHorizontalAlign.Right;
+                case AlignType.Center: return TextHorizontalAlign.Center;
+                default: return TextHorizontalAlign.Left;
+            }
+        }
+
+        private static bool NearlyEqual(float a, float b)
+        {
+            if (float.IsNaN(a) || float.IsNaN(b)) return false;
+            return Math.Abs(a - b) < 0.5f;
+        }
+
+        public void TriggerQuickBuy(bool fromHotkey = false)
+        {
+            if (_isPurchasing) return;
+            if (fromHotkey && _nativeButton != null)
+            {
+                // 快捷键触发时也播放原生按钮按压反馈（clickCall=false 避免递归）
+                try { _nativeButton.FireClick(downEffect: true, clickCall: false); } catch { }
+            }
+            PlayPulse(0.93f, 0.18f);
+            CoroutineService.StartCoroutine(RunPurchaseRoutine(), Context);
+        }
+
+        private IEnumerator RunPurchaseRoutine()
         {
             _isPurchasing = true;
             UpdateButtonUi(purchasing: true, "正在检索...");
@@ -345,6 +807,7 @@ namespace StarCoinShopMod
 
             UpdateButtonUi(purchasing: false, "一键购买");
             _isPurchasing = false;
+            PlayPulse(1.08f, 0.24f);
 
             if (_cfg.NotifyOnComplete)
             {
@@ -356,21 +819,40 @@ namespace StarCoinShopMod
 
         private void UpdateButtonUi(bool purchasing, string text)
         {
-            if (_quickBuyButton != null)
+            if (_nativeButton != null)
             {
-                _quickBuyButton.touchable = !purchasing;
+                _nativeButton.touchable = !purchasing;
+                _nativeButton.grayed = purchasing;
+                var tf = _nativeButton.GetTextField();
+                if (tf != null)
+                {
+                    // 较长进度文本（如“购买中 (4/8)”）略微缩小字号，保证单行居中不溢出
+                    int targetSize = (!string.IsNullOrEmpty(text) && text.Length > 5)
+                        ? Math.Max(28, _nativeBaseFontSize - 10)
+                        : _nativeBaseFontSize;
+                    var fmt = tf.textFormat;
+                    if (fmt != null && fmt.size != targetSize)
+                    {
+                        fmt.size = targetSize;
+                        tf.textFormat = fmt;
+                    }
+                    tf.autoSize = AutoSizeType.None;
+                    tf.align = AlignType.Center;
+                    tf.verticalAlign = VertAlignType.Middle;
+                }
+                _nativeButton.title = text;
+                return;
             }
-            if (_buttonText != null)
+
+            if (_buttonHost != null)
             {
-                _buttonText.text = text;
+                _buttonHost.touchable = !purchasing;
             }
-            if (_buttonBg != null)
+            if (_fallbackText != null)
             {
-                var color = purchasing
-                    ? new Color(0.5f, 0.5f, 0.5f, 0.95f)
-                    : new Color(0.2f, 0.7f, 0.35f, 0.95f);
-                _buttonBg.DrawRoundRect(110f, 32f, color, new float[] { 6f, 6f, 6f, 6f });
+                _fallbackText.text = text;
             }
+            RedrawFallbackFill();
         }
 
         private void Notify(string message)
@@ -414,13 +896,21 @@ namespace StarCoinShopMod
 
         private void OnCleanup()
         {
-            if (_quickBuyButton != null)
+            if (_buttonHost != null)
             {
-                try { _quickBuyButton.Dispose(); } catch { }
-                _quickBuyButton = null;
+                try { GTween.Kill(_buttonHost, false); } catch { }
+                try { _buttonHost.Dispose(); } catch { }
+                _buttonHost = null;
             }
+            _nativeButton = null;
+            _fallbackShadow = null;
+            _fallbackBorder = null;
+            _fallbackBg = null;
+            _fallbackText = null;
             _injectedPanel = null;
             _cachedUiManager = null;
+            _isHovered = false;
+            ResetLayoutCache();
         }
     }
 }

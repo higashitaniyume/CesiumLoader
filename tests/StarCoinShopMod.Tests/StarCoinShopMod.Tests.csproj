@@ -13,5 +13,6 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="..\..\mods\StarCoinShopMod\ShopPurchasePlanner.cs" Link="ShopPurchasePlanner.cs" />
+    <Compile Include="..\..\mods\StarCoinShopMod\ShopButtonLayout.cs" Link="ShopButtonLayout.cs" />
   </ItemGroup>
 </Project>
