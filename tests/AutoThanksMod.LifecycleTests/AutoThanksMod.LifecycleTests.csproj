@@ -12,6 +12,7 @@
     <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" />
     <Compile Include="../../mods/AutoThanksMod/ModEntry.cs" Link="Product/ModEntry.cs" />
     <Compile Include="../../mods/AutoThanksMod/LikePolicy.cs" Link="Product/LikePolicy.cs" />
+    <Compile Include="../../mods/AutoThanksMod/LikeExclusionPolicy.cs" Link="Product/LikeExclusionPolicy.cs" />
     <Compile Include="../../mods/AutoThanksMod/ThanksPolicy.cs" Link="Product/ThanksPolicy.cs" />
   </ItemGroup>
 </Project>

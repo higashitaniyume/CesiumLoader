@@ -27,6 +27,7 @@ namespace CesiumLoader.SDK.Mods
         public void Set(string key, object value) => _values[key] = value;
         public bool GetBool(string key, bool fallback) => _values.TryGetValue(key, out var value) ? (bool)value : fallback;
         public int GetInt(string key, int fallback) => _values.TryGetValue(key, out var value) ? (int)value : fallback;
+        public string GetString(string key, string fallback) => _values.TryGetValue(key, out var value) ? (string)value : fallback;
         public void Save() => SaveCount++;
         public bool SaveIfDirty() { SaveCount++; return true; }
         public void Load() => LoadCount++;
@@ -37,6 +38,14 @@ namespace CesiumLoader.SDK.Mods
         public readonly List<string> Warnings = new();
         public void Info(string message) => InfoMessages.Add(message);
         public void Warn(string message) => Warnings.Add(message);
+    }
+    public static class ModCallbackGuard
+    {
+        public static void Run(string tag, System.Action action)
+        {
+            try { action(); }
+            catch { }
+        }
     }
 }
 namespace CesiumLoader.SDK.Manifests
@@ -178,13 +187,33 @@ namespace AutoThanksMod
     internal sealed class SettlementLikes
     {
         internal int ResetCount;
-        internal readonly List<(UI.BattleSettlementPanel Panel, GameLogic.BattleLogic Battle, long Account, long Ticks, int Interval)> Calls = new();
+        internal readonly List<(UI.BattleSettlementPanel Panel, GameLogic.BattleLogic Battle, long Account, long Ticks, int Interval, System.Func<long, bool> ShouldSkip)> Calls = new();
         internal bool Tick(UI.BattleSettlementPanel panel, GameLogic.BattleLogic battle, long accountId,
-            long nowTicks, int intervalMilliseconds, out long target)
+            long nowTicks, int intervalMilliseconds, out long target, System.Func<long, bool> shouldSkip = null)
         {
-            Calls.Add((panel, battle, accountId, nowTicks, intervalMilliseconds));
+            Calls.Add((panel, battle, accountId, nowTicks, intervalMilliseconds, shouldSkip));
             target = 2;
             return true;
+        }
+        internal void Reset() => ResetCount++;
+    }
+
+    internal sealed class InBattleLikeControls
+    {
+        internal int ResetCount;
+        internal readonly List<(long Account, bool ShowLikeToggle, bool SkipMuted, bool AllowOpenProfile)> Ticks = new();
+        internal void Tick(
+            GameLogic.GameLogicManager gm,
+            UI.UIManager uiManager,
+            long accountId,
+            LikeExclusionPolicy exclusions,
+            bool showLikeToggle,
+            bool skipMutedPlayers,
+            bool allowOpenProfileInEscMenu,
+            System.Action<string> onInfo,
+            System.Action<string> onWarn)
+        {
+            Ticks.Add((accountId, showLikeToggle, skipMutedPlayers, allowOpenProfileInEscMenu));
         }
         internal void Reset() => ResetCount++;
     }

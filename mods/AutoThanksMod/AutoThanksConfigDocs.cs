@@ -49,6 +49,21 @@ namespace AutoThanksMod
                 "自動按讚的間隔（毫秒），預設 500。",
                 "Interval between automatic likes in milliseconds (default 500).",
                 "自動いいねの間隔（ミリ秒、既定 500）。"));
+            changed |= config.Describe("skipMutedPlayers", D(
+                "局内屏蔽某玩家表情时，结算自动点赞也跳过该玩家（默认开启）。",
+                "局內屏蔽某玩家表情時，結算自動按讚也跳過該玩家（預設開啟）。",
+                "Also skip automatic likes for players muted via the in-battle mute list (enabled by default).",
+                "対戦中にスタンプをミュートしたプレイヤーを自動いいね対象から除外します（既定オン）。"));
+            changed |= config.Describe("excludedPlayerIds", D(
+                "永久跳过自动点赞的玩家 UID 列表，多个可用逗号、分号或换行分隔，留空不排除；结算时仍可手动点赞。",
+                "永久跳過自動按讚的玩家 UID 清單，多個可用逗號、分號或換行分隔，留空不排除；結算時仍可手動按讚。",
+                "Permanent list of player UIDs to skip for automatic likes (separated by commas, semicolons, or newlines). Manual likes still work.",
+                "自動いいねを常にスキップするプレイヤー UID 一覧（カンマ・セミコロン・改行区切り）。手動いいねは引き続き可能です。"));
+            changed |= config.Describe("allowOpenProfileInEscMenu", D(
+                "在局内 Esc 菜单的玩家列表中显示“资料”按钮，点击可调用游戏原生个人资料页（默认关闭）。",
+                "在局內 Esc 選單的玩家清單中顯示「資料」按鈕，點擊可開啟遊戲原生個人資料頁（預設關閉）。",
+                "Show a Profile button in the in-battle Esc menu to open the player's native profile window (disabled by default).",
+                "対戦中の Esc メニューに「詳細」ボタンを表示し、ゲーム標準のプロフィール画面を開けるようにします（既定オフ）。"));
             return changed;
         }
 

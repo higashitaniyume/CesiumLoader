@@ -17,7 +17,7 @@ namespace AutoThanksMod
         private UIBattleSettlement_Com_Item[] _items;
 
         internal bool Tick(BattleSettlementPanel panel, BattleLogic battle, long accountId, long nowTicks, int intervalMilliseconds,
-            out long targetId)
+            out long targetId, Func<long, bool> shouldSkip = null)
         {
             targetId = 0;
             var ui = panel?.UIObject;
@@ -56,7 +56,8 @@ namespace AutoThanksMod
             for (int i = 0; i < _items.Length; i++)
             {
                 long id = GetRowTarget(_items[i], settlement.GetPlayerSettlement(i), accountId);
-                if (id == 0 || !_policy.CanAttempt(id, nowTicks, intervalMilliseconds) ||
+                if (id == 0 || (shouldSkip != null && shouldSkip(id)) ||
+                    !_policy.CanAttempt(id, nowTicks, intervalMilliseconds) ||
                     _items[i].btn_Praise.onClick.isEmpty) continue;
                 if (!Permissions.Require(ModPermission.GameActions, "AutoThanksMod.LikePlayer")) return false;
                 // Reserve before dispatch: errors and lost responses never cause repeated automatic requests.

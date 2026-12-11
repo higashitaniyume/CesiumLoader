@@ -74,6 +74,32 @@ public sealed class RuntimeMetadataContractTests
         Method("FairyGUI.EventListener", "Call", "Boolean");
         Method("FairyGUI.EventListener", "Retain", "Void");
         Method("FairyGUI.EventListener", "get_isEmpty", "Boolean");
+
+        // In-battle Esc menu / hero detail window / native profile opening contracts.
+        var cachedEsc = Field("UI.UIManager", "_cachedSettingInBattle", "UI.SettingInBattleWindow");
+        Assert.Equal(FieldAttributes.Private, cachedEsc.Attributes & FieldAttributes.FieldAccessMask);
+        var cachedHero = Field("UI.UIManager", "_cachedBattlePlayerInfoWindow", "UI.BattlePlayerInfoWindow");
+        Assert.Equal(FieldAttributes.Private, cachedHero.Attributes & FieldAttributes.FieldAccessMask);
+        var cachedAccount = Field("UI.UIManager", "_cachedAccountInfoWindow", "UI.AccountInfoWindow");
+        Assert.Equal(FieldAttributes.Private, cachedAccount.Attributes & FieldAttributes.FieldAccessMask);
+        var showPlayer = Field("UI.BattlePlayerInfoWindow", "ShowPlayer", "GameLogic.BattlePlayerData");
+        Assert.Equal(FieldAttributes.Private, showPlayer.Attributes & FieldAttributes.FieldAccessMask);
+
+        Field("UI.UISettingInBattleWindow", "playerType", "FairyGUI.Controller");
+        Field("UI.UISettingInBattleWindow", "list_lockExpression", "FairyGUI.GList");
+        Field("UI.UISettingInBattleWindow", "txt_Tip", "FairyGUI.GTextField");
+        Field("UI.UIBattlePlayerInfoWindow", "type", "FairyGUI.Controller");
+        Field("UI.UIBattlePlayerInfoWindow", "com_Hero", "UI.UIBattlePlayerInfo_Com_HeroInfo");
+        Field("UI.UIBattlePlayerInfo_Com_HeroInfo", "btn_Quit", "FairyGUI.GButton");
+        Field("UI.UIBattlePlayerInfo_Com_HeroInfo", "txt_CharaterName", "FairyGUI.GTextField");
+
+        Method("GameLogic.RoomPlayer", "get_Level", "Int32");
+        Method("GameLogic.RoomPlayer", "GetNick", "String", "Boolean");
+        Method("GameLogic.RoomPlayer", "HeadURL", "String");
+        Method("GameLogic.RoomPlayer", "AccountBackgroundURL", "System.ValueTuple`2<String,Boolean>");
+        Method("GameLogic.RoomPlayer", "get_standingPainting", "SkinStandingPaintingConfigureItem");
+        Method("GameLogic.AccountLogic", "RequestGetShowPlayerC2S", "Void",
+            "Int64", "String", "Int32", "String", "System.ValueTuple`2<String,Boolean>", "System.Action");
     }
 
     private sealed class TypeNames : ISignatureTypeProvider<string, object>

@@ -29,6 +29,8 @@ public sealed class AutoThanksLifecycleTests
         public int OriginalCalls;
         public SayPhraseNotifyS2CRPC Rpc => Net.RPC.SayPhraseNotifyS2C;
         public SettlementLikes Likes => (SettlementLikes)Get("_likes");
+        public LikeExclusionPolicy Exclusions => (LikeExclusionPolicy)Get("_exclusions");
+        public InBattleLikeControls InBattleUi => (InBattleLikeControls)Get("_inBattleUi");
         public int PendingCount => (int)Get("_pending").GetType().GetProperty("Count").GetValue(Get("_pending"));
         public Fixture(bool initialize = true)
         {
@@ -104,6 +106,9 @@ public sealed class AutoThanksLifecycleTests
         Assert.True(f.Mod.Config.GetBool("thankForTransfers", false));
         Assert.Equal(1000, f.Mod.Config.GetInt("thankDelayMilliseconds", -1));
         Assert.Equal(500, f.Mod.Config.GetInt("likeIntervalMilliseconds", -1));
+        Assert.True(f.Mod.Config.GetBool("skipMutedPlayers", false));
+        Assert.Equal(string.Empty, f.Mod.Config.GetString("excludedPlayerIds", null));
+        Assert.False(f.Mod.Config.GetBool("allowOpenProfileInEscMenu", true));
         Assert.Equal(7, f.Mod.Config.GetInt("cooldownSeconds", -1));
         Assert.Equal(1, f.Mod.Config.SaveCount);
         Assert.Same(f.Original, f.Rpc.OnSayPhraseNotifyS2CServerCallBackAsync);
@@ -431,5 +436,64 @@ public sealed class AutoThanksLifecycleTests
         Assert.Equal(1, Permissions.Checks);
         Assert.Equal(0, f.PendingCount);
         f.AssertNoChats();
+    }
+
+    [Fact]
+    public void PerMatchSkipSurvivesIntoSettlementAndClearsOnNextMatch()
+    {
+        var f = new Fixture();
+        f.Update();
+        Assert.Single(f.InBattleUi.Ticks);
+        Assert.True(f.InBattleUi.Ticks[0].ShowLikeToggle);
+        Assert.True(f.InBattleUi.Ticks[0].SkipMuted);
+        Assert.False(f.InBattleUi.Ticks[0].AllowOpenProfile);
+
+        f.Exclusions.SetMatchSkip(2, true);
+        f.GM.lockExpressionPlayerID.Add(3);
+        f.Configure("excludedPlayerIds", "4");
+
+        int uiResetsBeforeSettlement = f.InBattleUi.ResetCount;
+        f.GM.room.roomController.roomStateType = RoomStateType.SETTLEMENT;
+        f.Update();
+
+        Assert.Equal(uiResetsBeforeSettlement + 1, f.InBattleUi.ResetCount);
+        var call = Assert.Single(f.Likes.Calls);
+        Assert.NotNull(call.ShouldSkip);
+        Assert.True(call.ShouldSkip(2)); // per-match skip survives into settlement
+        Assert.True(call.ShouldSkip(3)); // muted player skipped when skipMutedPlayers=true
+        Assert.True(call.ShouldSkip(4)); // permanent config exclusion
+        Assert.False(call.ShouldSkip(5));
+
+        // Disabling skipMutedPlayers via hot reload immediately stops skipping muted-only players.
+        f.Configure("skipMutedPlayers", false);
+        f.Update();
+        var secondCall = f.Likes.Calls[1];
+        Assert.True(secondCall.ShouldSkip(2));
+        Assert.False(secondCall.ShouldSkip(3));
+        Assert.True(secondCall.ShouldSkip(4));
+
+        // Entering a brand-new room clears per-match skip but keeps permanent config exclusion.
+        f.GM.room.curRoomInfo = new RoomInfo();
+        f.GM.room.roomController.roomStateType = RoomStateType.RUNNING;
+        f.Update();
+        Assert.False(f.Exclusions.IsMatchSkipped(2));
+        Assert.True(f.Exclusions.IsConfigExcluded(4));
+    }
+
+    [Fact]
+    public void EscProfileOptionDefaultsOffAndPropagatesWhenEnabled()
+    {
+        var f = new Fixture();
+        f.Update();
+        Assert.False(f.InBattleUi.Ticks[0].AllowOpenProfile);
+
+        f.Configure("allowOpenProfileInEscMenu", true);
+        f.Update();
+        Assert.True(f.InBattleUi.Ticks[1].AllowOpenProfile);
+
+        int resets = f.InBattleUi.ResetCount;
+        f.Configure("enabled", false);
+        f.Update();
+        Assert.Equal(resets + 1, f.InBattleUi.ResetCount);
     }
 }

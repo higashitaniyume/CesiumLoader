@@ -90,8 +90,8 @@ public sealed class SettlementLikesIntegrationTests
             if (Throw) throw new InvalidOperationException("Simulated RPC handler failure");
             if (Success) Chats.Add(id); // Original TryPraise calls ChatPraise only on RPC success.
         }
-        public bool Tick(long ticks, out long target, int interval = 500) =>
-            Likes.Tick(Panel, Battle, 1, ticks, interval, out target);
+        public bool Tick(long ticks, out long target, int interval = 500, Func<long, bool> shouldSkip = null) =>
+            Likes.Tick(Panel, Battle, 1, ticks, interval, out target, shouldSkip);
     }
 
     [Theory]
@@ -359,5 +359,43 @@ public sealed class SettlementLikesIntegrationTests
         Assert.False(f.Tick(Start + 60 * ThanksPolicy.TicksPerSecond, out _));
         Assert.Equal(new long[] { 2, 3, 4 }, f.Requests);
         Assert.Equal(new long[] { 3, 4 }, f.Chats);
+    }
+
+    [Fact]
+    public void ExcludedPlayerIsSkippedWithoutConsumingIntervalAndRemainsManuallyClickable()
+    {
+        var f = new Fixture(1, 2, 3, 4);
+        Func<long, bool> skipTwo = id => id == 2;
+
+        // Player 2 is skipped immediately; player 3 is liked on the first tick without delay.
+        Assert.True(f.Tick(Start, out long target, shouldSkip: skipTwo));
+        Assert.Equal(3, target);
+        Assert.True(f.Tick(Start + Interval, out target, shouldSkip: skipTwo));
+        Assert.Equal(4, target);
+        Assert.False(f.Tick(Start + 2 * Interval, out target, shouldSkip: skipTwo));
+        Assert.Equal(0, target);
+        Assert.Equal(new long[] { 3, 4 }, f.Requests);
+
+        // Player 2's native button stays unlocked and unfinished so the user can still like manually.
+        var skippedBtn = f.UI.com_ShowTime.com_Player2.btn_Praise;
+        Assert.Equal(0, skippedBtn.isFinish.selectedIndex);
+        Assert.False(skippedBtn.onClick.isEmpty);
+        skippedBtn.onClick.Call();
+        Assert.Equal(new long[] { 3, 4, 2 }, f.Requests);
+
+        // After manual like, observing the row records the attempt and keeps it finished.
+        Assert.False(f.Tick(Start + 3 * Interval, out _, shouldSkip: skipTwo));
+        skippedBtn.Cut_in.Complete();
+        Assert.Equal(1, skippedBtn.isFinish.selectedIndex);
+    }
+
+    [Fact]
+    public void ExcludingAllOtherPlayersSendsZeroAutomaticLikes()
+    {
+        var f = new Fixture(1, 2, 3, 4);
+        Assert.False(f.Tick(Start, out long target, shouldSkip: _ => true));
+        Assert.Equal(0, target);
+        Assert.Empty(f.Requests);
+        Assert.Equal(0, Permissions.Checks);
     }
 }
