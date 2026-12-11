@@ -10,5 +10,5 @@ using CesiumLoader.SDK.Manifests;
         | ModPermission.FileWrite
         | ModPermission.FileSystem
         | ModPermission.Network,
-    SdkVersion = "4.2.7",
+    SdkVersion = "4.2.8",
     Platforms = ModPlatform.Windows | ModPlatform.Android)]

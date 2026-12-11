@@ -19,7 +19,7 @@
     <PackageType>McpServer</PackageType>
     <ToolCommandName>astralparty-mcp</ToolCommandName>
     <PackageId>AstralParty.Toys.MCP</PackageId>
-    <Version>4.2.7</Version>
+    <Version>4.2.8</Version>
     <Authors>higashitaniyume, ClassicByte</Authors>
     <Company>Hiynet.com</Company>
     <Description>Model Context Protocol (MCP) stdio server for Astral Party / CesiumLoader bridge and mod diagnostics.</Description>

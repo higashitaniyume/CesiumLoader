@@ -2,6 +2,18 @@
 
 欢迎您使用 **CesiumLoader** 模组加载器，衷心感谢您的信任与支持！如果您在游戏或模组加载过程中遇到任何异常、兼容问题或有改进建议，非常欢迎前往 [GitHub Issues](https://github.com/higashitaniyume/CesiumLoader/issues) 反馈，也可以加入企鹅群 **1078464597**（[点击加群](https://qm.qq.com/cgi-bin/qm/qr?k=tYrqev4U2Xr2PPAA4EkILA0NKmP3zgeU&jump_from=webapi&authKey=jHiIqsg0jEV53dBtQ9V3qXohKKHwLDGmfWprcrg7gueM9pU9iz+ST/QHR6d1j3wa)）或 [Discord 频道](https://discord.gg/SZaYSwGX94) 与我们联系交流，我们会认真倾听并尽力协助处理。
 
+## [4.2.8] - 2026-12-11
+
+### 内置模组
+
+- `CombatOddsMod`（`3.0.0`）重构局内左上角玩家侧边 HUD 与怪物信息显示：
+  - 玩家头像右上侧（昵称条上方）以游戏原生九宫格灰底/黑描边胶囊与原生时钟/卡牌图标横向并排显示主动技能冷却与剩余手牌数，按就绪（绿）、下回合就绪（琥珀金）、冷却中（珊瑚红）分色，并附带切换脉冲动效；避让看牌模组展开区域，避免遮挡。
+  - 新增棋盘怪物击杀星币奖励胶囊（`ShowMonsterKillGold`，默认开启），复用游戏原生 `Com_Icon_Gold` 图标并紧排在怪物名字行/怪物 CD 右侧，同步在战斗面板显示击倒奖励明细；实时计入小偷（`1001`）携带的夺取星币与大盗（`1070`）【意外之财】/【盗亦有道】的偷取与额外 `+6` 星币奖励。
+- `StarCoinShopMod`（`2.0.0`）适配新版兑换商店界面（`StoreExchangePanel`）：
+  - 改用游戏原生圆角确认按钮（`Common|Button_ConfirmRounded`），标题居中显示，并增加弹出入场、悬停缩放、点击反馈与购买完成脉冲动画，同时兼容旧版推荐商城布局。
+- `UpdateNoticeMod`（`2.0.0`）统一更新详情弹窗与右上角提示条（Toast）视觉风格：
+  - 详情弹窗改用与提示条一致的白色圆角浅色卡片、双层柔和阴影、状态圆环图标、中部浅灰信息区、主次分明按钮与底部状态强调条。
+
 ## [4.2.7] - 2026-12-11
 
 ### 内置模组

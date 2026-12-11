@@ -1,7 +1,7 @@
 {
   "id": "StarCoinShopMod",
   "name": "星币商店助手",
-  "version": "1.1.0",
+  "version": "2.0.0",
   "author": "CesiumLoader",
   "description": "主界面商城星币商店一键顺序购买所选每日商品，适配新版兑换商店界面，带可配置的冷却间隔与槽位过滤。",
   "permissions": 128,

@@ -61,7 +61,7 @@ namespace StarCoinShopMod
         private float _lastOffsetX = float.NaN;
 
         public override string Name => "星币商店助手";
-        public override string Version => "1.1.0";
+        public override string Version => "2.0.0";
         public override string Author => "CesiumLoader";
         public override string Description => "主界面商城星币商店一键顺序购买所选每日商品，适配新版兑换商店界面，带可配置的冷却间隔与槽位过滤。";
 
@@ -171,7 +171,7 @@ namespace StarCoinShopMod
 
         private void HideButtonHost()
         {
-            if (_buttonHost == null) return;
+            if (_buttonHost == null || _buttonHost.isDisposed) return;
             _isHovered = false;
             try { GTween.Kill(_buttonHost, false); } catch { }
             _buttonHost.visible = false;
@@ -182,7 +182,7 @@ namespace StarCoinShopMod
         private void ResetInjectedState()
         {
             if (_injectedPanel == null && _buttonHost == null) return;
-            if (_buttonHost != null)
+            if (_buttonHost != null && !_buttonHost.isDisposed)
             {
                 try { GTween.Kill(_buttonHost, false); } catch { }
             }
@@ -279,7 +279,7 @@ namespace StarCoinShopMod
                     }
                 }
 
-                bool needCreateOrAttach = _injectedPanel != panel || _buttonHost == null || _buttonHost.parent != ui;
+                bool needCreateOrAttach = _injectedPanel != panel || _buttonHost == null || _buttonHost.isDisposed || _buttonHost.parent != ui;
                 bool layoutChanged = needCreateOrAttach
                     || !NearlyEqual(_lastAnchorX, refreshX)
                     || !NearlyEqual(_lastAnchorY, refreshY)
@@ -340,7 +340,7 @@ namespace StarCoinShopMod
                 float titleTw = hasTitle ? txtTitle.textWidth : 0f;
                 float timeTw = txtTime != null ? txtTime.textWidth : 0f;
 
-                bool needCreateOrAttach = _injectedPanel != panel || _buttonHost == null || _buttonHost.parent != comGoods;
+                bool needCreateOrAttach = _injectedPanel != panel || _buttonHost == null || _buttonHost.isDisposed || _buttonHost.parent != comGoods;
                 bool layoutChanged = needCreateOrAttach
                     || !NearlyEqual(_lastAnchorX, titleX)
                     || !NearlyEqual(_lastAnchorY, titleY)
@@ -566,7 +566,7 @@ namespace StarCoinShopMod
 
         private void ShowButtonWithPopIn()
         {
-            if (_buttonHost == null) return;
+            if (_buttonHost == null || _buttonHost.isDisposed) return;
             _buttonHost.visible = true;
             try
             {
@@ -586,7 +586,7 @@ namespace StarCoinShopMod
         private void OnButtonHoverEnter()
         {
             _isHovered = true;
-            if (_isPurchasing || _buttonHost == null) return;
+            if (_isPurchasing || _buttonHost == null || _buttonHost.isDisposed) return;
             try
             {
                 GTween.Kill(_buttonHost, TweenPropType.Scale, false);
@@ -599,7 +599,7 @@ namespace StarCoinShopMod
         private void OnButtonHoverExit()
         {
             _isHovered = false;
-            if (_buttonHost == null) return;
+            if (_buttonHost == null || _buttonHost.isDisposed) return;
             try
             {
                 GTween.Kill(_buttonHost, TweenPropType.Scale, false);
@@ -611,7 +611,7 @@ namespace StarCoinShopMod
 
         private void PlayPulse(float peakScale, float duration)
         {
-            if (_buttonHost == null) return;
+            if (_buttonHost == null || _buttonHost.isDisposed) return;
             try
             {
                 GTween.Kill(_buttonHost, TweenPropType.Scale, false);
@@ -898,8 +898,11 @@ namespace StarCoinShopMod
         {
             if (_buttonHost != null)
             {
-                try { GTween.Kill(_buttonHost, false); } catch { }
-                try { _buttonHost.Dispose(); } catch { }
+                if (!_buttonHost.isDisposed)
+                {
+                    try { GTween.Kill(_buttonHost, false); } catch { }
+                    try { _buttonHost.Dispose(); } catch { }
+                }
                 _buttonHost = null;
             }
             _nativeButton = null;

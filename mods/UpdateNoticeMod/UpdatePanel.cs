@@ -145,6 +145,7 @@ namespace UpdateNoticeMod
             if (canvas == null)
             {
                 _log.Warn("面板构建失败：Canvas 创建失败");
+                ResetBuild();
                 return false;
             }
             WidgetService.EnsureEventSystem();
@@ -154,6 +155,7 @@ namespace UpdateNoticeMod
             if (_root == null)
             {
                 _log.Warn("面板构建失败：根节点创建失败");
+                ResetBuild();
                 return false;
             }
             WidgetService.Stretch(_root.Rect);
@@ -164,6 +166,7 @@ namespace UpdateNoticeMod
             if (cardHost == null)
             {
                 _log.Warn("面板构建失败：卡片容器创建失败");
+                ResetBuild();
                 return false;
             }
             WidgetService.Place(cardHost.Rect, WidgetAnchor.Center, Vector2.zero, new Vector2(PanelWidth, PanelHeight));
@@ -181,6 +184,7 @@ namespace UpdateNoticeMod
             if (_card == null)
             {
                 _log.Warn("面板构建失败：卡片主体创建失败");
+                ResetBuild();
                 return false;
             }
             WidgetService.Stretch(_card.Rect);
