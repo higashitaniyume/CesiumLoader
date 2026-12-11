@@ -100,6 +100,7 @@ public sealed class RuntimeMetadataContractTests
         Method("GameLogic.RoomPlayer", "get_standingPainting", "SkinStandingPaintingConfigureItem");
         Method("GameLogic.AccountLogic", "RequestGetShowPlayerC2S", "Void",
             "Int64", "String", "Int32", "String", "System.ValueTuple`2<String,Boolean>", "System.Action");
+        Type("UI.TextureLoader");
     }
 
     private sealed class TypeNames : ISignatureTypeProvider<string, object>

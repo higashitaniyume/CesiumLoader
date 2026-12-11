@@ -60,10 +60,10 @@ namespace AutoThanksMod
                 "Permanent list of player UIDs to skip for automatic likes (separated by commas, semicolons, or newlines). Manual likes still work.",
                 "自動いいねを常にスキップするプレイヤー UID 一覧（カンマ・セミコロン・改行区切り）。手動いいねは引き続き可能です。"));
             changed |= config.Describe("allowOpenProfileInEscMenu", D(
-                "在局内 Esc 菜单的玩家列表中显示“资料”按钮，点击可调用游戏原生个人资料页（默认关闭）。",
-                "在局內 Esc 選單的玩家清單中顯示「資料」按鈕，點擊可開啟遊戲原生個人資料頁（預設關閉）。",
-                "Show a Profile button in the in-battle Esc menu to open the player's native profile window (disabled by default).",
-                "対戦中の Esc メニューに「詳細」ボタンを表示し、ゲーム標準のプロフィール画面を開けるようにします（既定オフ）。"));
+                "在局内 Esc 菜单的玩家列表中显示“资料”按钮，点击可调用游戏原生个人资料页（默认开启）。",
+                "在局內 Esc 選單的玩家清單中顯示「資料」按鈕，點擊可開啟遊戲原生個人資料頁（預設開啟）。",
+                "Show a Profile button in the in-battle Esc menu to open the player's native profile window (enabled by default).",
+                "対戦中の Esc メニューに「詳細」ボタンを表示し、ゲーム標準のプロフィール画面を開けるようにします（既定オン）。"));
             return changed;
         }
 

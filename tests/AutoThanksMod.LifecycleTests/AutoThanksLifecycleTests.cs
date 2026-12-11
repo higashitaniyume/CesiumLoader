@@ -108,7 +108,7 @@ public sealed class AutoThanksLifecycleTests
         Assert.Equal(500, f.Mod.Config.GetInt("likeIntervalMilliseconds", -1));
         Assert.True(f.Mod.Config.GetBool("skipMutedPlayers", false));
         Assert.Equal(string.Empty, f.Mod.Config.GetString("excludedPlayerIds", null));
-        Assert.False(f.Mod.Config.GetBool("allowOpenProfileInEscMenu", true));
+        Assert.True(f.Mod.Config.GetBool("allowOpenProfileInEscMenu", false));
         Assert.Equal(7, f.Mod.Config.GetInt("cooldownSeconds", -1));
         Assert.Equal(1, f.Mod.Config.SaveCount);
         Assert.Same(f.Original, f.Rpc.OnSayPhraseNotifyS2CServerCallBackAsync);
@@ -446,7 +446,7 @@ public sealed class AutoThanksLifecycleTests
         Assert.Single(f.InBattleUi.Ticks);
         Assert.True(f.InBattleUi.Ticks[0].ShowLikeToggle);
         Assert.True(f.InBattleUi.Ticks[0].SkipMuted);
-        Assert.False(f.InBattleUi.Ticks[0].AllowOpenProfile);
+        Assert.True(f.InBattleUi.Ticks[0].AllowOpenProfile);
 
         f.Exclusions.SetMatchSkip(2, true);
         f.GM.lockExpressionPlayerID.Add(3);
@@ -481,15 +481,15 @@ public sealed class AutoThanksLifecycleTests
     }
 
     [Fact]
-    public void EscProfileOptionDefaultsOffAndPropagatesWhenEnabled()
+    public void EscProfileOptionDefaultsOnAndPropagatesWhenToggled()
     {
         var f = new Fixture();
         f.Update();
-        Assert.False(f.InBattleUi.Ticks[0].AllowOpenProfile);
+        Assert.True(f.InBattleUi.Ticks[0].AllowOpenProfile);
 
-        f.Configure("allowOpenProfileInEscMenu", true);
+        f.Configure("allowOpenProfileInEscMenu", false);
         f.Update();
-        Assert.True(f.InBattleUi.Ticks[1].AllowOpenProfile);
+        Assert.False(f.InBattleUi.Ticks[1].AllowOpenProfile);
 
         int resets = f.InBattleUi.ResetCount;
         f.Configure("enabled", false);

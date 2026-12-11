@@ -44,7 +44,7 @@ namespace AutoThanksMod
         private bool _autoLike = true;
         private int _likeInterval = LikePolicy.DefaultIntervalMilliseconds;
         private bool _skipMutedPlayers = true;
-        private bool _allowOpenProfileInEscMenu;
+        private bool _allowOpenProfileInEscMenu = true;
         private string _excludedPlayerIds = string.Empty;
 
         public override string Name { get { return "自动感谢"; } }
@@ -67,7 +67,7 @@ namespace AutoThanksMod
                 if (!config.Has("likeIntervalMilliseconds")) config.Set("likeIntervalMilliseconds", LikePolicy.DefaultIntervalMilliseconds);
                 if (!config.Has("skipMutedPlayers")) config.Set("skipMutedPlayers", true);
                 if (!config.Has("excludedPlayerIds")) config.Set("excludedPlayerIds", string.Empty);
-                if (!config.Has("allowOpenProfileInEscMenu")) config.Set("allowOpenProfileInEscMenu", false);
+                if (!config.Has("allowOpenProfileInEscMenu")) config.Set("allowOpenProfileInEscMenu", true);
                 AutoThanksConfigDocs.Apply(config);
                 config.SaveIfDirty();
             }
@@ -204,7 +204,7 @@ namespace AutoThanksMod
             _likeInterval = LikePolicy.ClampIntervalMilliseconds(config?.GetInt("likeIntervalMilliseconds", LikePolicy.DefaultIntervalMilliseconds)
                 ?? LikePolicy.DefaultIntervalMilliseconds);
             _skipMutedPlayers = config?.GetBool("skipMutedPlayers", true) ?? true;
-            _allowOpenProfileInEscMenu = config?.GetBool("allowOpenProfileInEscMenu", false) ?? false;
+            _allowOpenProfileInEscMenu = config?.GetBool("allowOpenProfileInEscMenu", true) ?? true;
             _excludedPlayerIds = config?.GetString("excludedPlayerIds", string.Empty) ?? string.Empty;
             _exclusions.SetConfigExcluded(_excludedPlayerIds);
         }

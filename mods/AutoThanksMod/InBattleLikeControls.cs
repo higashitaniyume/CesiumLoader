@@ -67,13 +67,16 @@ namespace AutoThanksMod
             internal GComponent Root;
             internal GGraph Bg;
             internal GGraph HeadBg;
-            internal GLoader Head;
+            internal TextureLoader Head;
+            internal GGraph HeroBadgeBg;
+            internal TextureLoader HeroBadge;
             internal GTextField NameText;
             internal ButtonVisual LikeBtn;
             internal ButtonVisual ProfileBtn;
             internal long LikeBoundPlayerId;
             internal long ProfileBoundPlayerId;
             internal string LastHeadUrl;
+            internal string LastHeroUrl;
             internal string LastName;
         }
 
@@ -179,22 +182,23 @@ namespace AutoThanksMod
             if (_escPanel == null) return;
 
             string fontName = ResolveFont(ui.txt_Tip);
-            float likeBtnW = showLikeToggle ? 96f : 0f;
-            float profileBtnW = allowOpenProfileInEscMenu ? 64f : 0f;
-            float btnGap = (showLikeToggle && allowOpenProfileInEscMenu) ? 8f : 0f;
-            float nameWidth = 116f;
-            float rowPadX = 10f;
-            float headSize = 38f;
-            float rowWidth = rowPadX + headSize + 10f + nameWidth + 10f + likeBtnW + btnGap + profileBtnW + rowPadX;
-            float panelPadX = 12f;
-            float headerHeight = 34f;
-            float rowHeight = 52f;
-            float rowGap = 8f;
-            float panelPadBottom = 12f;
-            float panelW = _candidates.Count > 0 ? rowWidth + panelPadX * 2f : 276f;
+            float likeBtnW = showLikeToggle ? 122f : 0f;
+            float profileBtnW = allowOpenProfileInEscMenu ? 84f : 0f;
+            float btnGap = (showLikeToggle && allowOpenProfileInEscMenu) ? 10f : 0f;
+            float nameWidth = 168f;
+            float rowPadX = 14f;
+            float headSize = 56f;
+            float btnHeight = 44f;
+            float rowWidth = rowPadX + headSize + 14f + nameWidth + 14f + likeBtnW + btnGap + profileBtnW + rowPadX;
+            float panelPadX = 18f;
+            float headerHeight = 46f;
+            float rowHeight = 74f;
+            float rowGap = 10f;
+            float panelPadBottom = 18f;
+            float panelW = _candidates.Count > 0 ? rowWidth + panelPadX * 2f : 380f;
             float panelH = _candidates.Count > 0
                 ? headerHeight + _candidates.Count * rowHeight + Math.Max(0, _candidates.Count - 1) * rowGap + panelPadBottom
-                : headerHeight + 36f + panelPadBottom;
+                : headerHeight + 44f + panelPadBottom;
 
             if (Math.Abs(_escPanelWidth - panelW) > 0.5f || Math.Abs(_escPanelHeight - panelH) > 0.5f)
             {
@@ -206,16 +210,16 @@ namespace AutoThanksMod
                 _escBg.SetXY(1f, 1f);
                 _escBg.SetSize(panelW - 2f, panelH - 2f);
                 _escBg.DrawRoundRect(panelW - 2f, panelH - 2f, PanelBgColor, PanelRadius);
-                _escTitle.SetXY(panelPadX, 7f);
-                _escTitle.SetSize(panelW - panelPadX * 2f, 24f);
-                _escEmptyText.SetXY(panelPadX, headerHeight + 4f);
-                _escEmptyText.SetSize(panelW - panelPadX * 2f, 28f);
+                _escTitle.SetXY(panelPadX, 10f);
+                _escTitle.SetSize(panelW - panelPadX * 2f, 30f);
+                _escEmptyText.SetXY(panelPadX, headerHeight + 6f);
+                _escEmptyText.SetSize(panelW - panelPadX * 2f, 32f);
             }
 
             string titleText = showLikeToggle ? Text(UiTextKey.EscHeaderAutoLike) : Text(UiTextKey.EscHeaderProfileOnly);
             if (_escTitle.text != titleText)
             {
-                ApplyFont(_escTitle, fontName, 18, TitleColor, AlignType.Left, bold: true);
+                ApplyFont(_escTitle, fontName, 22, TitleColor, AlignType.Left, bold: true);
                 _escTitle.text = titleText;
             }
 
@@ -224,7 +228,7 @@ namespace AutoThanksMod
                 string emptyText = Text(UiTextKey.EscNoHumans);
                 if (_escEmptyText.text != emptyText)
                 {
-                    ApplyFont(_escEmptyText, fontName, 15, EmptyTextColor, AlignType.Left, bold: false);
+                    ApplyFont(_escEmptyText, fontName, 17, EmptyTextColor, AlignType.Left, bold: false);
                     _escEmptyText.text = emptyText;
                 }
                 _escEmptyText.visible = true;
@@ -261,32 +265,43 @@ namespace AutoThanksMod
                     row.Bg.DrawRoundRect(rowWidth, rowHeight, RowBgColor, RowRadius);
                 }
 
-                string headUrl = player.standingPainting != null ? player.standingPainting.ProfilePhoto : null;
-                if (row.LastHeadUrl != headUrl)
+                string accountHeadUrl = SafeGetHeadUrl(player);
+                string heroPhotoUrl = player.standingPainting != null ? player.standingPainting.ProfilePhoto : null;
+                string primaryHeadUrl = !string.IsNullOrEmpty(accountHeadUrl) ? accountHeadUrl : heroPhotoUrl;
+                if (row.LastHeadUrl != primaryHeadUrl)
                 {
-                    row.LastHeadUrl = headUrl;
-                    row.Head.url = headUrl ?? string.Empty;
+                    row.LastHeadUrl = primaryHeadUrl;
+                    row.Head.url = primaryHeadUrl ?? string.Empty;
                 }
 
-                string nick = TruncateNick(SafeGetNick(player, showRemark: true), 10);
+                bool showHeroBadge = !string.IsNullOrEmpty(heroPhotoUrl) && !string.Equals(heroPhotoUrl, primaryHeadUrl, StringComparison.Ordinal);
+                row.HeroBadgeBg.visible = showHeroBadge;
+                row.HeroBadge.visible = showHeroBadge;
+                if (showHeroBadge && row.LastHeroUrl != heroPhotoUrl)
+                {
+                    row.LastHeroUrl = heroPhotoUrl;
+                    row.HeroBadge.url = heroPhotoUrl;
+                }
+
+                string nick = TruncateNick(SafeGetNick(player, showRemark: true), 11);
                 if (row.LastName != nick)
                 {
                     row.LastName = nick;
-                    ApplyFont(row.NameText, fontName, 17, NameColor, AlignType.Left, bold: false);
+                    ApplyFont(row.NameText, fontName, 20, NameColor, AlignType.Left, bold: false);
                     row.NameText.text = nick;
                 }
-                row.NameText.SetXY(rowPadX + headSize + 10f, 13f);
-                row.NameText.SetSize(nameWidth, 26f);
+                row.NameText.SetXY(rowPadX + headSize + 14f, (rowHeight - 32f) * 0.5f);
+                row.NameText.SetSize(nameWidth, 32f);
 
-                float cursorX = rowPadX + headSize + 10f + nameWidth + 10f;
+                float cursorX = rowPadX + headSize + 14f + nameWidth + 14f;
                 bool isMuted = gm.lockExpressionPlayerID != null && gm.lockExpressionPlayerID.Contains(pid);
                 LikeSkipReason reason = exclusions.GetSkipReason(pid, isMuted, skipMutedPlayers);
 
                 if (showLikeToggle)
                 {
                     row.LikeBtn.Root.visible = true;
-                    row.LikeBtn.Root.SetXY(cursorX, (rowHeight - 34f) * 0.5f);
-                    UpdateLikeButtonVisual(row.LikeBtn, fontName, likeBtnW, 34f, reason, compact: true);
+                    row.LikeBtn.Root.SetXY(cursorX, (rowHeight - btnHeight) * 0.5f);
+                    UpdateLikeButtonVisual(row.LikeBtn, fontName, likeBtnW, btnHeight, reason, compact: true);
                     if (row.LikeBoundPlayerId != pid)
                     {
                         row.LikeBoundPlayerId = pid;
@@ -309,9 +324,9 @@ namespace AutoThanksMod
                 if (allowOpenProfileInEscMenu)
                 {
                     row.ProfileBtn.Root.visible = true;
-                    row.ProfileBtn.Root.SetXY(cursorX, (rowHeight - 34f) * 0.5f);
+                    row.ProfileBtn.Root.SetXY(cursorX, (rowHeight - btnHeight) * 0.5f);
                     string profileLabel = Text(UiTextKey.BtnProfile);
-                    UpdateButtonVisual(row.ProfileBtn, fontName, profileBtnW, 34f, 100, ProfileBg, ProfileBorder, profileLabel);
+                    UpdateButtonVisual(row.ProfileBtn, fontName, profileBtnW, btnHeight, 100, ProfileBg, ProfileBorder, profileLabel);
                     if (row.ProfileBoundPlayerId != pid)
                     {
                         row.ProfileBoundPlayerId = pid;
@@ -385,8 +400,8 @@ namespace AutoThanksMod
             bool isMuted = gm.lockExpressionPlayerID != null && gm.lockExpressionPlayerID.Contains(pid);
             LikeSkipReason reason = exclusions.GetSkipReason(pid, isMuted, skipMutedPlayers);
 
-            const float btnW = 148f;
-            const float btnH = 38f;
+            const float btnW = 168f;
+            const float btnH = 44f;
             UpdateLikeButtonVisual(_heroLikeBtn, fontName, btnW, btnH, reason, compact: false);
 
             if (comHero.btn_Quit != null)
@@ -568,19 +583,35 @@ namespace AutoThanksMod
             row.Root = new GComponent();
             row.Bg = new GGraph { touchable = false };
             row.HeadBg = new GGraph { touchable = false };
-            row.HeadBg.SetXY(10f, 7f);
-            row.HeadBg.SetSize(38f, 38f);
-            row.HeadBg.DrawRoundRect(38f, 38f, HeadBgColor, ButtonRadius);
+            row.HeadBg.SetXY(14f, 9f);
+            row.HeadBg.SetSize(56f, 56f);
+            row.HeadBg.DrawRoundRect(56f, 56f, HeadBgColor, RowRadius);
 
-            row.Head = new GLoader
+            row.Head = new TextureLoader
             {
                 touchable = false,
                 align = AlignType.Center,
                 verticalAlign = VertAlignType.Middle,
-                fill = FillType.ScaleMatchWidth
+                fill = FillType.ScaleFree
             };
-            row.Head.SetXY(11f, 8f);
-            row.Head.SetSize(36f, 36f);
+            row.Head.SetXY(16f, 11f);
+            row.Head.SetSize(52f, 52f);
+
+            row.HeroBadgeBg = new GGraph { touchable = false, visible = false };
+            row.HeroBadgeBg.SetXY(48f, 43f);
+            row.HeroBadgeBg.SetSize(24f, 24f);
+            row.HeroBadgeBg.DrawRoundRect(24f, 24f, PanelBgColor, ButtonRadius);
+
+            row.HeroBadge = new TextureLoader
+            {
+                touchable = false,
+                visible = false,
+                align = AlignType.Center,
+                verticalAlign = VertAlignType.Middle,
+                fill = FillType.ScaleFree
+            };
+            row.HeroBadge.SetXY(50f, 45f);
+            row.HeroBadge.SetSize(20f, 20f);
 
             row.NameText = new GTextField
             {
@@ -588,7 +619,7 @@ namespace AutoThanksMod
                 singleLine = true,
                 touchable = false
             };
-            ApplyFont(row.NameText, fontName, 17, NameColor, AlignType.Left, bold: false);
+            ApplyFont(row.NameText, fontName, 20, NameColor, AlignType.Left, bold: false);
 
             row.LikeBtn = CreateButton(fontName);
             row.ProfileBtn = CreateButton(fontName);
@@ -596,6 +627,8 @@ namespace AutoThanksMod
             row.Root.AddChild(row.Bg);
             row.Root.AddChild(row.HeadBg);
             row.Root.AddChild(row.Head);
+            row.Root.AddChild(row.HeroBadgeBg);
+            row.Root.AddChild(row.HeroBadge);
             row.Root.AddChild(row.NameText);
             row.Root.AddChild(row.LikeBtn.Root);
             row.Root.AddChild(row.ProfileBtn.Root);
@@ -635,7 +668,7 @@ namespace AutoThanksMod
                 singleLine = true,
                 touchable = false
             };
-            ApplyFont(btn.Label, fontName, 15, BtnTextColor, AlignType.Center, bold: true);
+            ApplyFont(btn.Label, fontName, 17, BtnTextColor, AlignType.Center, bold: true);
             btn.Root.AddChild(btn.Border);
             btn.Root.AddChild(btn.Bg);
             btn.Root.AddChild(btn.Label);
@@ -709,7 +742,7 @@ namespace AutoThanksMod
             if (btn.LastText != text)
             {
                 btn.LastText = text;
-                ApplyFont(btn.Label, fontName, 15, BtnTextColor, AlignType.Center, bold: true);
+                ApplyFont(btn.Label, fontName, 17, BtnTextColor, AlignType.Center, bold: true);
                 btn.Label.text = text;
             }
         }
@@ -728,21 +761,23 @@ namespace AutoThanksMod
             ConsiderAnchor(ui.btn_QuitGame, ref minX, ref maxX, ref anchorY, preferTop: false);
             ConsiderAnchor(ui.btn_Continue, ref minX, ref maxX, ref anchorY, preferTop: false);
 
-            float margin = 20f;
-            float gap = 28f;
+            float margin = 28f;
+            float gap = 32f;
             float x;
             if (minX < maxX)
             {
-                if (maxX + gap + panelW + margin <= ui.width)
-                    x = maxX + gap;
-                else if (minX - gap - panelW >= margin)
+                if (minX - gap - panelW >= margin)
                     x = minX - gap - panelW;
+                else if (margin + panelW <= minX - 8f)
+                    x = margin;
+                else if (maxX + gap + panelW + margin <= ui.width)
+                    x = maxX + gap;
                 else
-                    x = ui.width - panelW - margin;
+                    x = margin;
             }
             else
             {
-                x = ui.width - panelW - margin;
+                x = margin;
             }
 
             float y = anchorY >= 0f ? anchorY : (ui.height - panelH) * 0.5f;
@@ -782,6 +817,18 @@ namespace AutoThanksMod
         {
             if (uiManager == null || field == null) return null;
             return field.GetValue(uiManager) as T;
+        }
+
+        private static string SafeGetHeadUrl(RoomPlayer player)
+        {
+            try
+            {
+                return player.HeadURL();
+            }
+            catch
+            {
+                return null;
+            }
         }
 
         private static string SafeGetNick(RoomPlayer player, bool showRemark)
