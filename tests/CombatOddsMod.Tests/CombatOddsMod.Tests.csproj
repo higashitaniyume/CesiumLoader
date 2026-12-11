@@ -29,10 +29,14 @@
     <Compile Include="..\..\mods\CombatOddsMod\SkillCooldownTable.cs" Link="SkillCooldownTable.cs" />
     <!-- 怪物主动技能冷却的按轮推算(纯逻辑, 零游戏依赖)。 -->
     <Compile Include="..\..\mods\CombatOddsMod\MonsterCooldownTable.cs" Link="MonsterCooldownTable.cs" />
+    <!-- 怪物击败星币奖励计算(含小偷/大盗 Buff 额外星币，纯逻辑, 零游戏依赖)。 -->
+    <Compile Include="..\..\mods\CombatOddsMod\MonsterKillGoldCalculator.cs" Link="MonsterKillGoldCalculator.cs" />
     <!-- 技能冷却会话(纯逻辑: 回合帧/释放技能/冷却修正 -> 剩余值与上限, 零游戏依赖)。 -->
     <Compile Include="..\..\mods\CombatOddsMod\SkillCooldownSession.cs" Link="SkillCooldownSession.cs" />
-    <!-- 冷却文本("CD 剩余/上限")。 -->
+    <!-- 冷却文本("CD 剩余/上限" 与紧凑版 "剩余/上限")。 -->
     <Compile Include="..\..\mods\CombatOddsMod\SkillCooldownText.cs" Link="SkillCooldownText.cs" />
+    <!-- 玩家头像侧边原生胶囊的布局与状态分色纯逻辑。 -->
+    <Compile Include="..\..\mods\CombatOddsMod\PlayerSideHudStyle.cs" Link="PlayerSideHudStyle.cs" />
     <!-- 回调链包装策略(纯逻辑: 只装一次、包装捕获原始委托, 零游戏依赖)。 -->
     <Compile Include="..\..\mods\CombatOddsMod\HookChain.cs" Link="HookChain.cs" />
     <!-- 剩余手牌数的取值口径与图标地址解析(纯逻辑, 零游戏依赖)。 -->

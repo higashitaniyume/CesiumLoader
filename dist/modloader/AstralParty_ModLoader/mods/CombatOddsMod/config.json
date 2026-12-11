@@ -49,11 +49,11 @@
   "LogAtkBonusDetail": false,
   // 把每次战斗读数写入加载器日志；默认关闭。
   "LogBattleOdds": false,
-  // 在玩家头像上方显示主动技能冷却。
+  // 在左上角玩家头像右侧显示原生样式主动技能冷却（按就绪/即将就绪/冷却中分色）。
   "ShowSkillCooldown": true,
   // 把技能冷却数据与最终显示值写入日志。
   "LogCdDetail": false,
-  // 在技能冷却旁显示玩家剩余手牌数。
+  // 在左上角玩家头像右侧显示原生样式剩余手牌数。
   "ShowHandCount": true,
   // 把手牌数变化写入日志。
   "LogHandDetail": false,
@@ -81,6 +81,8 @@
   "MonsterCdOffsetX": 0.0,
   // 怪物冷却文本的垂直微调（像素，正数下移）。
   "MonsterCdOffsetY": 0.0,
+  // 在棋盘怪物信息条与战斗面板显示击败该怪物可获得的星币数（含小偷/大盗 Buff 额外星币）。
+  "ShowMonsterKillGold": true,
 
   "_comments": {
     "Enabled": {
@@ -234,10 +236,10 @@
       "ja": "各戦闘の勝率表示をローダーログへ出力します（既定オフ）。"
     },
     "ShowSkillCooldown": {
-      "zh-Hans": "在玩家头像上方显示主动技能冷却。",
-      "zh-Hant": "在玩家頭像上方顯示主動技能冷卻。",
-      "en": "Show active skill cooldowns above player avatars.",
-      "ja": "プレイヤーのアイコンの上にアクティブスキルのクールダウンを表示します。"
+      "zh-Hans": "在左上角玩家头像右侧显示原生样式主动技能冷却（按就绪/即将就绪/冷却中分色）。",
+      "zh-Hant": "在左上角玩家頭像右側顯示原生樣式主動技能冷卻（按就緒/即將就緒/冷卻中分色）。",
+      "en": "Show native-styled active skill cooldown pills beside player avatars (color-coded by readiness).",
+      "ja": "左上のプレイヤーアイコン横にネイティブ風のアクティブスキルCDを表示します（準備完了／残り1／冷却中で色分け）。"
     },
     "LogCdDetail": {
       "zh-Hans": "把技能冷却数据与最终显示值写入日志。",
@@ -246,10 +248,10 @@
       "ja": "スキルクールダウンのデータと最終表示値をログへ出力します。"
     },
     "ShowHandCount": {
-      "zh-Hans": "在技能冷却旁显示玩家剩余手牌数。",
-      "zh-Hant": "在技能冷卻旁顯示玩家剩餘手牌數。",
-      "en": "Show each player's remaining hand count next to skill cooldowns.",
-      "ja": "スキルクールダウンの横に残り手札数を表示します。"
+      "zh-Hans": "在左上角玩家头像右侧显示原生样式剩余手牌数。",
+      "zh-Hant": "在左上角玩家頭像右側顯示原生樣式剩餘手牌數。",
+      "en": "Show native-styled remaining hand count pills beside player avatars.",
+      "ja": "左上のプレイヤーアイコン横にネイティブ風の残り手札数を表示します。"
     },
     "LogHandDetail": {
       "zh-Hans": "把手牌数变化写入日志。",
@@ -328,6 +330,12 @@
       "zh-Hant": "怪物冷卻文字的垂直微調（像素，正數下移）。",
       "en": "Vertical offset of monster cooldown text in pixels (positive moves down).",
       "ja": "モンスターのクールダウン表示の垂直微調整（ピクセル、正で下へ）。"
+    },
+    "ShowMonsterKillGold": {
+      "zh-Hans": "在棋盘怪物信息条与战斗面板显示击败该怪物可获得的星币数（含小偷/大盗 Buff 额外星币）。",
+      "zh-Hant": "在棋盤怪物資訊條與戰鬥面板顯示擊敗該怪物可獲得的星幣數（含小偷/大盜 Buff 額外星幣）。",
+      "en": "Show the Star Coins earned from defeating each monster on its board bar and in the battle panel (including Thief/Bandit bonus coins).",
+      "ja": "盤面のモンスター情報バーと戦闘パネルに撃破時の獲得スターコイン数を表示します（泥棒／大泥棒のバフ追加分も含む）。"
     }
   }
 }

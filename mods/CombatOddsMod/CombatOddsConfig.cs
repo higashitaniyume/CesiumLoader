@@ -83,5 +83,7 @@ namespace CombatOddsMod
         public double MonsterCdOffsetX = 0;
         /// <summary>怪物冷却文本相对名字行的垂直微调(像素, 正=下移)。</summary>
         public double MonsterCdOffsetY = 0;
+        /// <summary>在棋盘怪物信息条旁与战斗面板显示击败该怪物可获得的星币数（含小偷/大盗 Buff 额外星币）。</summary>
+        public bool ShowMonsterKillGold = true;
     }
 }

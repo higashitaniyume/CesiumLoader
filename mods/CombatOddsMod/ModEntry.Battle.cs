@@ -266,6 +266,16 @@ namespace CombatOddsMod
                         feed.Notes.Add(oppDodgeLine);
                         sb.Append('\n').Append(C(oppDodgeLine, Yellow));
                     }
+                    if (defenderIsMonster && _cfg.ShowMonsterKillGold)
+                    {
+                        var killGold = MonsterKillGoldOf(def);
+                        string goldLine = MonsterKillGoldCalculator.FormatCombatSummary(killGold);
+                        if (!string.IsNullOrEmpty(goldLine))
+                        {
+                            feed.Notes.Add(goldLine);
+                            sb.Append('\n').Append(C(goldLine, Yellow));
+                        }
+                    }
                 }
 
                 // --------- buff: 一行短句说清"目标更容易/更难被打死"(数值已计入上面) ---------
@@ -412,6 +422,82 @@ namespace CombatOddsMod
             }
             catch { }
             return 0;
+        }
+
+        private static MonsterKillGoldResult MonsterKillGoldOf(BattleRole role)
+        {
+            if (role == null) return default(MonsterKillGoldResult);
+            int heroId = HeroIdOf(role);
+            int configGold = 0;
+            if (heroId > 0)
+            {
+                try { configGold = CharacterHandle.TryGetCharacterGold(heroId); }
+                catch
+                {
+                    try
+                    {
+                        MonsterInfoConfigure info;
+                        if (StaticConfigure.Monster != null && StaticConfigure.Monster.InfoDict.TryGetValue(heroId, out info))
+                            configGold = info.Gold;
+                    }
+                    catch { }
+                }
+            }
+
+            int liveGold = 0;
+            try
+            {
+                var pd = Players.Get(role.PlayerId);
+                if (pd?.Property?.gold != null) liveGold = Math.Max(0, pd.Property.gold.Value);
+                else if (pd?.player?.Hero != null) liveGold = Math.Max(0, pd.player.Hero.Gold);
+                else
+                {
+                    var roomHero = RoomHeroOf(role.PlayerId);
+                    if (roomHero != null) liveGold = Math.Max(0, roomHero.Gold);
+                }
+            }
+            catch { }
+
+            var rawBuffs = ReadRawUnitBuffs(role.PlayerId);
+            return MonsterKillGoldCalculator.Calculate(heroId, configGold, liveGold, rawBuffs);
+        }
+
+        /// <summary>只读原始 Buff.Progress（不做 0 → 1 兜底），避免大盗 0 层【意外之财】被误算成 1 星币。</summary>
+        private static List<CombatMath.TargetBuff> ReadRawUnitBuffs(long unitId)
+        {
+            var list = new List<CombatMath.TargetBuff>();
+            try
+            {
+                var live = Players.Get(unitId)?.buffContainer?._buffDict;
+                if (live != null)
+                {
+                    foreach (var pair in live)
+                    {
+                        var b = pair.Value;
+                        if (b == null) continue;
+                        list.Add(new CombatMath.TargetBuff(b.BuffId, b.Progress));
+                    }
+                    return list;
+                }
+            }
+            catch { }
+
+            try
+            {
+                var hero = Players.Get(unitId)?.player?.Hero ?? RoomHeroOf(unitId);
+                if (hero?.Buffs != null)
+                {
+                    foreach (var pair in hero.Buffs)
+                    {
+                        var b = pair.Value;
+                        if (b == null) continue;
+                        list.Add(new CombatMath.TargetBuff(b.BuffId, b.Progress));
+                    }
+                }
+            }
+            catch { }
+
+            return list;
         }
 
     }

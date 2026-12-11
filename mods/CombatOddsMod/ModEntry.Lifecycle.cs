@@ -38,6 +38,7 @@ namespace CombatOddsMod
             try { _hudBonus?.Dispose(); } catch { }
             try { _skillCooldown?.Dispose(); } catch { }
             try { _monsterCooldown?.Dispose(); } catch { }
+            try { _monsterKillGold?.Dispose(); } catch { }
             try { _handCount?.Dispose(); } catch { }
             try { _handOdds?.Dispose(); } catch { }
             try { _megasDamage?.Dispose(); } catch { }
@@ -47,6 +48,7 @@ namespace CombatOddsMod
             _hudBonus = null;
             _skillCooldown = null;
             _monsterCooldown = null;
+            _monsterKillGold = null;
             _handCount = null;
             _handOdds = null;
             _megasDamage = null;

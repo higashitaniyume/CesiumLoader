@@ -135,20 +135,20 @@ namespace CombatOddsMod
                 "Write each battle odds readout to the loader log (off by default).",
                 "各戦闘の勝率表示をローダーログへ出力します（既定オフ）。"));
             changed |= config.Describe("ShowSkillCooldown", D(
-                "在玩家头像上方显示主动技能冷却。",
-                "在玩家頭像上方顯示主動技能冷卻。",
-                "Show active skill cooldowns above player avatars.",
-                "プレイヤーのアイコンの上にアクティブスキルのクールダウンを表示します。"));
+                "在左上角玩家头像右侧显示原生样式主动技能冷却（按就绪/即将就绪/冷却中分色）。",
+                "在左上角玩家頭像右側顯示原生樣式主動技能冷卻（按就緒/即將就緒/冷卻中分色）。",
+                "Show native-styled active skill cooldown pills beside player avatars (color-coded by readiness).",
+                "左上のプレイヤーアイコン横にネイティブ風のアクティブスキルCDを表示します（準備完了／残り1／冷却中で色分け）。"));
             changed |= config.Describe("LogCdDetail", D(
                 "把技能冷却数据与最终显示值写入日志。",
                 "把技能冷卻資料與最終顯示值寫入日誌。",
                 "Write skill cooldown data and the final displayed values to the log.",
                 "スキルクールダウンのデータと最終表示値をログへ出力します。"));
             changed |= config.Describe("ShowHandCount", D(
-                "在技能冷却旁显示玩家剩余手牌数。",
-                "在技能冷卻旁顯示玩家剩餘手牌數。",
-                "Show each player's remaining hand count next to skill cooldowns.",
-                "スキルクールダウンの横に残り手札数を表示します。"));
+                "在左上角玩家头像右侧显示原生样式剩余手牌数。",
+                "在左上角玩家頭像右側顯示原生樣式剩餘手牌數。",
+                "Show native-styled remaining hand count pills beside player avatars.",
+                "左上のプレイヤーアイコン横にネイティブ風の残り手札数を表示します。"));
             changed |= config.Describe("LogHandDetail", D(
                 "把手牌数变化写入日志。",
                 "把手牌數變化寫入日誌。",
@@ -214,6 +214,11 @@ namespace CombatOddsMod
                 "怪物冷卻文字的垂直微調（像素，正數下移）。",
                 "Vertical offset of monster cooldown text in pixels (positive moves down).",
                 "モンスターのクールダウン表示の垂直微調整（ピクセル、正で下へ）。"));
+            changed |= config.Describe("ShowMonsterKillGold", D(
+                "在棋盘怪物信息条与战斗面板显示击败该怪物可获得的星币数（含小偷/大盗 Buff 额外星币）。",
+                "在棋盤怪物資訊條與戰鬥面板顯示擊敗該怪物可獲得的星幣數（含小偷/大盜 Buff 額外星幣）。",
+                "Show the Star Coins earned from defeating each monster on its board bar and in the battle panel (including Thief/Bandit bonus coins).",
+                "盤面のモンスター情報バーと戦闘パネルに撃破時の獲得スターコイン数を表示します（泥棒／大泥棒のバフ追加分も含む）。"));
             return changed;
         }
 

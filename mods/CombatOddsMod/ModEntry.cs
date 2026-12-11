@@ -68,6 +68,7 @@ namespace CombatOddsMod
         private static HudAtkBonusOverlay _hudBonus;
         private static SkillCooldownOverlay _skillCooldown;
         private static MonsterCooldownOverlay _monsterCooldown;
+        private static MonsterKillGoldOverlay _monsterKillGold;
         private static HandCountOverlay _handCount;
         private static MegasBombardmentOverlay _megasDamage;
         private static ZhaoPursuitOverlay _zhaoPursuit;
@@ -156,6 +157,7 @@ namespace CombatOddsMod
                     _cfg.ShowMonsterCdForAllMonsters = c.GetBool("ShowMonsterCdForAllMonsters", d.ShowMonsterCdForAllMonsters);
                     _cfg.MonsterCdOffsetX      = c.GetDouble("MonsterCdOffsetX", d.MonsterCdOffsetX);
                     _cfg.MonsterCdOffsetY      = c.GetDouble("MonsterCdOffsetY", d.MonsterCdOffsetY);
+                    _cfg.ShowMonsterKillGold   = c.GetBool("ShowMonsterKillGold", d.ShowMonsterKillGold);
                     // Debug 构建(deploy-combatodds.ps1 部署的那份)默认打开 CD 明细日志, 免去改配置。
 #if COMBATODDS_DEBUG_PROBES
                     _cfg.LogCdDetail       = c.GetBool("LogCdDetail", true);
@@ -168,6 +170,7 @@ namespace CombatOddsMod
                     if (isInitial && (!c.Has("Enabled") || !c.Has("ShowHandCount") || !c.Has("LogHandDetail") ||
                         !c.Has("ShowMegasDamage") || !c.Has("MegasDamageOffsetX") || !c.Has("PlayerAttrOffsetX") ||
                         !c.Has("ShowMonsterSkillCooldown") || !c.Has("ShowMonsterCdForAllMonsters") ||
+                        !c.Has("ShowMonsterKillGold") ||
                         !c.Has("ShowZhaoPursuit") || !c.Has("ZhaoPursuitOffsetX")))
                     {
                         c.Set("Enabled", _cfg.Enabled);
@@ -207,6 +210,7 @@ namespace CombatOddsMod
                         c.Set("ShowMonsterCdForAllMonsters", _cfg.ShowMonsterCdForAllMonsters);
                         c.Set("MonsterCdOffsetX", _cfg.MonsterCdOffsetX);
                         c.Set("MonsterCdOffsetY", _cfg.MonsterCdOffsetY);
+                        c.Set("ShowMonsterKillGold", _cfg.ShowMonsterKillGold);
                         c.Set("LogCdDetail", _cfg.LogCdDetail);
                         if (!c.SaveIfDirty()) SdkLog.Warn("CombatOdds", "配置未能保存，请检查 mod 目录写入权限。");
                     }
@@ -243,6 +247,10 @@ namespace CombatOddsMod
                 _monsterCooldown.SetShowAll(_cfg.ShowMonsterCdForAllMonsters);
                 _monsterCooldown.SetOffset(_cfg.MonsterCdOffsetX, _cfg.MonsterCdOffsetY);
                 _monsterCooldown.SetLogDetail(_cfg.LogCdDetail);
+            }
+            if (_monsterKillGold != null)
+            {
+                _monsterKillGold.SetEnabled(_cfg.ShowMonsterKillGold);
             }
             LabelBackdrop.Enabled = _cfg.LabelBackground;
             if (_playerAttrOverlay != null)
@@ -332,6 +340,15 @@ namespace CombatOddsMod
                 _monsterCooldown.Start();
             }
             catch (Exception e) { SdkLog.Warn("CombatOdds", "怪物 CD 覆盖层初始化失败: " + e.Message); }
+
+            // 棋盘怪物信息条旁的击杀星币奖励（实时含小偷/大盗 Buff 额外星币）。
+            try
+            {
+                _monsterKillGold = new MonsterKillGoldOverlay();
+                _monsterKillGold.SetEnabled(_cfg.ShowMonsterKillGold);
+                _monsterKillGold.Start();
+            }
+            catch (Exception e) { SdkLog.Warn("CombatOdds", "怪物星币覆盖层初始化失败: " + e.Message); }
 
             // 左侧 HUD 每名玩家头像上的剩余手牌数(出牌/摸牌/换牌后随实时数据刷新)。
             try

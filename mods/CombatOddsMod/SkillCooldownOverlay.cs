@@ -3,19 +3,23 @@ using CesiumLoader.SDK.Logging;
 using FairyGUI;
 using GameLogic;
 using Tools;
-using UnityEngine;
 
 namespace CombatOddsMod
 {
-    /// <summary>左侧所有玩家头像昵称上方的主动技能冷却，数据来自各自的技能冷却消息。</summary>
+    /// <summary>
+    /// 左上角玩家头像卡片右侧的主动技能冷却胶囊（复用游戏原生灰底/黑边/时间图标与 SHOWG_TMP 字体），
+    /// 并以不同颜色直观区分「技能已就绪（绿）」「下回合就绪（琥珀金）」「冷却中（珊瑚红）」。
+    /// </summary>
     internal sealed class SkillCooldownOverlay
     {
         private readonly SkillCooldownTracker _cooldowns = new SkillCooldownTracker();
         private UI.UIBattleInfoPanel _panel;
-        private readonly GTextField[] _labels = new GTextField[4];
-        private readonly GTextField[] _names = new GTextField[4];
+        private readonly PlayerSidePill[] _pills = new PlayerSidePill[4];
+        private readonly UI.UICom_PlayerInfo[] _infos = new UI.UICom_PlayerInfo[4];
+        private readonly long[] _playerIds = new long[4];
         private readonly int[] _lastShown = { -1, -1, -1, -1 };
         private readonly int[] _lastTotal = { -1, -1, -1, -1 };
+        private readonly float[] _pillRightX = new float[4];
         private bool _enabled = true;
         private bool _started;
         private bool _warned;
@@ -30,18 +34,22 @@ namespace CombatOddsMod
 
         public void SetEnabled(bool enabled) { _enabled = enabled; }
 
+        /// <summary>某槽位当前 CD 胶囊的右边缘 X（供手牌胶囊紧挨在其右侧）；未显示时返回 0。</summary>
+        internal bool TryGetVisibleRightX(int index, out float rightX)
+        {
+            rightX = 0f;
+            if (index < 0 || index >= _pills.Length) return false;
+            var pill = _pills[index];
+            if (pill == null || pill.IsDisposed || !pill.Host.visible || _pillRightX[index] <= 0f) return false;
+            rightX = _pillRightX[index];
+            return true;
+        }
+
         /// <summary>把每条 CD 数据与最终显示值写进日志(排查显示问题用)。</summary>
         public void SetLogDetail(bool enabled) { _cooldowns.LogDetail = enabled; }
 
         /// <summary>下一次刷新时向服务器查询所有人的冷却(出牌/释放技能后调用)。</summary>
         public void RequestQueryAll() { _cooldowns.RequestQueryAll(); }
-
-        /// <summary>某个槽位当前用来显示 CD 的文本控件(供其它 HUD 角标排在它右侧); 没有时返回 null。</summary>
-        internal GTextField LabelAt(int index)
-        {
-            var label = index >= 0 && index < _labels.Length ? _labels[index] : null;
-            return label != null && !label.isDisposed ? label : null;
-        }
 
         public void Dispose()
         {
@@ -53,19 +61,34 @@ namespace CombatOddsMod
 
         private void Reset()
         {
-            for (int i = 0; i < _labels.Length; i++)
+            for (int i = 0; i < _pills.Length; i++)
             {
-                if (_labels[i] != null && !_labels[i].isDisposed) _labels[i].Dispose();
-                _labels[i] = null;
-                _names[i] = null;
+                DisposeSlot(i);
             }
             _panel = null;
         }
 
+        private void DisposeSlot(int i)
+        {
+            if (_pills[i] != null)
+            {
+                _pills[i].Dispose();
+                _pills[i] = null;
+            }
+            _infos[i] = null;
+            _playerIds[i] = 0;
+            _lastShown[i] = -1;
+            _lastTotal[i] = -1;
+            _pillRightX[i] = 0f;
+        }
+
         private void HideAll()
         {
-            foreach (var label in _labels)
-                if (label != null && !label.isDisposed) label.visible = false;
+            for (int i = 0; i < _pills.Length; i++)
+            {
+                if (_pills[i] != null && !_pills[i].IsDisposed) _pills[i].SetVisible(false);
+                _pillRightX[i] = 0f;
+            }
         }
 
         private void Refresh(object unused)
@@ -88,15 +111,24 @@ namespace CombatOddsMod
                     _panel = SharedPanelLocator.Get();
                 }
                 if (_panel == null) return;
-                var container = _panel.com_BattlePlayer.com_Container;
+
+                var container = _panel.com_BattlePlayer != null ? _panel.com_BattlePlayer.com_Container : null;
+                if (container == null) return;
+
+                bool hudVisible = _panel.visible && _panel.scaleX != 0f && _panel.scaleY != 0f
+                    && _panel.com_BattlePlayer.visible
+                    && _panel.com_BattlePlayer.scaleX != 0f && _panel.com_BattlePlayer.scaleY != 0f
+                    && container.scaleX != 0f && container.scaleY != 0f;
+
                 var slots = new[] { container.com_Player_1, container.com_Player_2,
                     container.com_Player_3, container.com_Player_4 };
                 for (int i = 0; i < slots.Length; i++)
                 {
-                    try { RefreshSlot(i, slots[i]); }
+                    try { RefreshSlot(i, slots[i], hudVisible); }
                     catch (Exception e)
                     {
-                        if (_labels[i] != null && !_labels[i].isDisposed) _labels[i].visible = false;
+                        if (_pills[i] != null && !_pills[i].IsDisposed) _pills[i].SetVisible(false);
+                        _pillRightX[i] = 0f;
                         WarnOnce(e);
                     }
                 }
@@ -111,62 +143,90 @@ namespace CombatOddsMod
             SdkLog.Warn("CombatOdds", "技能 CD 显示失败: " + e.Message);
         }
 
-        private void RefreshSlot(int index, UI.UIBattleInfo_Button_PlayerInfo slot)
+        private void RefreshSlot(int index, UI.UIBattleInfo_Button_PlayerInfo slot, bool hudVisible)
         {
             var player = slot != null ? slot.PlayerData : null;
-            var anchor = slot != null ? (slot.com_player as UI.UICom_PlayerInfo)?.txt_PlayerName : null;
-            // 先隐藏，空席位、角色切换或无技能配置时不残留上一个玩家的数字。
-            var label = _labels[index];
-            if (label != null && !label.isDisposed) label.visible = false;
+            var info = slot != null ? slot.com_player as UI.UICom_PlayerInfo : null;
+            var pill = _pills[index];
+
             if (player == null || player.player == null || player.Property == null ||
-                anchor == null || anchor.isDisposed || anchor.parent == null) return;
+                info == null || info.isDisposed)
+            {
+                if (pill != null && !pill.IsDisposed) pill.SetVisible(false);
+                _pillRightX[index] = 0f;
+                return;
+            }
 
             int skillId = player.player.GetBattleActiveSkillId();
             SkillInfoConfigure skill;
             if (skillId == 0 || StaticConfigure.Skill == null ||
-                !StaticConfigure.Skill.InfoDict.TryGetValue(skillId, out skill)) return;
-            if (label == null || label.isDisposed || !ReferenceEquals(anchor, _names[index]))
+                !StaticConfigure.Skill.InfoDict.TryGetValue(skillId, out skill))
             {
-                if (label != null && !label.isDisposed) label.Dispose();
-                _names[index] = anchor;
-                label = new GTextField { name = "cesium-skill-cooldown", touchable = false,
-                    autoSize = AutoSizeType.Both };
-                var format = new TextFormat();
-                format.font = anchor.textFormat.font;
-                format.size = Math.Max(20, anchor.textFormat.size);
-                format.bold = true;
-                format.outline = 2;
-                format.outlineColor = Color.black;
-                label.textFormat = format;
-                anchor.parent.AddChild(label);
-                _labels[index] = label;
+                if (pill != null && !pill.IsDisposed) pill.SetVisible(false);
+                _pillRightX[index] = 0f;
+                return;
             }
+
             // 冷却只认服务器查询的结果: 没有查到过就宁可不显示, 也不显示一个错误的数字。
             int remaining;
-            if (!_cooldowns.TryGetRemaining(player.player.Id, out remaining)) return;
-            // 决赛轮服务器会给所有玩家推 98, 那不是真实剩余冷却, 不显示。
-            if (!SkillCooldownRules.IsPlausible(remaining)) return;
+            if (!_cooldowns.TryGetRemaining(player.player.Id, out remaining) ||
+                !SkillCooldownRules.IsPlausible(remaining))
+            {
+                if (pill != null && !pill.IsDisposed) pill.SetVisible(false);
+                _pillRightX[index] = 0f;
+                return;
+            }
             remaining = Math.Max(0, remaining);
+
             // 分母优先取该玩家这次实际施加的冷却上限(强化/天赋/遗物会让它和配表不同), 没有时用配表值。
             int total = skill.Round;
             if (_cooldowns.TryGetCap(player.player.Id, skillId, out int trackedCap)) total = trackedCap;
-            // 服务器给的剩余不可能超过上限; 万一上限还没学到, 以剩余为准, 避免显示 "3/2"。
             if (total < remaining) total = remaining;
-            if (_lastShown[index] != remaining || _lastTotal[index] != total)
+
+            if (pill == null || pill.IsDisposed || !ReferenceEquals(info, _infos[index]) || pill.Host.parent != info)
             {
+                DisposeSlot(index);
+                var clockIcon = PlayerSidePill.TryCreateImage(PlayerSidePill.NativeClockUrl);
+                pill = PlayerSidePill.Create("cesium-skill-cooldown", info, clockIcon, null, baseFontSize: 30);
+                if (pill == null) return;
+                _pills[index] = pill;
+                _infos[index] = info;
+                _playerIds[index] = player.player.Id;
+            }
+
+            bool samePlayer = _playerIds[index] == player.player.Id;
+            int prevShown = samePlayer ? _lastShown[index] : -1;
+            int prevTotal = samePlayer ? _lastTotal[index] : -1;
+            bool valueChanged = prevShown != remaining || prevTotal != total;
+            bool justBecameReady = prevShown > 0 && remaining == 0;
+
+            string text = SkillCooldownText.FormatCompact(remaining, total);
+            var state = PlayerSideHudStyle.ClassifyCooldown(remaining);
+            var palette = PlayerSideHudStyle.GetCooldownPalette(state);
+
+            if (valueChanged)
+            {
+                _playerIds[index] = player.player.Id;
                 _lastShown[index] = remaining;
                 _lastTotal[index] = total;
+                pill.ApplyStyle(palette, text);
                 _cooldowns.Log("CD显示 slot=" + index + " player=" + player.player.Id + " skill=" + skillId +
-                    " value=" + remaining + "/" + total);
+                    " value=" + remaining + "/" + total + " state=" + state);
             }
-            label.color = remaining == 0 ? new Color32(0x5B, 0xE3, 0x7A, 0xFF) : new Color32(0xFF, 0xD2, 0x4A, 0xFF);
-            label.text = SkillCooldownText.Format(remaining, total);
-            // 相比原位置下移 8 像素，靠近昵称但保留原昵称不变。
-            label.SetXY(anchor.x + (anchor.width - label.width) * 0.5f, anchor.y - label.height + 5f);
-            label.visible = _panel.visible && slot.visible && anchor.visible;
-            anchor.parent.SetChildIndex(label, anchor.parent.numChildren - 1);
-        }
 
-        private static UI.UIBattleInfoPanel FindPanel(GObject node, int depth) => SharedPanelLocator.Get();
+            PlayerSidePill.MeasureHeaderRowAnchor(info, out float startX, out float topY);
+            var layout = PlayerSideHudStyle.ComputeCooldownLayout(startX, topY, text);
+            pill.ApplyLayout(layout, palette);
+
+            bool show = hudVisible && slot.visible && info.visible;
+            pill.SetVisible(show, pulseOnReveal: true);
+            _pillRightX[index] = show ? layout.Right : 0f;
+
+            if (show && valueChanged && prevShown >= 0)
+            {
+                // 技能转好时播放更明显的弹跳提示，其它 CD 变化播放轻脉冲
+                pill.PlayPulse(justBecameReady ? 1.14f : 1.07f, justBecameReady ? 0.24f : 0.16f);
+            }
+        }
     }
 }
