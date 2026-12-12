@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     把 CesiumLoader 部署到 Astral Party 游戏目录 (version.dll 代理 + AstralParty_ModLoader 布局)。
 
@@ -231,12 +231,6 @@ Deploy-File -From (Join-Path $loaderSrc "CesiumLoader.SDK\$netstd\CesiumLoader.S
 # XML 文档与 dll 同名同目录, 引用该 dll 的 IDE 才会显示注释。
 Deploy-File -From (Join-Path $loaderSrc "CesiumLoader.SDK\$netstd\CesiumLoader.SDK.xml") `
             -To (Join-Path $loaderDir 'sdk\CesiumLoader.SDK.xml') -Optional
-
-# 4) 托管 Bootstrap (默认不启用, 但按布局就位)
-Deploy-File -From (Join-Path $loaderSrc "CesiumLoader.Bootstrap\$netstd\CesiumLoader.Bootstrap.dll") `
-            -To (Join-Path $loaderDir 'bootstrap\CesiumLoader.Bootstrap.dll') -Optional
-Deploy-File -From (Join-Path $loaderSrc "CesiumLoader.Bootstrap\$netstd\CesiumLoader.Bootstrap.pdb") `
-            -To (Join-Path $loaderDir 'bootstrap\CesiumLoader.Bootstrap.pdb') -Optional
 
 # 移除开发调试探针 mod (如 CameraProbeMod、DiagnosticsMod)
 foreach ($unwanted in @('CameraProbeMod', 'DiagnosticsMod'))

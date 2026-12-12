@@ -174,7 +174,6 @@ void cmd_env(const std::vector<std::string>&)
     print("根目录   " + narrow(loader_root()), LOG_CYAN);
     print("  mods     " + narrow(short_path(mods_dir())));
     print("  sdk      " + narrow(short_path(sdk_dir())));
-    print("  bootstrap " + narrow(short_path(bootstrap_dir())));
     print("  logs     " + narrow(short_path(logs_dir())));
     print("  speed    " + narrow(short_path(speedctl_dir())));
     print("  window   " + narrow(short_path(windowctl_dir())));
@@ -184,7 +183,7 @@ void cmd_env(const std::vector<std::string>&)
     print("日志     " + narrow(short_path(cesium::log::loader_log_path())));
 
     static const wchar_t* kEnv[] = {
-        L"CESIUM_MODS_DIR", L"CESIUM_SDK_DIR", L"CESIUM_BOOTSTRAP_DIR", L"CESIUM_LOG_DIR",
+        L"CESIUM_MODS_DIR", L"CESIUM_SDK_DIR", L"CESIUM_LOG_DIR",
         L"CESIUM_SPEED_PORT", L"CESIUM_SPEED_DIR", L"CESIUM_WINDOW_DIR", L"CESIUM_LOG_FILE",
         L"CESIUM_ACTIVITY_LOG_FILE", L"CESIUM_ERROR_LOG_FILE", nullptr
     };
@@ -204,7 +203,6 @@ void cmd_paths(const std::vector<std::string>&)
         { "loader", loader_root() },
         { "mods", mods_dir() },
         { "sdk", sdk_dir() },
-        { "bootstrap", bootstrap_dir() },
         { "logs", logs_dir() },
         { "speed", speedctl_dir() },
         { "window", windowctl_dir() },

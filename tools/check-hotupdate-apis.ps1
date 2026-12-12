@@ -47,8 +47,8 @@ $forbidden = @(
     @{ Pattern = '\bMonitor\.TryEnter\b';                   Why = 'Monitor.TryEnter 在热更环境被 AOT 裁剪(请改用标准 lock 语句)' }
 )
 
-# 扫描范围: SDK + Bootstrap + 全部内置模组 + AI Agent 桥接(仅 mod 侧源码，排除 server-only 分片)。
-$roots = @('loader\CesiumLoader.SDK', 'loader\CesiumLoader.Bootstrap', 'mcp\AstralParty.Toys.MCP.Mod')
+# 扫描范围: SDK + 全部内置模组 + AI Agent 桥接(仅 mod 侧源码，排除 server-only 分片)。
+$roots = @('loader\CesiumLoader.SDK', 'mcp\AstralParty.Toys.MCP.Mod')
 $builtInMods = @(
     (Get-Content (Join-Path $PSScriptRoot 'builtin-mods.json') -Raw | ConvertFrom-Json) |
         ForEach-Object { [string]$_ }

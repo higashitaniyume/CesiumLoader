@@ -116,7 +116,6 @@ void request_process_exit(UINT exit_code, DWORD graceful_timeout_ms = 3000, cons
 
 // ---------- 路径 ----------
 std::wstring loader_root();
-std::wstring bootstrap_dir();
 std::wstring mods_dir();
 std::wstring sdk_dir();
 std::wstring logs_dir();
@@ -147,7 +146,6 @@ bool boot_il2cpp_and_load_mods();
 namespace cesium::platform
 {
 using ::LogColor;
-using ::bootstrap_dir;
 using ::config_path;
 using ::console_available;
 using ::console_init;

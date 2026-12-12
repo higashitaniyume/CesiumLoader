@@ -526,17 +526,15 @@ static DWORD boot_thread_impl()
     // 游戏/Unity 版本到手了: 刷新崩溃说明里的环境信息(见 runtime/crashdump.h)。
     cesium::crashdump::refresh_environment();
 
-    // 5. 设置环境变量, 供托管引导程序与 mod 读取
+    // 5. 设置环境变量, 供 SDK 与 mod 读取
     std::wstring mods = mods_dir();
     std::wstring logs = logs_dir();
     std::wstring sdk = sdk_dir();
-    std::wstring boot = bootstrap_dir();
     std::wstring speed = speedctl_dir();
     std::wstring window = windowctl_dir();
     set_env_w(L"CESIUM_MODS_DIR", mods);
     set_env_w(L"CESIUM_LOG_DIR", logs);
     set_env_w(L"CESIUM_SDK_DIR", sdk);
-    set_env_w(L"CESIUM_BOOTSTRAP_DIR", boot);
     set_env_w(L"CESIUM_SPEED_DIR", speed);
     set_env_w(L"CESIUM_WINDOW_DIR", window);
     set_env_w(L"CESIUM_AUDIO_DIR", audioctl_dir());
@@ -582,45 +580,14 @@ static DWORD boot_thread_impl()
     // 窄窗口里折成 4~5 行、续行没有缩进, 一条逻辑行看起来像四条。
     log_line(L"[loader] root " + loader_root());
     console_set_color(LOG_DIM);
-    log_line(L"[loader] subdirs mods\\ sdk\\ bootstrap\\ logs\\ speed\\ window\\");
+    log_line(L"[loader] subdirs mods\\ sdk\\ logs\\ speed\\ window\\");
     console_set_color(LOG_DEFAULT);
     log_line(L"[loader] boot log " + short_path(log_file));
     log_line(L"[loader] mod log " + short_path(activity_file));
     log_line(L"[loader] error log " + short_path(error_file));
 
-    // 6a. 实验特性: useManagedBootstrap=true 时, 加载 bootstrap DLL 并调用入口,
-    //     由托管代码负责 sdk/mods 加载与入口调用(注意 HybridCLR 反射裁剪风险)。
-    //     默认 false: 走下面 6b 的原生编排(可靠路径)。
-    if (cfg.useManagedBootstrap)
-    {
-        fs::path bootstrap_path = fs::path(boot) / fs::path(wide_from_utf8(cfg.bootstrapAssembly));
-        std::error_code boot_ec;
-        if (!fs::exists(bootstrap_path, boot_ec) || boot_ec)
-        {
-            log_line("[loader] bootstrap assembly not found: " + cfg.bootstrapAssembly);
-            return 0;
-        }
-        std::ifstream in(bootstrap_path, std::ios::binary);
-        if (!in) { log_line("[loader] failed to read bootstrap: " + cfg.bootstrapAssembly); return 0; }
-        std::vector<uint8_t> bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-        log_line("[loader] loading bootstrap: " + cfg.bootstrapAssembly + " (" + std::to_string(bytes.size()) + " bytes)");
-
-        std::string err;
-        Il2CppAssembly* asm_ = boot::load_assembly_bytes(domain, bytes, err);
-        if (!asm_) { log_line("[loader] bootstrap Assembly.Load failed: " + err); return 0; }
-        log_line("[loader] bootstrap Assembly.Load(byte[]) succeeded");
-
-        if (!boot::run_entry(asm_, cfg.bootstrapType.c_str(), cfg.bootstrapMethod.c_str(), err))
-        {
-            log_line("[loader] bootstrap entry failed: " + err);
-            return 0;
-        }
-        log_line("[loader] bootstrap entry ran successfully, boot thread finished");
-        return 0;
-    }
-
-    // 6b. 原生编排(默认): 加载 sdk 依赖, 枚举 mods, 逐个 Assembly.Load + 调用入口。
-    //     全部走 il2cpp 原生 API, 不受 HybridCLR AOT 反射裁剪影响 —— 已验证可靠。
+    // 6. 原生编排: 加载 sdk 依赖, 枚举 mods, 逐个 Assembly.Load + 调用入口。
+    //    全部走 il2cpp 原生 API, 不受 HybridCLR AOT 反射裁剪影响。
 
     // 先加载 SDK 依赖(不调入口): 供 mods 引用。
     //

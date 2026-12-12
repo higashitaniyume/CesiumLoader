@@ -23,9 +23,6 @@ int main()
     {
         LoaderConfig c = load_config(L"test_full.json");
         check(c.enabled == true, "full: enabled");
-        check(c.bootstrapAssembly == "CesiumLoader.Bootstrap.dll", "full: bootstrapAssembly");
-        check(c.bootstrapType == "CesiumLoader.Bootstrap.Bootstrap", "full: bootstrapType");
-        check(c.bootstrapMethod == "Main", "full: bootstrapMethod");
         check(c.gameAssemblyTimeoutSec == 60, "full: gameAssemblyTimeoutSec");
         check(c.domainTimeoutSec == 30, "full: domainTimeoutSec");
         check(c.hybridclrTimeoutSec == 60, "full: hybridclrTimeoutSec");
@@ -51,7 +48,7 @@ int main()
     {
         LoaderConfig c = load_config(L"test_broken.json");
         check(c.enabled == true, "broken: enabled default");
-        check(c.bootstrapAssembly == "CesiumLoader.Bootstrap.dll", "broken: assembly default");
+        check(c.gameAssemblyTimeoutSec == 60, "broken: timeout default");
     }
     printf(g_fail == 0 ? "全部通过\n" : "%d 项失败\n", g_fail);
     return g_fail == 0 ? 0 : 1;

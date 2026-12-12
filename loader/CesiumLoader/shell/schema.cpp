@@ -45,8 +45,6 @@ const Field kFields[] = {
       "多 profile: 账号/存档目录重定向到 <LocalLow>\\<产品>_profiles\\<名>; 空=不重定向" },
     { "profileWindowTitle", ValueType::Bool, 0, 0, nullptr, Apply::Restart,
       "多 profile: 游戏窗口标题后追加 profile 名, 方便区分多开实例" },
-    { "useManagedBootstrap", ValueType::Bool, 0, 0, nullptr, Apply::Restart,
-      "实验特性: 由托管 Bootstrap 编排加载" },
     { "consoleEnabled", ValueType::Bool, 0, 0, nullptr, Apply::Restart,
       "启动时分配控制台窗口" },
 
@@ -95,12 +93,6 @@ const Field kFields[] = {
       "主线程停滞 N 秒时自动写 hang dump(0.5-2 MB/次; 已强制开启, 不可关闭)" },
     { "nativeWatchdogTimeoutSec", ValueType::Int, 10, 600, nullptr, Apply::Restart,
       "停滞判定阈值秒数(看门狗强制开启)" },
-    { "bootstrapAssembly", ValueType::String, 0, 0, nullptr, Apply::Restart,
-      "托管引导程序文件名" },
-    { "bootstrapType", ValueType::String, 0, 0, nullptr, Apply::Restart,
-      "托管引导程序入口类型" },
-    { "bootstrapMethod", ValueType::String, 0, 0, nullptr, Apply::Restart,
-      "托管引导程序入口方法" },
 
     // 更新检查(update/update.h)。没有时间冷却: 每次启动都检查一次, 所以只有"开关"和
     // 地址/镜像/超时这些不会被"后台线程已经跑过"影响太大、但仍算重启后生效的字段。
@@ -305,7 +297,6 @@ std::string field_value(const LoaderConfig& cfg, const Field& f)
     if (n == "enabled") return cfg.enabled ? "true" : "false";
     if (n == "profile") return cfg.profile;
     if (n == "profileWindowTitle") return cfg.profileWindowTitle ? "true" : "false";
-    if (n == "useManagedBootstrap") return cfg.useManagedBootstrap ? "true" : "false";
     if (n == "consoleEnabled") return cfg.consoleEnabled ? "true" : "false";
     if (n == "consoleTopmost") return cfg.consoleTopmost ? "true" : "false";
     if (n == "forwardActivityLog") return cfg.forwardActivityLog ? "true" : "false";
@@ -337,9 +328,6 @@ std::string field_value(const LoaderConfig& cfg, const Field& f)
     if (n == "crashDumpFullMemory") return cfg.crashDumpFullMemory ? "true" : "false";
     if (n == "nativeWatchdogEnabled") return cfg.nativeWatchdogEnabled ? "true" : "false";
     if (n == "nativeWatchdogTimeoutSec") return std::to_string(cfg.nativeWatchdogTimeoutSec);
-    if (n == "bootstrapAssembly") return cfg.bootstrapAssembly;
-    if (n == "bootstrapType") return cfg.bootstrapType;
-    if (n == "bootstrapMethod") return cfg.bootstrapMethod;
     if (n == "updateCheckEnabled") return cfg.updateCheckEnabled ? "true" : "false";
     if (n == "updateCheckUrl") return cfg.updateCheckUrl;
     if (n == "updateCheckMirror") return cfg.updateCheckMirror;
@@ -387,7 +375,6 @@ bool field_assign(LoaderConfig& cfg, const Field& f, const std::string& text, st
     if (n == "enabled") cfg.enabled = (v == "true");
     else if (n == "profile") cfg.profile = v;
     else if (n == "profileWindowTitle") cfg.profileWindowTitle = (v == "true");
-    else if (n == "useManagedBootstrap") cfg.useManagedBootstrap = (v == "true");
     else if (n == "consoleEnabled") cfg.consoleEnabled = (v == "true");
     else if (n == "consoleTopmost") cfg.consoleTopmost = (v == "true");
     else if (n == "forwardActivityLog") cfg.forwardActivityLog = (v == "true");
@@ -425,9 +412,6 @@ bool field_assign(LoaderConfig& cfg, const Field& f, const std::string& text, st
         cfg.nativeWatchdogEnabled = true;
     }
     else if (n == "nativeWatchdogTimeoutSec") cfg.nativeWatchdogTimeoutSec = (unsigned)std::strtoul(v.c_str(), nullptr, 10);
-    else if (n == "bootstrapAssembly") cfg.bootstrapAssembly = v;
-    else if (n == "bootstrapType") cfg.bootstrapType = v;
-    else if (n == "bootstrapMethod") cfg.bootstrapMethod = v;
     else if (n == "updateCheckEnabled") cfg.updateCheckEnabled = (v == "true");
     else if (n == "updateCheckUrl") cfg.updateCheckUrl = v;
     else if (n == "updateCheckMirror") cfg.updateCheckMirror = v;

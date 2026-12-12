@@ -267,8 +267,7 @@ std::string config_text(const LoaderConfig& cfg)
            " speedControlEnabled=" + yesno(cfg.speedControlEnabled) +
            " windowControlEnabled=" + yesno(cfg.windowControlEnabled) +
            " audioControlEnabled=" + yesno(cfg.audioControlEnabled) + "\r\n";
-    out += "  profile=\"" + cfg.profile + "\" profileWindowTitle=" + yesno(cfg.profileWindowTitle) +
-           " useManagedBootstrap=" + yesno(cfg.useManagedBootstrap) + "\r\n";
+    out += "  profile=\"" + cfg.profile + "\" profileWindowTitle=" + yesno(cfg.profileWindowTitle) + "\r\n";
     out += "  gameAssemblyTimeoutSec=" + std::to_string(cfg.gameAssemblyTimeoutSec) +
            " domainTimeoutSec=" + std::to_string(cfg.domainTimeoutSec) +
            " hybridclrTimeoutSec=" + std::to_string(cfg.hybridclrTimeoutSec) + "\r\n";
@@ -315,7 +314,6 @@ std::string build_environment(const LoaderConfig* override_cfg)
     add_line(out, "config", narrow(config_path()));
     add_line(out, "logs", narrow(logs_dir()));
     add_line(out, "sdk", narrow(sdk_dir()));
-    add_line(out, "bootstrap", narrow(bootstrap_dir()));
     add_line(out, "mods dir", narrow(mods_dir()) + " (" + std::to_string(snap.mods.size()) + " 个已扫描)");
     add_line(out, "cmdline", cmdline_text());
 

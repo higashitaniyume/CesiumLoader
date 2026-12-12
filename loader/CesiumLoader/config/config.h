@@ -12,19 +12,6 @@ struct LoaderConfig
     // 总开关: false 时加载器完全静默(不弹控制台、不加载任何 mod), 游戏原样运行
     bool enabled = true;
 
-    // 托管引导程序: 原生层只负责加载这一个 DLL 并调用入口
-    std::string bootstrapAssembly = "CesiumLoader.Bootstrap.dll";
-    std::string bootstrapType = "CesiumLoader.Bootstrap.Bootstrap";
-    std::string bootstrapMethod = "Main";
-
-    // 编排层选择:
-    //   false (默认): 原生层直接加载 sdk/mods 并调用入口 —— 可靠路径,
-    //                  用 il2cpp 原生 API, 不受 HybridCLR AOT 反射裁剪影响。
-    //   true (实验):   原生层只加载 bootstrap DLL, 由托管代码编排一切。
-    //                  注意: HybridCLR 会裁剪部分反射 API (如 Assembly.GetType),
-    //                  托管编排可能不可用; 此开关用于实验/验证。
-    bool useManagedBootstrap = false;
-
     // 多 profile: 把游戏读写账号/存档/回放的目录重定向到独立目录, 便于一份安装记多套账号。
     //   ""    (默认) = 不重定向, 游戏写自己的 LocalLow\feimo\AstralParty_CN
     //   "P2"  = 重定向到 LocalLow\feimo\AstralParty_CN_profiles\P2

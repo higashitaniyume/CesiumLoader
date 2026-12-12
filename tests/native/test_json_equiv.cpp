@@ -135,10 +135,6 @@ LoaderConfig load_values(const std::string& json)
     LoaderConfig cfg;
     if (json.empty()) return cfg;
     cfg.enabled = json_bool(json, "enabled", true);
-    cfg.useManagedBootstrap = json_bool(json, "useManagedBootstrap", false);
-    cfg.bootstrapAssembly = json_string(json, "bootstrapAssembly", cfg.bootstrapAssembly);
-    cfg.bootstrapType = json_string(json, "bootstrapType", cfg.bootstrapType);
-    cfg.bootstrapMethod = json_string(json, "bootstrapMethod", cfg.bootstrapMethod);
     cfg.gameAssemblyTimeoutSec = json_uint(json, "gameAssemblyTimeoutSec", cfg.gameAssemblyTimeoutSec);
     cfg.domainTimeoutSec = json_uint(json, "domainTimeoutSec", cfg.domainTimeoutSec);
     cfg.hybridclrTimeoutSec = json_uint(json, "hybridclrTimeoutSec", cfg.hybridclrTimeoutSec);
@@ -276,10 +272,6 @@ std::vector<std::pair<std::string, std::string>> fields(const LoaderConfig& c)
 {
     return {
         { "enabled", s(c.enabled) },
-        { "useManagedBootstrap", s(c.useManagedBootstrap) },
-        { "bootstrapAssembly", s(c.bootstrapAssembly) },
-        { "bootstrapType", s(c.bootstrapType) },
-        { "bootstrapMethod", s(c.bootstrapMethod) },
         { "gameAssemblyTimeoutSec", s(c.gameAssemblyTimeoutSec) },
         { "domainTimeoutSec", s(c.domainTimeoutSec) },
         { "hybridclrTimeoutSec", s(c.hybridclrTimeoutSec) },
@@ -421,8 +413,7 @@ void build_corpus(const std::string& root)
     add_config("bom", "\xEF\xBB\xBF{ \"enabled\": true, \"consoleTopmost\": false }");
     add_config("all_keys",
                "{\n"
-               "  \"enabled\": false,\n  \"useManagedBootstrap\": true,\n"
-               "  \"bootstrapAssembly\": \"A.dll\",\n  \"bootstrapType\": \"T\",\n  \"bootstrapMethod\": \"M\",\n"
+               "  \"enabled\": false,\n"
                "  \"gameAssemblyTimeoutSec\": 10,\n  \"domainTimeoutSec\": 20,\n  \"hybridclrTimeoutSec\": 30,\n"
                "  \"consoleEnabled\": false,\n  \"consoleTopmost\": true,\n  \"forwardActivityLog\": false,\n"
                "  \"speedhackBaseSpeed\": 3.5,\n  \"speedControlEnabled\": false,\n"
@@ -438,7 +429,7 @@ void build_corpus(const std::string& root)
     // ---- B. 已记录的差异: 数字写成字符串(旧 strtod 拿到引号→0→越界→默认值; 新按字符串解析) ----
     add_config("speed_as_string(IMPROVED)", "{ \"speedhackBaseSpeed\": \"2.0\" }", { "speedhackBaseSpeed" });
     // ---- B. 已记录的差异: 转义 unicode(旧只吞掉反斜杠; 新正确解码) ----
-    add_config("unicode_escape(IMPROVED)", "{ \"bootstrapAssembly\": \"a\\u00e9.dll\" }", { "bootstrapAssembly" });
+    add_config("unicode_escape(IMPROVED)", "{ \"profile\": \"a\\u00e9\" }", { "profile" });
 
     // ---- A. 边界值: 范围校验两条路径都退回默认 ----
     add_config("timeout_out_of_range", "{ \"domainTimeoutSec\": 0, \"hybridclrTimeoutSec\": 99999 }");
@@ -447,7 +438,7 @@ void build_corpus(const std::string& root)
     add_config("speed_boundary", "{ \"speedhackBaseSpeed\": 1.0 }");
     add_config("speed_out_of_range_high", "{ \"speedhackBaseSpeed\": 200.0 }");
     add_config("wrong_types", "{ \"enabled\": 1, \"consoleEnabled\": \"true\", \"domainTimeoutSec\": \"abc\" }");
-    add_config("null_values", "{ \"enabled\": null, \"bootstrapAssembly\": null }");
+    add_config("null_values", "{ \"enabled\": null, \"profile\": null }");
     add_config("nested_and_array", "{ \"enabled\": true, \"extra\": { \"enabled\": false }, \"list\": [1,2] }");
     add_config("whitespace_heavy", "  \n\t {  \"enabled\" :  true ,\n \"consoleTopmost\" : false }  \n ");
 

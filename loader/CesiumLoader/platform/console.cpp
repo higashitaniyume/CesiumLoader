@@ -389,14 +389,6 @@ std::wstring loader_root()
     return game_dir + L"\\AstralParty_ModLoader";
 }
 
-std::wstring bootstrap_dir()
-{
-    wchar_t buf[1024];
-    DWORD n = GetEnvironmentVariableW(L"CESIUM_BOOTSTRAP_DIR", buf, 1024);
-    if (n > 0 && n < 1024) return std::wstring(buf, n);
-    return loader_root() + L"\\bootstrap";
-}
-
 std::wstring mods_dir()
 {
     wchar_t buf[1024];

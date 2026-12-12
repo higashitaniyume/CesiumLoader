@@ -130,11 +130,9 @@ if (-not $SkipBuild)
     }
 
     # 解包基线可能保留较旧时间戳；必须强制重编，避免增量缓存保留旧游戏枚举常量。
-    Write-Step '2. 构建托管层 (Bootstrap / SDK / Analyzers / mods / cesium CLI)'
+    Write-Step '2. 构建托管层 (SDK / Analyzers / mods / cesium CLI)'
     dotnet build 'loader\CesiumLoader.Analyzers\CesiumLoader.Analyzers.csproj' -c Release -t:Rebuild --nologo
     if ($LASTEXITCODE -ne 0) { throw 'Analyzers 构建失败' }
-    dotnet build 'loader\CesiumLoader.Bootstrap\CesiumLoader.Bootstrap.csproj' -c Release -t:Rebuild --nologo
-    if ($LASTEXITCODE -ne 0) { throw 'Bootstrap 构建失败' }
     dotnet build 'loader\CesiumLoader.SDK\CesiumLoader.SDK.csproj' -c Release -t:Rebuild --nologo
     if ($LASTEXITCODE -ne 0) { throw 'SDK 构建失败' }
     foreach ($mod in $BuiltInMods)
@@ -156,7 +154,7 @@ else
 # ---------------------------------------------------------------- 4/5 组装 + 清单
 Write-Step '4. 组装部署布局 (staging)'
 if (Test-Path 'staging') { Remove-Item 'staging' -Recurse -Force }
-foreach ($sub in @('AstralParty_ModLoader\sdk', 'AstralParty_ModLoader\mods', 'AstralParty_ModLoader\logs', 'AstralParty_ModLoader\bootstrap'))
+foreach ($sub in @('AstralParty_ModLoader\sdk', 'AstralParty_ModLoader\mods', 'AstralParty_ModLoader\logs'))
 {
     New-Item -ItemType Directory -Path "staging\$sub" -Force | Out-Null
 }
@@ -172,7 +170,6 @@ Copy-Item 'CesiumLoader-NOTICE.txt' 'staging\AstralParty_ModLoader\CesiumLoader-
 Copy-Item 'LICENSE' 'staging\AstralParty_ModLoader\CesiumLoader-LICENSE.txt' -Force
 
 Copy-Item 'dist\modloader\AstralParty_ModLoader\doorstop_config.json' 'staging\AstralParty_ModLoader\doorstop_config.json' -Force
-Copy-Item 'dist\modloader\AstralParty_ModLoader\bootstrap\CesiumLoader.Bootstrap.dll' 'staging\AstralParty_ModLoader\bootstrap\CesiumLoader.Bootstrap.dll' -Force
 Copy-Item 'dist\modloader\AstralParty_ModLoader\sdk\CesiumLoader.SDK.dll' 'staging\AstralParty_ModLoader\sdk\CesiumLoader.SDK.dll' -Force
 # XML 文档与 dll 同名同目录, 引用该 dll 的 IDE 才会显示注释。
 Copy-Item 'dist\modloader\AstralParty_ModLoader\sdk\CesiumLoader.SDK.xml' 'staging\AstralParty_ModLoader\sdk\CesiumLoader.SDK.xml' -Force
@@ -189,7 +186,6 @@ $manifestFiles = @(
     'staging/AstralParty_ModLoader/CesiumLoader-NOTICE.txt',
     'staging/AstralParty_ModLoader/CesiumLoader-LICENSE.txt',
     'staging/AstralParty_ModLoader/doorstop_config.json',
-    'staging/AstralParty_ModLoader/bootstrap/CesiumLoader.Bootstrap.dll',
     'staging/AstralParty_ModLoader/sdk/CesiumLoader.SDK.dll',
     'staging/AstralParty_ModLoader/sdk/CesiumLoader.SDK.xml'
 )
@@ -317,7 +313,6 @@ if ($debugAvailable)
     $debugPdbPairs = @(
         @($debugProxyPdb, 'version.pdb'),
         @($debugCorePdb, 'CesiumLoader.pdb'),
-        @('dist\modloader\AstralParty_ModLoader\bootstrap\CesiumLoader.Bootstrap.pdb', 'AstralParty_ModLoader/bootstrap/CesiumLoader.Bootstrap.pdb'),
         @('dist\modloader\AstralParty_ModLoader\sdk\CesiumLoader.SDK.pdb', 'AstralParty_ModLoader/sdk/CesiumLoader.SDK.pdb')
     )
     foreach ($mod in $BuiltInMods)

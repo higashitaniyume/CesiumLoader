@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     把本机构建产物刷新到 dist\modloader\ 分发目录（加载器 + Bootstrap + SDK + 内置 mod）。
 
@@ -121,12 +121,10 @@ foreach ($native in @($nativeProxy, $nativeCore))
 }
 Copy-WithSymbols (Resolve-Path -LiteralPath $nativeProxy).Path "$dist\version.dll" | Out-Null
 Copy-WithSymbols (Resolve-Path -LiteralPath $nativeCore).Path "$dist\CesiumLoader.dll" | Out-Null
-Copy-WithSymbols "loader\CesiumLoader.Bootstrap\bin\$Configuration\netstandard2.0\CesiumLoader.Bootstrap.dll" `
-    "$layout\bootstrap\CesiumLoader.Bootstrap.dll" | Out-Null
 Copy-WithSymbols "loader\CesiumLoader.SDK\bin\$Configuration\netstandard2.0\CesiumLoader.SDK.dll" `
     "$layout\sdk\CesiumLoader.SDK.dll" -WithDocs | Out-Null
 
-$staged = @("version.dll", 'CesiumLoader.dll', 'AstralParty_ModLoader/bootstrap/CesiumLoader.Bootstrap.dll', 'AstralParty_ModLoader/sdk/CesiumLoader.SDK.dll')
+$staged = @("version.dll", 'CesiumLoader.dll', 'AstralParty_ModLoader/sdk/CesiumLoader.SDK.dll')
 foreach ($mod in $builtInMods)
 {
     $modDir = "$layout\mods\$mod"

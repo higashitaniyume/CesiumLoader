@@ -106,7 +106,6 @@ winget install Hiynet.AstralParty.Toys
 | `speedhackBaseSpeed` | 启动时的基础倍率，`1.0` 为正常速度 |
 | `speedControlEnabled` | 允许通过文件通道调整倍率 |
 | `windowControlEnabled` | 允许模组通过本地 UDP 把游戏窗口切到前台并播放提示音(WAV，每进程独立端口) |
-| `useManagedBootstrap` | 实验性托管编排；默认使用原生编排 |
 | `profile` | 多 profile：把账号、存档、回放目录重定向到独立目录 |
 | `profileWindowTitle` | 多 profile 时在游戏窗口标题后追加 profile 名（默认开），便于区分多开实例 |
 | `logLevel` | SDK 与模组的日志级别：`inherit`（默认，沿用环境变量 `CESIUM_LOG_LEVEL`）、`Debug`、`Info`、`Warn`、`Error` 或 `Fatal` |

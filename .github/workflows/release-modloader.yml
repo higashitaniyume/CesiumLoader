@@ -121,7 +121,6 @@ jobs:
           $builtInMods = @(Get-Content "tools/builtin-mods.json" -Raw | ConvertFrom-Json)
           if ($builtInMods.Count -eq 0) { throw "tools/builtin-mods.json 里没有内置 mod" }
           $required = @(
-            "dist/modloader/AstralParty_ModLoader/bootstrap/CesiumLoader.Bootstrap.dll",
             "dist/modloader/AstralParty_ModLoader/doorstop_config.json",
             "dist/modloader/AstralParty_ModLoader/sdk/CesiumLoader.SDK.dll",
             "dist/modloader/AstralParty_ModLoader/sdk/CesiumLoader.SDK.xml"
@@ -153,7 +152,7 @@ jobs:
       - name: Stage deployment layout
         shell: pwsh
         run: |
-          New-Item -ItemType Directory -Path "staging/AstralParty_ModLoader/sdk", "staging/AstralParty_ModLoader/mods", "staging/AstralParty_ModLoader/logs", "staging/AstralParty_ModLoader/bootstrap" -Force | Out-Null
+          New-Item -ItemType Directory -Path "staging/AstralParty_ModLoader/sdk", "staging/AstralParty_ModLoader/mods", "staging/AstralParty_ModLoader/logs" -Force | Out-Null
           Copy-Item "bin/Release/version.dll" "staging/version.dll" -Force
           Copy-Item "bin/Release/CesiumLoader.dll" "staging/CesiumLoader.dll" -Force
           Copy-Item "CesiumLoader-NOTICE.txt" "staging/CesiumLoader-NOTICE.txt" -Force
@@ -161,7 +160,6 @@ jobs:
           Copy-Item "CesiumLoader-NOTICE.txt" "staging/AstralParty_ModLoader/CesiumLoader-NOTICE.txt" -Force
           Copy-Item "LICENSE" "staging/AstralParty_ModLoader/CesiumLoader-LICENSE.txt" -Force
           Copy-Item "dist/modloader/AstralParty_ModLoader/doorstop_config.json" "staging/AstralParty_ModLoader/doorstop_config.json" -Force
-          Copy-Item "dist/modloader/AstralParty_ModLoader/bootstrap/CesiumLoader.Bootstrap.dll" "staging/AstralParty_ModLoader/bootstrap/CesiumLoader.Bootstrap.dll" -Force
           Copy-Item "dist/modloader/AstralParty_ModLoader/sdk/CesiumLoader.SDK.dll" "staging/AstralParty_ModLoader/sdk/CesiumLoader.SDK.dll" -Force
           Copy-Item "dist/modloader/AstralParty_ModLoader/sdk/CesiumLoader.SDK.xml" "staging/AstralParty_ModLoader/sdk/CesiumLoader.SDK.xml" -Force
           Copy-Item "CHANGELOG.md" "staging/CHANGELOG.md" -Force
@@ -205,7 +203,6 @@ jobs:
             "                                           游戏照常启动, 只是模组不加载(原因见 AstralParty_ModLoader\logs\proxy-*.log)",
             "- CHANGELOG.md                         → 更新日志(Toys 用它做离线兜底)",
             "- AstralParty_ModLoader\doorstop_config.json → 加载器配置 (enabled=false 可完全禁用)",
-            "- AstralParty_ModLoader\bootstrap\     → 托管引导程序 (先于 SDK/mods 加载)",
             "- AstralParty_ModLoader\sdk\           → SDK 依赖",
             "- AstralParty_ModLoader\mods\          → 用户 mod (每 mod 一个文件夹: mods\{ModId}\{ModId}.dll)",
             "- AstralParty_ModLoader\mods\{ModId}\{ModId}.json → mod sidecar (id/版本/权限/enabled 开关/依赖)",
@@ -245,7 +242,6 @@ jobs:
             "staging/AstralParty_ModLoader/CesiumLoader-NOTICE.txt",
             "staging/AstralParty_ModLoader/CesiumLoader-LICENSE.txt",
             "staging/AstralParty_ModLoader/doorstop_config.json",
-            "staging/AstralParty_ModLoader/bootstrap/CesiumLoader.Bootstrap.dll",
             "staging/AstralParty_ModLoader/sdk/CesiumLoader.SDK.dll",
             "staging/AstralParty_ModLoader/sdk/CesiumLoader.SDK.xml"
           )
@@ -304,7 +300,6 @@ jobs:
           $debugPdbPairs = @(
             @{ From = "bin/Debug/version.pdb";                                                      Rel = "version.pdb" },
             @{ From = "bin/Debug/CesiumLoader.pdb";                                                 Rel = "CesiumLoader.pdb" },
-            @{ From = "dist/modloader/AstralParty_ModLoader/bootstrap/CesiumLoader.Bootstrap.pdb";  Rel = "AstralParty_ModLoader/bootstrap/CesiumLoader.Bootstrap.pdb" },
             @{ From = "dist/modloader/AstralParty_ModLoader/sdk/CesiumLoader.SDK.pdb";              Rel = "AstralParty_ModLoader/sdk/CesiumLoader.SDK.pdb" }
           )
           foreach ($mod in $builtInMods) {

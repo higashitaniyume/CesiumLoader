@@ -169,10 +169,6 @@ LoaderConfig load_config(const std::wstring& config_path)
     }
 
     cfg.enabled = jsonc::boolean(j, "enabled", cfg.enabled);
-    cfg.useManagedBootstrap = jsonc::boolean(j, "useManagedBootstrap", cfg.useManagedBootstrap);
-    cfg.bootstrapAssembly = jsonc::str(j, "bootstrapAssembly", cfg.bootstrapAssembly);
-    cfg.bootstrapType = jsonc::str(j, "bootstrapType", cfg.bootstrapType);
-    cfg.bootstrapMethod = jsonc::str(j, "bootstrapMethod", cfg.bootstrapMethod);
     cfg.gameAssemblyTimeoutSec = read_timeout_sec(j, "gameAssemblyTimeoutSec", cfg.gameAssemblyTimeoutSec);
     cfg.domainTimeoutSec = read_timeout_sec(j, "domainTimeoutSec", cfg.domainTimeoutSec);
     cfg.hybridclrTimeoutSec = read_timeout_sec(j, "hybridclrTimeoutSec", cfg.hybridclrTimeoutSec);
@@ -252,7 +248,6 @@ LoaderConfig load_config(const std::wstring& config_path)
 
     // 记录加载到的配置, 便于排查
     log_line("[config] enabled=" + std::string(cfg.enabled ? "true" : "false"));
-    log_line("[config] bootstrap=" + cfg.bootstrapAssembly);
     if (cfg.debugWaitForDebugger)
         log_line("[config] debugWaitForDebugger=true (" + std::to_string(cfg.debugWaitTimeoutSec) + "s)");
     if (cfg.logLevel != "inherit")
