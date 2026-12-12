@@ -36,43 +36,24 @@ namespace CombatOddsMod
             textColor: new HudRgba(0xFF, 0xEA, 0xE8, 0xFF));
 
         /// <summary>
-        /// 判定该槽位玩家是否应显示「队友离线」状态。
+        /// 判定该槽位玩家是否应显示「离线」视觉增强。
+        /// 与游戏原版断线图标（UICom_PlayerInfo.isOnline）保持同一覆盖口径：
+        /// - 排除无效 ID 与 AI 机器人；
+        /// - 实时对局中排除本机自己（避免重连瞬间短暂闪烁）；
+        /// - 回放与观战模式下不排除本机账号或当前观战目标，对所有掉线人类玩家生效；
+        /// - 同时覆盖合作 PVE、团队 PVP 与普通 PVP，避免游戏已显示断线图标但模组未响应的割裂感。
         /// </summary>
         public static bool ShouldMarkOffline(
             long playerId,
             bool isOnline,
             bool isSelf,
             bool isBot,
-            long playerTeamId,
-            bool hasSelf,
-            long selfTeamId,
-            bool isPve)
+            bool isReplayOrWatcher)
         {
             if (isOnline) return false;
-            return IsTeammate(playerId, isSelf, isBot, playerTeamId, hasSelf, selfTeamId, isPve);
-        }
-
-        /// <summary>
-        /// 判定目标玩家是否为需要关注的队友：
-        /// - 排除自己、AI 机器人与无效 ID；
-        /// - 有本机玩家时，严格按相同有效 TeamId（> 0）匹配（覆盖合作 PVE、幸运星 2v2、非对称同阵营，不误标 PVP 对手）；
-        /// - 无本机玩家（如观战/回放）时，仅在 PVE 合作局里对人类玩家生效。
-        /// </summary>
-        public static bool IsTeammate(
-            long playerId,
-            bool isSelf,
-            bool isBot,
-            long playerTeamId,
-            bool hasSelf,
-            long selfTeamId,
-            bool isPve)
-        {
-            if (playerId <= 0 || isSelf || isBot) return false;
-            if (hasSelf)
-            {
-                return selfTeamId > 0 && playerTeamId == selfTeamId;
-            }
-            return isPve;
+            if (playerId <= 0 || isBot) return false;
+            if (isSelf && !isReplayOrWatcher) return false;
+            return true;
         }
 
         /// <summary>

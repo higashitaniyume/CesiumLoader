@@ -52,18 +52,43 @@ namespace AutoThanksMod.Tests
         }
 
         [Fact]
-        public void SkipReasonPriorityOrdersConfigBeforeMatchBeforeMute()
+        public void OfflinePlayerSkipRespectsSkipOfflinePlayersToggleAndReconnect()
+        {
+            var policy = new LikeExclusionPolicy();
+            Assert.Equal(LikeSkipReason.OfflineBeforeEnd,
+                policy.GetSkipReason(3003, isMutedInBattle: false, skipMutedPlayers: true, isOffline: true, skipOfflinePlayers: true));
+            Assert.True(policy.ShouldSkip(3003, isMutedInBattle: false, skipMutedPlayers: true, isOffline: true, skipOfflinePlayers: true));
+
+            // 结束前重连（isOffline=false）后恢复自动点赞
+            Assert.Equal(LikeSkipReason.None,
+                policy.GetSkipReason(3003, isMutedInBattle: false, skipMutedPlayers: true, isOffline: false, skipOfflinePlayers: true));
+            Assert.False(policy.ShouldSkip(3003, isMutedInBattle: false, skipMutedPlayers: true, isOffline: false, skipOfflinePlayers: true));
+
+            // 关闭 skipOfflinePlayers 时即使掉线也照常点赞
+            Assert.Equal(LikeSkipReason.None,
+                policy.GetSkipReason(3003, isMutedInBattle: false, skipMutedPlayers: true, isOffline: true, skipOfflinePlayers: false));
+            Assert.False(policy.ShouldSkip(3003, isMutedInBattle: false, skipMutedPlayers: true, isOffline: true, skipOfflinePlayers: false));
+        }
+
+        [Fact]
+        public void SkipReasonPriorityOrdersConfigBeforeMatchBeforeMuteBeforeOffline()
         {
             var policy = new LikeExclusionPolicy();
             policy.SetConfigExcluded("42");
             policy.SetMatchSkip(42, true);
-            Assert.Equal(LikeSkipReason.ConfigExcluded, policy.GetSkipReason(42, isMutedInBattle: true, skipMutedPlayers: true));
+            Assert.Equal(LikeSkipReason.ConfigExcluded,
+                policy.GetSkipReason(42, isMutedInBattle: true, skipMutedPlayers: true, isOffline: true, skipOfflinePlayers: true));
 
             policy.SetConfigExcluded(string.Empty);
-            Assert.Equal(LikeSkipReason.MatchSkipped, policy.GetSkipReason(42, isMutedInBattle: true, skipMutedPlayers: true));
+            Assert.Equal(LikeSkipReason.MatchSkipped,
+                policy.GetSkipReason(42, isMutedInBattle: true, skipMutedPlayers: true, isOffline: true, skipOfflinePlayers: true));
 
             policy.SetMatchSkip(42, false);
-            Assert.Equal(LikeSkipReason.MutedInBattle, policy.GetSkipReason(42, isMutedInBattle: true, skipMutedPlayers: true));
+            Assert.Equal(LikeSkipReason.MutedInBattle,
+                policy.GetSkipReason(42, isMutedInBattle: true, skipMutedPlayers: true, isOffline: true, skipOfflinePlayers: true));
+
+            Assert.Equal(LikeSkipReason.OfflineBeforeEnd,
+                policy.GetSkipReason(42, isMutedInBattle: false, skipMutedPlayers: true, isOffline: true, skipOfflinePlayers: true));
         }
 
         [Fact]

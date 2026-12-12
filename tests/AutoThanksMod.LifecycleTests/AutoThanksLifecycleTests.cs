@@ -107,6 +107,7 @@ public sealed class AutoThanksLifecycleTests
         Assert.Equal(1000, f.Mod.Config.GetInt("thankDelayMilliseconds", -1));
         Assert.Equal(500, f.Mod.Config.GetInt("likeIntervalMilliseconds", -1));
         Assert.True(f.Mod.Config.GetBool("skipMutedPlayers", false));
+        Assert.True(f.Mod.Config.GetBool("skipOfflinePlayers", false));
         Assert.Equal(string.Empty, f.Mod.Config.GetString("excludedPlayerIds", null));
         Assert.True(f.Mod.Config.GetBool("allowOpenProfileInEscMenu", false));
         Assert.Equal(7, f.Mod.Config.GetInt("cooldownSeconds", -1));
@@ -495,5 +496,34 @@ public sealed class AutoThanksLifecycleTests
         f.Configure("enabled", false);
         f.Update();
         Assert.Equal(resets + 1, f.InBattleUi.ResetCount);
+    }
+
+    [Fact]
+    public void OfflinePlayerBeforeSettlementIsSkippedUnlessReconnectedOrDisabled()
+    {
+        var f = new Fixture();
+        f.Update();
+        Assert.True(f.InBattleUi.Ticks[0].SkipOffline);
+
+        // Player 2 disconnects and stays offline into settlement; player 3 disconnects then reconnects before end.
+        f.GM.battle.Players[2].Property.Online.SetValue(false);
+        f.GM.battle.Players[3].Property.Online.SetValue(false);
+        f.Update();
+        f.GM.battle.Players[3].Property.Online.SetValue(true);
+        f.Update();
+
+        f.GM.room.roomController.roomStateType = RoomStateType.SETTLEMENT;
+        f.Update();
+
+        var call = Assert.Single(f.Likes.Calls);
+        Assert.True(call.ShouldSkip(2));  // still disconnected before match end -> skip auto-like
+        Assert.False(call.ShouldSkip(3)); // reconnected before match end -> still auto-liked
+
+        // Hot-reloading skipOfflinePlayers=false disables offline skipping immediately.
+        f.Configure("skipOfflinePlayers", false);
+        f.Update();
+        var secondCall = f.Likes.Calls[1];
+        Assert.False(secondCall.ShouldSkip(2));
+        Assert.False(secondCall.ShouldSkip(3));
     }
 }

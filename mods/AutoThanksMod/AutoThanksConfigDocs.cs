@@ -54,6 +54,11 @@ namespace AutoThanksMod
                 "局內屏蔽某玩家表情時，結算自動按讚也跳過該玩家（預設開啟）。",
                 "Also skip automatic likes for players muted via the in-battle mute list (enabled by default).",
                 "対戦中にスタンプをミュートしたプレイヤーを自動いいね対象から除外します（既定オン）。"));
+            changed |= config.Describe("skipOfflinePlayers", D(
+                "玩家在对局结束前仍处于掉线状态时，结算自动点赞跳过该玩家（结束前重连则恢复点赞，默认开启）。",
+                "玩家在對局結束前仍處於斷線狀態時，結算自動按讚跳過該玩家（結束前重連則恢復按讚，預設開啟）。",
+                "Skip automatic likes for players who are still disconnected when the match ends (resumes if they reconnect before the end; enabled by default).",
+                "試合終了時点でまだ切断中のプレイヤーを自動いいね対象から除外します（終了前に再接続した場合は対象に戻ります。既定オン）。"));
             changed |= config.Describe("excludedPlayerIds", D(
                 "永久跳过自动点赞的玩家 UID 列表，多个可用逗号、分号或换行分隔，留空不排除；结算时仍可手动点赞。",
                 "永久跳過自動按讚的玩家 UID 清單，多個可用逗號、分號或換行分隔，留空不排除；結算時仍可手動按讚。",

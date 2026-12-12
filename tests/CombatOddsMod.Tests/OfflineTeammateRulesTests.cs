@@ -5,61 +5,53 @@ namespace CombatOddsMod.Tests
     public class OfflineTeammateRulesTests
     {
         [Fact]
-        public void ShouldMarkOffline_MarksDisconnectedPveTeammateAndRestoresWhenOnline()
+        public void ShouldMarkOffline_MarksDisconnectedPlayerAndRestoresWhenOnline()
         {
             Assert.True(OfflineTeammateRules.ShouldMarkOffline(
                 playerId: 1002, isOnline: false, isSelf: false, isBot: false,
-                playerTeamId: 10, hasSelf: true, selfTeamId: 10, isPve: true));
+                isReplayOrWatcher: false));
 
             Assert.False(OfflineTeammateRules.ShouldMarkOffline(
                 playerId: 1002, isOnline: true, isSelf: false, isBot: false,
-                playerTeamId: 10, hasSelf: true, selfTeamId: 10, isPve: true));
+                isReplayOrWatcher: false));
         }
 
         [Fact]
-        public void ShouldMarkOffline_ExcludesSelfBotsAndInvalidIds()
+        public void ShouldMarkOffline_ExcludesLiveSelfBotsAndInvalidIds()
         {
             Assert.False(OfflineTeammateRules.ShouldMarkOffline(
                 playerId: 1001, isOnline: false, isSelf: true, isBot: false,
-                playerTeamId: 10, hasSelf: true, selfTeamId: 10, isPve: true));
+                isReplayOrWatcher: false));
 
             Assert.False(OfflineTeammateRules.ShouldMarkOffline(
                 playerId: 1003, isOnline: false, isSelf: false, isBot: true,
-                playerTeamId: 10, hasSelf: true, selfTeamId: 10, isPve: true));
+                isReplayOrWatcher: false));
 
             Assert.False(OfflineTeammateRules.ShouldMarkOffline(
                 playerId: 0, isOnline: false, isSelf: false, isBot: false,
-                playerTeamId: 10, hasSelf: true, selfTeamId: 10, isPve: true));
+                isReplayOrWatcher: false));
         }
 
         [Fact]
-        public void ShouldMarkOffline_RespectsTeamIdInTeamPvpAndFreeForAllPvp()
+        public void ShouldMarkOffline_MarksSelfAndOtherHumansInReplayOrSpectatorMode()
         {
-            // 幸运星 2v2 / 非对称阵营：同队标记，敌队不标
+            // 看自己参与的对局回放或观战当前关注目标时（isSelf=true），掉线仍应显示离线标记
             Assert.True(OfflineTeammateRules.ShouldMarkOffline(
-                playerId: 2002, isOnline: false, isSelf: false, isBot: false,
-                playerTeamId: 100, hasSelf: true, selfTeamId: 100, isPve: false));
+                playerId: 1059673, isOnline: false, isSelf: true, isBot: false,
+                isReplayOrWatcher: true));
 
-            Assert.False(OfflineTeammateRules.ShouldMarkOffline(
-                playerId: 2003, isOnline: false, isSelf: false, isBot: false,
-                playerTeamId: 110, hasSelf: true, selfTeamId: 100, isPve: false));
-
-            // 普通 PVP 4 人混战（每人 TeamId 不同）：不标对手
-            Assert.False(OfflineTeammateRules.ShouldMarkOffline(
-                playerId: 3002, isOnline: false, isSelf: false, isBot: false,
-                playerTeamId: 11, hasSelf: true, selfTeamId: 10, isPve: false));
-        }
-
-        [Fact]
-        public void ShouldMarkOffline_SpectatorModeMarksPveHumansOnly()
-        {
             Assert.True(OfflineTeammateRules.ShouldMarkOffline(
                 playerId: 4002, isOnline: false, isSelf: false, isBot: false,
-                playerTeamId: 10, hasSelf: false, selfTeamId: 0, isPve: true));
+                isReplayOrWatcher: true));
+
+            // 回放/观战里 AI 机器人和在线玩家仍不标记
+            Assert.False(OfflineTeammateRules.ShouldMarkOffline(
+                playerId: 4003, isOnline: false, isSelf: false, isBot: true,
+                isReplayOrWatcher: true));
 
             Assert.False(OfflineTeammateRules.ShouldMarkOffline(
-                playerId: 4002, isOnline: false, isSelf: false, isBot: false,
-                playerTeamId: 10, hasSelf: false, selfTeamId: 0, isPve: false));
+                playerId: 1059673, isOnline: true, isSelf: true, isBot: false,
+                isReplayOrWatcher: true));
         }
 
         [Theory]

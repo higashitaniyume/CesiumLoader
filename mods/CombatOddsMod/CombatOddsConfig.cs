@@ -85,7 +85,7 @@ namespace CombatOddsMod
         public double MonsterCdOffsetY = 0;
         /// <summary>在棋盘怪物信息条旁与战斗面板显示击败该怪物可获得的星币数（含小偷/大盗 Buff 额外星币）。</summary>
         public bool ShowMonsterKillGold = true;
-        /// <summary>队友掉线时将左侧头像显示为黑白、压暗名字并在头像下缘显示「离线」标记，重连后自动恢复。</summary>
+        /// <summary>玩家掉线时将左侧头像显示为黑白、压暗名字并在头像下缘显示「离线」标记，重连后自动恢复（支持对局、回放与观战）。</summary>
         public bool ShowOfflineTeammate = true;
     }
 }

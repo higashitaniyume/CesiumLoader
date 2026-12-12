@@ -9,7 +9,8 @@ namespace AutoThanksMod
         None = 0,
         MatchSkipped = 1,
         MutedInBattle = 2,
-        ConfigExcluded = 3
+        ConfigExcluded = 3,
+        OfflineBeforeEnd = 4
     }
 
     // Pure decision logic for skipping automatic settlement likes.
@@ -67,18 +68,29 @@ namespace AutoThanksMod
             return playerId > 0 && _configExcluded.Contains(playerId);
         }
 
-        internal LikeSkipReason GetSkipReason(long playerId, bool isMutedInBattle, bool skipMutedPlayers)
+        internal LikeSkipReason GetSkipReason(
+            long playerId,
+            bool isMutedInBattle,
+            bool skipMutedPlayers,
+            bool isOffline = false,
+            bool skipOfflinePlayers = false)
         {
             if (playerId <= 0) return LikeSkipReason.None;
             if (_configExcluded.Contains(playerId)) return LikeSkipReason.ConfigExcluded;
             if (_matchSkipped.Contains(playerId)) return LikeSkipReason.MatchSkipped;
             if (skipMutedPlayers && isMutedInBattle) return LikeSkipReason.MutedInBattle;
+            if (skipOfflinePlayers && isOffline) return LikeSkipReason.OfflineBeforeEnd;
             return LikeSkipReason.None;
         }
 
-        internal bool ShouldSkip(long playerId, bool isMutedInBattle, bool skipMutedPlayers)
+        internal bool ShouldSkip(
+            long playerId,
+            bool isMutedInBattle,
+            bool skipMutedPlayers,
+            bool isOffline = false,
+            bool skipOfflinePlayers = false)
         {
-            return GetSkipReason(playerId, isMutedInBattle, skipMutedPlayers) != LikeSkipReason.None;
+            return GetSkipReason(playerId, isMutedInBattle, skipMutedPlayers, isOffline, skipOfflinePlayers) != LikeSkipReason.None;
         }
 
         internal void ResetMatchSkips()

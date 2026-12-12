@@ -44,13 +44,14 @@ namespace AutoThanksMod
         private bool _autoLike = true;
         private int _likeInterval = LikePolicy.DefaultIntervalMilliseconds;
         private bool _skipMutedPlayers = true;
+        private bool _skipOfflinePlayers = true;
         private bool _allowOpenProfileInEscMenu = true;
         private string _excludedPlayerIds = string.Empty;
 
         public override string Name { get { return "自动感谢"; } }
-        public override string Version { get { return "1.3.0"; } }
+        public override string Version { get { return "1.4.0"; } }
         public override string Author { get { return "CesiumLoader"; } }
-        public override string Description { get { return "队友帮助后延迟发送感谢，游戏结束后按间隔自动点赞其他真人玩家，支持局内单人跳过与可选资料页入口。"; } }
+        public override string Description { get { return "队友帮助后延迟发送感谢，游戏结束后按间隔自动点赞其他真人玩家（默认跳过结束前仍掉线/已屏蔽玩家），支持局内单人跳过与可选资料页入口。"; } }
 
         public override void OnInitialize()
         {
@@ -66,20 +67,22 @@ namespace AutoThanksMod
                 if (!config.Has("autoLikeOnGameEnd")) config.Set("autoLikeOnGameEnd", true);
                 if (!config.Has("likeIntervalMilliseconds")) config.Set("likeIntervalMilliseconds", LikePolicy.DefaultIntervalMilliseconds);
                 if (!config.Has("skipMutedPlayers")) config.Set("skipMutedPlayers", true);
+                if (!config.Has("skipOfflinePlayers")) config.Set("skipOfflinePlayers", true);
                 if (!config.Has("excludedPlayerIds")) config.Set("excludedPlayerIds", string.Empty);
                 if (!config.Has("allowOpenProfileInEscMenu")) config.Set("allowOpenProfileInEscMenu", true);
                 AutoThanksConfigDocs.Apply(config);
                 config.SaveIfDirty();
             }
             ReadConfig();
-            Log.Info("自动感谢已初始化：队友帮助后延迟发送感谢，结算时逐个点赞其他真人玩家（支持局内跳过与屏蔽联动），回放和观战不发送。");
+            Log.Info("自动感谢已初始化：队友帮助后延迟发送感谢，结算时逐个点赞其他真人玩家（支持局内跳过、屏蔽联动与跳过结束前掉线玩家），回放和观战不发送。");
         }
 
         public override void OnConfigChanged()
         {
             ReadConfig();
             Log.Info("自动感谢配置已热重载: enabled=" + _enabled + ", autoLike=" + _autoLike +
-                ", skipMuted=" + _skipMutedPlayers + ", escProfile=" + _allowOpenProfileInEscMenu +
+                ", skipMuted=" + _skipMutedPlayers + ", skipOffline=" + _skipOfflinePlayers +
+                ", escProfile=" + _allowOpenProfileInEscMenu +
                 ", delay=" + _thankDelay + "ms");
         }
 
@@ -140,6 +143,7 @@ namespace AutoThanksMod
                     _exclusions,
                     _autoLike,
                     _skipMutedPlayers,
+                    _skipOfflinePlayers,
                     _allowOpenProfileInEscMenu,
                     msg => Log.Info(msg),
                     msg => Log.Warn(msg));
@@ -204,6 +208,7 @@ namespace AutoThanksMod
             _likeInterval = LikePolicy.ClampIntervalMilliseconds(config?.GetInt("likeIntervalMilliseconds", LikePolicy.DefaultIntervalMilliseconds)
                 ?? LikePolicy.DefaultIntervalMilliseconds);
             _skipMutedPlayers = config?.GetBool("skipMutedPlayers", true) ?? true;
+            _skipOfflinePlayers = config?.GetBool("skipOfflinePlayers", true) ?? true;
             _allowOpenProfileInEscMenu = config?.GetBool("allowOpenProfileInEscMenu", true) ?? true;
             _excludedPlayerIds = config?.GetString("excludedPlayerIds", string.Empty) ?? string.Empty;
             _exclusions.SetConfigExcluded(_excludedPlayerIds);
@@ -212,7 +217,14 @@ namespace AutoThanksMod
         private bool ShouldSkipLike(GameLogicManager gm, long playerId)
         {
             bool isMuted = gm?.lockExpressionPlayerID != null && gm.lockExpressionPlayerID.Contains(playerId);
-            return _exclusions.ShouldSkip(playerId, isMuted, _skipMutedPlayers);
+            bool isOffline = IsPlayerOffline(gm?.battle, playerId);
+            return _exclusions.ShouldSkip(playerId, isMuted, _skipMutedPlayers, isOffline, _skipOfflinePlayers);
+        }
+
+        private static bool IsPlayerOffline(BattleLogic battle, long playerId)
+        {
+            var online = battle?.GetPlayerDataById(playerId)?.Property?.Online;
+            return online != null && !online.Value;
         }
 
         private void EnsureHooked()

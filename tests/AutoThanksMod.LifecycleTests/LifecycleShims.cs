@@ -67,6 +67,19 @@ namespace CesiumLoader.SDK.Manifests
 namespace Tools
 {
     public static class SimpleSingletonProvider<T> { public static T inst; }
+    public sealed class ReadOnlyReactiveProperty<T>
+    {
+        public T Value { get; private set; }
+        public ReadOnlyReactiveProperty(T initial) => Value = initial;
+        public void SetValue(T value) => Value = value;
+    }
+}
+namespace Core.Unit
+{
+    public sealed class BattleProperty
+    {
+        public readonly Tools.ReadOnlyReactiveProperty<bool> Online = new(true);
+    }
 }
 namespace Core
 {
@@ -105,7 +118,11 @@ namespace GameLogic
 {
     public enum RoomStateType { WAITING, RUNNING, SETTLEMENT }
     public sealed class RoomPlayer { public long Id, TeamId; }
-    public sealed class BattlePlayerData { public RoomPlayer player; }
+    public sealed class BattlePlayerData
+    {
+        public RoomPlayer player;
+        public Core.Unit.BattleProperty Property = new();
+    }
     public sealed class RoomInfo { }
     public sealed class RoomController { public RoomStateType roomStateType = RoomStateType.RUNNING; }
     public sealed class RoomLogic
@@ -201,7 +218,7 @@ namespace AutoThanksMod
     internal sealed class InBattleLikeControls
     {
         internal int ResetCount;
-        internal readonly List<(long Account, bool ShowLikeToggle, bool SkipMuted, bool AllowOpenProfile)> Ticks = new();
+        internal readonly List<(long Account, bool ShowLikeToggle, bool SkipMuted, bool SkipOffline, bool AllowOpenProfile)> Ticks = new();
         internal void Tick(
             GameLogic.GameLogicManager gm,
             UI.UIManager uiManager,
@@ -209,11 +226,12 @@ namespace AutoThanksMod
             LikeExclusionPolicy exclusions,
             bool showLikeToggle,
             bool skipMutedPlayers,
+            bool skipOfflinePlayers,
             bool allowOpenProfileInEscMenu,
             System.Action<string> onInfo,
             System.Action<string> onWarn)
         {
-            Ticks.Add((accountId, showLikeToggle, skipMutedPlayers, allowOpenProfileInEscMenu));
+            Ticks.Add((accountId, showLikeToggle, skipMutedPlayers, skipOfflinePlayers, allowOpenProfileInEscMenu));
         }
         internal void Reset() => ResetCount++;
     }

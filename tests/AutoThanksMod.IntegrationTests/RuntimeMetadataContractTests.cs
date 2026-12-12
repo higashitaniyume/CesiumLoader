@@ -52,6 +52,8 @@ public sealed class RuntimeMetadataContractTests
         Method("GameLogic.BattleLogic", "GetPlayerDataByTeamId", "System.Collections.Generic.List`1<GameLogic.BattlePlayerData>", "Int64");
         Field("GameLogic.PlayerSettlement", "PlayerData", "GameLogic.BattlePlayerData");
         Field("GameLogic.BattlePlayerData", "player", "GameLogic.RoomPlayer");
+        Method("GameLogic.BattlePlayerData", "get_Property", "Core.Unit.BattleProperty");
+        Field("Core.Unit.BattleProperty", "Online", "Tools.ReadOnlyReactiveProperty`1<Boolean>");
         Method("GameLogic.BattlePlayerData", "get_characterType", "CharacterType");
         Method("GameLogic.RoomPlayer", "get_Id", "Int64");
         Method("GameLogic.RoomPlayer", "get_IsBot", "Boolean");

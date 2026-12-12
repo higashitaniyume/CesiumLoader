@@ -9,7 +9,7 @@ using UnityEngine;
 namespace CombatOddsMod
 {
     /// <summary>
-    /// 左上角队友头像的掉线状态视觉增强：
+    /// 左上角玩家头像的掉线状态视觉增强（覆盖实时对局、回放与观战，与游戏原版断线图标同口径）：
     ///   1) 通过 com_Head.loader_Icon.grayed 将头像去色变黑白（不碰父级 com_Head.grayed，
     ///      与游戏原版倒地变灰完全正交，不会被 RefreshLife() 覆写，重连后自动回到原版倒地/正常态）；
     ///   2) 在头像底部边缘居中叠加一条同款漫画黑描边「离线」小条（多语言自适应，收在头像框内，零遮挡）；
@@ -415,19 +415,15 @@ namespace CombatOddsMod
                     && _panel.com_BattlePlayer.scaleX != 0f && _panel.com_BattlePlayer.scaleY != 0f
                     && container.scaleX != 0f && container.scaleY != 0f;
 
+                bool isReplayOrWatcher = SkillCooldownTracker.IsReplayOrWatcher();
+
                 BattlePlayerData selfData = null;
-                try { selfData = gm.battle.GetSelfPlayerData(); } catch { }
+                if (!isReplayOrWatcher)
+                {
+                    try { selfData = gm.battle.GetSelfPlayerData(); } catch { }
+                }
                 bool hasSelf = selfData != null && selfData.player != null;
                 long selfId = hasSelf ? selfData.player.Id : 0L;
-                long selfTeamId = hasSelf ? selfData.player.TeamId : 0L;
-
-                bool isPve = false;
-                try
-                {
-                    var roomInfo = gm.room != null ? gm.room.curRoomInfo : null;
-                    if (roomInfo != null) isPve = roomInfo.IsPVE();
-                }
-                catch { }
 
                 string badgeText = OfflineTeammateRules.ResolveBadgeText(ReadLanguageName());
 
@@ -440,7 +436,7 @@ namespace CombatOddsMod
                 {
                     try
                     {
-                        RefreshSlot(i, _slotBuffer[i], hudVisible, hasSelf, selfId, selfTeamId, isPve, badgeText);
+                        RefreshSlot(i, _slotBuffer[i], hudVisible, hasSelf, selfId, isReplayOrWatcher, badgeText);
                     }
                     catch (Exception e)
                     {
@@ -462,8 +458,7 @@ namespace CombatOddsMod
             bool hudVisible,
             bool hasSelf,
             long selfId,
-            long selfTeamId,
-            bool isPve,
+            bool isReplayOrWatcher,
             string badgeText)
         {
             var playerData = slot != null ? slot.PlayerData : null;
@@ -471,7 +466,8 @@ namespace CombatOddsMod
             var property = playerData != null ? playerData.Property : null;
             var info = slot != null ? slot.com_player as UI.UICom_PlayerInfo : null;
 
-            if (roomPlayer == null || property == null || info == null || info.isDisposed)
+            if (roomPlayer == null || info == null || info.isDisposed
+                || (property == null && info.isOnline == null))
             {
                 RestoreSlotVisuals(_slots[index]);
                 return;
@@ -491,24 +487,17 @@ namespace CombatOddsMod
                 state = null;
             }
 
-            bool isOnline = true;
-            try { isOnline = property.Online == null || property.Online.Value; } catch { }
-
+            bool isOnline = ReadIsOnline(property, info);
             bool isSelf = (hasSelf && playerId == selfId) || SafeIsSelf(playerId);
             bool isBot = false;
             try { isBot = roomPlayer.IsBot; } catch { }
-            long playerTeamId = 0L;
-            try { playerTeamId = roomPlayer.TeamId; } catch { }
 
             bool shouldMarkOffline = OfflineTeammateRules.ShouldMarkOffline(
                 playerId: playerId,
                 isOnline: isOnline,
                 isSelf: isSelf,
                 isBot: isBot,
-                playerTeamId: playerTeamId,
-                hasSelf: hasSelf,
-                selfTeamId: selfTeamId,
-                isPve: isPve);
+                isReplayOrWatcher: isReplayOrWatcher);
 
             if (!shouldMarkOffline)
             {
@@ -599,6 +588,29 @@ namespace CombatOddsMod
                 }
             }
             catch { }
+        }
+
+        private static bool ReadIsOnline(Core.Unit.BattleProperty property, UI.UICom_PlayerInfo info)
+        {
+            try
+            {
+                if (property != null && property.Online != null)
+                {
+                    return property.Online.Value;
+                }
+            }
+            catch { }
+
+            try
+            {
+                if (info != null && info.isOnline != null)
+                {
+                    return info.isOnline.selectedIndex == 0;
+                }
+            }
+            catch { }
+
+            return true;
         }
 
         private static bool SafeIsSelf(long playerId)

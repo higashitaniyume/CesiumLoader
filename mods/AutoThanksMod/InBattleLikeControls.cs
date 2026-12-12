@@ -43,6 +43,8 @@ namespace AutoThanksMod
         private static readonly Color LikeMutedBorder = new Color(0.88f, 0.68f, 0.32f, 0.85f);
         private static readonly Color LikeBlackBg = new Color(0.34f, 0.31f, 0.42f, 0.92f);
         private static readonly Color LikeBlackBorder = new Color(0.62f, 0.57f, 0.74f, 0.82f);
+        private static readonly Color LikeOfflineBg = new Color(0.36f, 0.25f, 0.28f, 0.92f);
+        private static readonly Color LikeOfflineBorder = new Color(0.76f, 0.52f, 0.56f, 0.85f);
         private static readonly Color ProfileBg = new Color(0.20f, 0.40f, 0.66f, 0.95f);
         private static readonly Color ProfileBorder = new Color(0.45f, 0.69f, 0.95f, 0.90f);
 
@@ -113,6 +115,7 @@ namespace AutoThanksMod
             LikeExclusionPolicy exclusions,
             bool showLikeToggle,
             bool skipMutedPlayers,
+            bool skipOfflinePlayers,
             bool allowOpenProfileInEscMenu,
             Action<string> onInfo,
             Action<string> onWarn)
@@ -138,11 +141,11 @@ namespace AutoThanksMod
                 _profileRequestPending = false;
 
             SettingInBattleWindow settingWin = GetCachedWindow<SettingInBattleWindow>(uiManager, CachedSettingInBattleField);
-            SyncEscPanel(gm, uiManager, settingWin, accountId, exclusions, showLikeToggle, skipMutedPlayers, allowOpenProfileInEscMenu, onInfo, onWarn);
+            SyncEscPanel(gm, uiManager, settingWin, accountId, exclusions, showLikeToggle, skipMutedPlayers, skipOfflinePlayers, allowOpenProfileInEscMenu, onInfo, onWarn);
             SyncElevatedAccountWindow(uiManager, settingWin);
 
             BattlePlayerInfoWindow heroWin = GetCachedWindow<BattlePlayerInfoWindow>(uiManager, CachedBattlePlayerInfoField);
-            SyncHeroButton(gm, uiManager, heroWin, accountId, exclusions, showLikeToggle, skipMutedPlayers, onInfo);
+            SyncHeroButton(gm, uiManager, heroWin, accountId, exclusions, showLikeToggle, skipMutedPlayers, skipOfflinePlayers, onInfo);
         }
 
         internal void Reset()
@@ -164,6 +167,7 @@ namespace AutoThanksMod
             LikeExclusionPolicy exclusions,
             bool showLikeToggle,
             bool skipMutedPlayers,
+            bool skipOfflinePlayers,
             bool allowOpenProfileInEscMenu,
             Action<string> onInfo,
             Action<string> onWarn)
@@ -295,7 +299,8 @@ namespace AutoThanksMod
 
                 float cursorX = rowPadX + headSize + 14f + nameWidth + 14f;
                 bool isMuted = gm.lockExpressionPlayerID != null && gm.lockExpressionPlayerID.Contains(pid);
-                LikeSkipReason reason = exclusions.GetSkipReason(pid, isMuted, skipMutedPlayers);
+                bool isOffline = IsPlayerOffline(data);
+                LikeSkipReason reason = exclusions.GetSkipReason(pid, isMuted, skipMutedPlayers, isOffline, skipOfflinePlayers);
 
                 if (showLikeToggle)
                 {
@@ -365,6 +370,7 @@ namespace AutoThanksMod
             LikeExclusionPolicy exclusions,
             bool showLikeToggle,
             bool skipMutedPlayers,
+            bool skipOfflinePlayers,
             Action<string> onInfo)
         {
             if (!showLikeToggle || heroWin == null || !heroWin.isShowing)
@@ -398,7 +404,8 @@ namespace AutoThanksMod
             string fontName = ResolveFont(comHero.txt_CharaterName);
             long pid = player.Id;
             bool isMuted = gm.lockExpressionPlayerID != null && gm.lockExpressionPlayerID.Contains(pid);
-            LikeSkipReason reason = exclusions.GetSkipReason(pid, isMuted, skipMutedPlayers);
+            bool isOffline = IsPlayerOffline(showPlayer);
+            LikeSkipReason reason = exclusions.GetSkipReason(pid, isMuted, skipMutedPlayers, isOffline, skipOfflinePlayers);
 
             const float btnW = 168f;
             const float btnH = 44f;
@@ -704,6 +711,11 @@ namespace AutoThanksMod
                     border = LikeBlackBorder;
                     text = Text(compact ? UiTextKey.BtnBlacklistShort : UiTextKey.BtnBlacklistFull);
                     break;
+                case LikeSkipReason.OfflineBeforeEnd:
+                    bg = LikeOfflineBg;
+                    border = LikeOfflineBorder;
+                    text = Text(compact ? UiTextKey.BtnOfflineShort : UiTextKey.BtnOfflineFull);
+                    break;
                 default:
                     bg = LikeOnBg;
                     border = LikeOnBorder;
@@ -941,6 +953,19 @@ namespace AutoThanksMod
             _heroMountLogged = false;
         }
 
+        private static bool IsPlayerOffline(BattlePlayerData data)
+        {
+            try
+            {
+                var online = data?.Property?.Online;
+                return online != null && !online.Value;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
         private enum UiTextKey
         {
             EscHeaderAutoLike,
@@ -950,10 +975,12 @@ namespace AutoThanksMod
             BtnSkipShort,
             BtnMutedShort,
             BtnBlacklistShort,
+            BtnOfflineShort,
             BtnLikeOnFull,
             BtnSkipFull,
             BtnMutedFull,
             BtnBlacklistFull,
+            BtnOfflineFull,
             BtnProfile,
             TipMarkedSkip,
             TipRestoredLike,
@@ -979,10 +1006,12 @@ namespace AutoThanksMod
                         case UiTextKey.BtnSkipShort: return "本局不讚";
                         case UiTextKey.BtnMutedShort: return "已屏蔽";
                         case UiTextKey.BtnBlacklistShort: return "黑名單";
+                        case UiTextKey.BtnOfflineShort: return "斷線不讚";
                         case UiTextKey.BtnLikeOnFull: return "自動按讚：開";
                         case UiTextKey.BtnSkipFull: return "本局不按讚";
                         case UiTextKey.BtnMutedFull: return "已屏蔽(不讚)";
                         case UiTextKey.BtnBlacklistFull: return "黑名單(不讚)";
+                        case UiTextKey.BtnOfflineFull: return "斷線(不讚)";
                         case UiTextKey.BtnProfile: return "資料";
                         case UiTextKey.TipMarkedSkip: return "本局結算將跳過自動按讚該玩家";
                         case UiTextKey.TipRestoredLike: return "已恢復本局自動按讚該玩家";
@@ -1000,10 +1029,12 @@ namespace AutoThanksMod
                         case UiTextKey.BtnSkipShort: return "Skip";
                         case UiTextKey.BtnMutedShort: return "Muted";
                         case UiTextKey.BtnBlacklistShort: return "Blocked";
+                        case UiTextKey.BtnOfflineShort: return "Offline";
                         case UiTextKey.BtnLikeOnFull: return "Auto Like: On";
                         case UiTextKey.BtnSkipFull: return "Skip This Match";
                         case UiTextKey.BtnMutedFull: return "Muted (Skip)";
                         case UiTextKey.BtnBlacklistFull: return "Blocked (Skip)";
+                        case UiTextKey.BtnOfflineFull: return "Offline (Skip)";
                         case UiTextKey.BtnProfile: return "Profile";
                         case UiTextKey.TipMarkedSkip: return "Will skip auto-like for this player this match";
                         case UiTextKey.TipRestoredLike: return "Restored auto-like for this player this match";
@@ -1021,10 +1052,12 @@ namespace AutoThanksMod
                         case UiTextKey.BtnSkipShort: return "スキップ";
                         case UiTextKey.BtnMutedShort: return "ミュート中";
                         case UiTextKey.BtnBlacklistShort: return "除外済み";
+                        case UiTextKey.BtnOfflineShort: return "切断中";
                         case UiTextKey.BtnLikeOnFull: return "自動いいね: ON";
                         case UiTextKey.BtnSkipFull: return "今回スキップ";
                         case UiTextKey.BtnMutedFull: return "ミュート(除外)";
                         case UiTextKey.BtnBlacklistFull: return "除外リスト";
+                        case UiTextKey.BtnOfflineFull: return "切断中(除外)";
                         case UiTextKey.BtnProfile: return "詳細";
                         case UiTextKey.TipMarkedSkip: return "この試合の自動いいね対象から除外しました";
                         case UiTextKey.TipRestoredLike: return "この試合の自動いいね対象に戻しました";
@@ -1043,10 +1076,12 @@ namespace AutoThanksMod
                 case UiTextKey.BtnSkipShort: return "本局不赞";
                 case UiTextKey.BtnMutedShort: return "已屏蔽";
                 case UiTextKey.BtnBlacklistShort: return "黑名单";
+                case UiTextKey.BtnOfflineShort: return "离线不赞";
                 case UiTextKey.BtnLikeOnFull: return "自动点赞：开";
                 case UiTextKey.BtnSkipFull: return "本局不点赞";
                 case UiTextKey.BtnMutedFull: return "已屏蔽(不赞)";
                 case UiTextKey.BtnBlacklistFull: return "黑名单(不赞)";
+                case UiTextKey.BtnOfflineFull: return "掉线(不赞)";
                 case UiTextKey.BtnProfile: return "资料";
                 case UiTextKey.TipMarkedSkip: return "本局结算将跳过自动点赞该玩家";
                 case UiTextKey.TipRestoredLike: return "已恢复本局自动点赞该玩家";
