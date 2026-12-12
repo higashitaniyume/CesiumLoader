@@ -84,11 +84,22 @@ struct Settings
     unsigned timeout_sec = kDefaultTimeoutSec;
 };
 
-Settings g_settings;
-std::wstring g_dir;
-std::mutex g_mutex;
-bool g_started = false;
-std::atomic<bool> g_checking{false};
+struct UpdateState
+{
+    Settings settings;
+    std::wstring dir;
+    std::mutex mutex;
+    std::atomic<bool> checking{false};
+    cesium::update::Summary summary;
+};
+
+// 永生堆单例：detach 后台线程在进程退出阶段可能仍在读/写状态，
+// 避免静态存储期对象先于线程析构导致退出崩溃。
+UpdateState& ustate()
+{
+    static UpdateState* s = new UpdateState();
+    return *s;
+}
 
 // ---------- 结果 ----------
 
@@ -107,8 +118,6 @@ struct Result
     std::string error;
     unsigned long long checked_at_unix = 0;
 };
-
-cesium::update::Summary g_summary;        // g_mutex 保护
 
 std::string current_version()
 {
@@ -265,22 +274,25 @@ bool read_text_file(const std::wstring& path, size_t max_bytes, std::string& out
 // 让 mod 读出"有字段缺失"的假状态。
 bool write_text_file_atomic(const std::wstring& path, const std::string& text)
 {
-    const std::wstring tmp = path + L".tmp";
+    const std::wstring tmp = path + L".tmp." + std::to_wstring(GetCurrentProcessId()) +
+                             L"." + std::to_wstring(GetCurrentThreadId());
     HANDLE h = CreateFileW(tmp.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS,
                            FILE_ATTRIBUTE_NORMAL, nullptr);
     if (h == INVALID_HANDLE_VALUE) return false;
 
     DWORD written = 0;
-    const BOOL ok = text.empty() ? TRUE
-                                 : WriteFile(h, text.data(), static_cast<DWORD>(text.size()), &written, nullptr);
+    BOOL ok = text.empty() ? TRUE
+                           : WriteFile(h, text.data(), static_cast<DWORD>(text.size()), &written, nullptr);
+    if (ok && !text.empty()) ok = (written == static_cast<DWORD>(text.size()));
+    if (ok) ok = FlushFileBuffers(h);
     CloseHandle(h);
-    if (!ok || written != static_cast<DWORD>(text.size()))
+    if (!ok)
     {
         DeleteFileW(tmp.c_str());
         return false;
     }
 
-    if (!MoveFileExW(tmp.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING))
+    if (!MoveFileExW(tmp.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
     {
         DeleteFileW(tmp.c_str());
         return false;
@@ -349,25 +361,26 @@ std::string build_state_json(const Result& r)
 // 写状态文件 + 刷新内存摘要(两条通道永远同一份事实)。
 void publish(const Result& r)
 {
+    UpdateState& st = ustate();
     const std::string text = build_state_json(r);
-    if (!g_dir.empty())
+    if (!st.dir.empty())
     {
-        const std::wstring path = g_dir + L"\\state.json";
+        const std::wstring path = st.dir + L"\\state.json";
         if (!write_text_file_atomic(path, text))
             log_update("状态文件写入失败: " + narrow_utf8(short_path(path)));
     }
 
-    std::lock_guard<std::mutex> guard(g_mutex);
-    g_summary.enabled = g_settings.enabled;
-    g_summary.status = r.status;
-    g_summary.current_version = current_version();
-    g_summary.latest_version = r.latest_version;
-    g_summary.release_tag = r.release_tag;
-    g_summary.release_date = r.release_date;
-    g_summary.release_url = r.release_url;
-    g_summary.source = r.source;
-    g_summary.error = r.error;
-    g_summary.checked_at_unix = r.checked_at_unix;
+    std::lock_guard<std::mutex> guard(st.mutex);
+    st.summary.enabled = st.settings.enabled;
+    st.summary.status = r.status;
+    st.summary.current_version = current_version();
+    st.summary.latest_version = r.latest_version;
+    st.summary.release_tag = r.release_tag;
+    st.summary.release_date = r.release_date;
+    st.summary.release_url = r.release_url;
+    st.summary.source = r.source;
+    st.summary.error = r.error;
+    st.summary.checked_at_unix = r.checked_at_unix;
 }
 
 // ---------- HTTPS(WinHTTP 动态解析) ----------
@@ -392,7 +405,7 @@ const WinHttpApi& winhttp()
     static const WinHttpApi api = []
     {
         WinHttpApi a;
-        a.module = LoadLibraryW(L"winhttp.dll");
+        a.module = LoadLibraryExW(L"winhttp.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
         if (a.module == nullptr) return a;
         auto bind = [&a](const char* name) -> FARPROC { return GetProcAddress(a.module, name); };
         a.open = reinterpret_cast<decltype(a.open)>(bind("WinHttpOpen"));
@@ -409,6 +422,7 @@ const WinHttpApi& winhttp()
             a.open_request == nullptr || a.set_timeouts == nullptr || a.set_option == nullptr ||
             a.send == nullptr || a.receive == nullptr || a.query_headers == nullptr || a.read == nullptr)
         {
+            FreeLibrary(a.module);
             a.module = nullptr;   // 半套 API 不可用 = 整体不可用
         }
         return a;
@@ -499,12 +513,18 @@ bool http_get(const std::string& url, unsigned timeout_sec, std::string& body, s
 
     api.set_timeouts(session, kConnectTimeoutMs, kConnectTimeoutMs, timeout_ms, timeout_ms);
 
-    // 至少允许 TLS 1.2: 老的默认值在部分系统上只有 TLS 1.0, 会被 GitHub 直接拒绝。
+    // 至少允许 TLS 1.2; 若系统不支持 TLS 1.3 标志位导致 set_option 失败，自动回退纯 TLS 1.2。
     DWORD protocols = WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_2;
 #ifdef WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_3
     protocols |= WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_3;
-#endif
+    if (!api.set_option(session, WINHTTP_OPTION_SECURE_PROTOCOLS, &protocols, sizeof(protocols)))
+    {
+        protocols = WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_2;
+        api.set_option(session, WINHTTP_OPTION_SECURE_PROTOCOLS, &protocols, sizeof(protocols));
+    }
+#else
     api.set_option(session, WINHTTP_OPTION_SECURE_PROTOCOLS, &protocols, sizeof(protocols));
+#endif
 
     HINTERNET connection = api.connect(session, parsed.host.c_str(), parsed.port, 0);
     if (connection == nullptr)
@@ -526,8 +546,8 @@ bool http_get(const std::string& url, unsigned timeout_sec, std::string& body, s
     }
 
     // releases/latest/download/... 是 302 跳到 objects.githubusercontent.com;
-    // WinHTTP 默认不跟随重定向, 必须显式打开。
-    DWORD redirect = WINHTTP_OPTION_REDIRECT_POLICY_ALWAYS;
+    // WinHTTP 默认不跟随重定向, 必须显式打开，但禁止 HTTPS 降级到明文 HTTP。
+    DWORD redirect = WINHTTP_OPTION_REDIRECT_POLICY_DISALLOW_HTTPS_TO_HTTP;
     api.set_option(request, WINHTTP_OPTION_REDIRECT_POLICY, &redirect, sizeof(redirect));
 
     bool ok = false;
@@ -592,17 +612,18 @@ bool http_get(const std::string& url, unsigned timeout_sec, std::string& body, s
 // 直连 + 镜像候选。返回是否成功; 成功时 source 记录走的是哪条。
 bool fetch_manifest(std::string& body, std::string& source, std::string& error)
 {
-    const std::string direct = g_settings.url.empty() ? std::string(kDefaultManifestUrl) : g_settings.url;
+    const UpdateState& st = ustate();
+    const std::string direct = st.settings.url.empty() ? std::string(kDefaultManifestUrl) : st.settings.url;
 
     std::vector<std::pair<std::string, std::string>> candidates;   // {url, source}
     candidates.push_back({ direct, "direct" });
 
-    const std::string mirror = lower_ascii(trim_copy(g_settings.mirror));
+    const std::string mirror = lower_ascii(trim_copy(st.settings.mirror));
     std::string prefix;
     if (mirror == "auto" || mirror.empty())
         prefix = kDefaultMirrorPrefix;
     else if (mirror != "off" && mirror != "none" && mirror != "direct")
-        prefix = trim_copy(g_settings.mirror);
+        prefix = trim_copy(st.settings.mirror);
 
     if (!prefix.empty())
     {
@@ -615,7 +636,7 @@ bool fetch_manifest(std::string& body, std::string& source, std::string& error)
     for (size_t i = 0; i < candidates.size(); ++i)
     {
         std::string why;
-        if (http_get(candidates[i].first, g_settings.timeout_sec, body, why))
+        if (http_get(candidates[i].first, st.settings.timeout_sec, body, why))
         {
             source = candidates[i].second;
             return true;
@@ -678,22 +699,23 @@ bool parse_manifest(const std::string& text, Manifest& out, std::string& error)
 // 之所以不再按"距上次检查不足 N 小时就复用缓存": 检查只是一次静态 version.json 的 GET
 // (不占 GitHub API 配额), 而玩家几乎每次启动游戏都会顺便看到提示, 版本信息总是新的
 // 才有意义 —— 上次的 state.json 只用于在本次结果回来之前展示"上次已知结论"。
-void run_check()
+void run_check_owned()
 {
-    if (!g_settings.enabled) return;
-    if (g_checking.exchange(true)) return;
-
+    UpdateState& st = ustate();
     struct Reset
     {
-        ~Reset() { g_checking.store(false); }
-    } reset;
+        UpdateState& st;
+        ~Reset() { st.checking.store(false); }
+    } reset{ st };
+
+    if (!st.settings.enabled) return;
 
     {
-        std::lock_guard<std::mutex> guard(g_mutex);
-        g_summary.enabled = true;
-        g_summary.checking = true;
-        g_summary.current_version = current_version();
-        g_summary.status = "checking";
+        std::lock_guard<std::mutex> guard(st.mutex);
+        st.summary.enabled = true;
+        st.summary.checking = true;
+        st.summary.current_version = current_version();
+        st.summary.status = "checking";
     }
 
     Result result;
@@ -724,8 +746,8 @@ void run_check()
     }
 
     // 成功拿到的原文留一份: 排查"为什么解析失败/为什么版本号不对"时不用再联网。
-    if (!g_dir.empty())
-        write_text_file_atomic(g_dir + L"\\manifest.json", body);
+    if (!st.dir.empty())
+        write_text_file_atomic(st.dir + L"\\manifest.json", body);
 
     result.latest_version = manifest.version;
     result.release_tag = manifest.tag;
@@ -789,6 +811,7 @@ void ipc_loop(SOCKET socket)
         const int got = recvfrom(socket, buffer.data(), static_cast<int>(buffer.size()), 0,
                                  reinterpret_cast<sockaddr*>(&peer), &peer_size);
         if (got <= 0) continue;
+        if (peer.sin_addr.s_addr != htonl(INADDR_LOOPBACK)) continue;
 
         const std::string message = trim_copy(std::string(buffer.data(), static_cast<size_t>(got)));
         if (message.empty()) continue;
@@ -915,19 +938,20 @@ void start(const std::wstring& loader_root, const LoaderConfig& cfg)
     static std::once_flag once;
     std::call_once(once, [&]
     {
-        g_settings.enabled = cfg.updateCheckEnabled;
-        g_settings.url = trim_copy(cfg.updateCheckUrl);
-        if (g_settings.url.empty()) g_settings.url = kDefaultManifestUrl;
-        g_settings.mirror = cfg.updateCheckMirror;
-        g_settings.timeout_sec = cfg.updateCheckTimeoutSec;
+        UpdateState& st = ustate();
+        st.settings.enabled = cfg.updateCheckEnabled;
+        st.settings.url = trim_copy(cfg.updateCheckUrl);
+        if (st.settings.url.empty()) st.settings.url = kDefaultManifestUrl;
+        st.settings.mirror = cfg.updateCheckMirror;
+        st.settings.timeout_sec = cfg.updateCheckTimeoutSec;
 
-        g_dir = update_dir(loader_root);
-        ensure_dir(g_dir);
+        st.dir = update_dir(loader_root);
+        ensure_dir(st.dir);
 
         // UDP 通道与"是否联网"无关: 关掉自动检查后, mod 仍可请求强制检查/打开浏览器。
         start_ipc();
 
-        if (!g_settings.enabled)
+        if (!st.settings.enabled)
         {
             Result disabled;
             disabled.status = "disabled";
@@ -938,49 +962,69 @@ void start(const std::wstring& loader_root, const LoaderConfig& cfg)
         }
 
         // 每次启动都真的联网检查: 不读上次 state.json 做"有效期判断"。
-        // 上次结果仍会在本次请求回来之前被 mod 读到(文件还在), 面板会先显示旧结论、随后刷新。
         log_update("检查更新 (当前 " + current_version() + ", 每次启动检查)");
-        std::thread([] {
+        if (!st.checking.exchange(true))
+        {
             try
             {
-                run_check();
-            }
-            catch (const std::exception& ex)
-            {
-                log_update(std::string("检查更新线程异常: ") + ex.what());
+                std::thread([] {
+                    try
+                    {
+                        run_check_owned();
+                    }
+                    catch (const std::exception& ex)
+                    {
+                        log_update(std::string("检查更新线程异常: ") + ex.what());
+                    }
+                    catch (...)
+                    {
+                        log_update("检查更新线程未知异常");
+                    }
+                }).detach();
             }
             catch (...)
             {
-                log_update("检查更新线程未知异常");
+                st.checking.store(false);
             }
-        }).detach();
+        }
     });
 }
 
 void request_check()
 {
-    if (!g_settings.enabled) return;
-    std::thread([] {
-        try
-        {
-            run_check();
-        }
-        catch (const std::exception& ex)
-        {
-            log_update(std::string("手动检查更新线程异常: ") + ex.what());
-        }
-        catch (...)
-        {
-            log_update("手动检查更新线程未知异常");
-        }
-    }).detach();
+    UpdateState& st = ustate();
+    if (!st.settings.enabled) return;
+    // 在创建线程前先抢占 checking 标志，避免高频 UDP 请求造成线程耗尽。
+    if (st.checking.exchange(true)) return;
+    try
+    {
+        std::thread([] {
+            try
+            {
+                run_check_owned();
+            }
+            catch (const std::exception& ex)
+            {
+                log_update(std::string("手动检查更新线程异常: ") + ex.what());
+            }
+            catch (...)
+            {
+                log_update("手动检查更新线程未知异常");
+            }
+        }).detach();
+    }
+    catch (...)
+    {
+        st.checking.store(false);
+    }
 }
 
 Summary summary()
 {
-    std::lock_guard<std::mutex> guard(g_mutex);
-    Summary copy = g_summary;
-    copy.checking = g_checking.load();
+    UpdateState& st = ustate();
+    std::lock_guard<std::mutex> guard(st.mutex);
+    Summary copy = st.summary;
+    copy.checking = st.checking.load();
     if (copy.status.empty()) copy.status = copy.enabled ? "idle" : "disabled";
     return copy;
 }

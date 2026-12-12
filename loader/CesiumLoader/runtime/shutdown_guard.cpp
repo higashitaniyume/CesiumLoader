@@ -14,6 +14,7 @@
 #include <MinHook.h>
 
 #include <atomic>
+#include <cstdio>
 #include <string>
 
 namespace cesium::shutdown_guard
@@ -62,9 +63,12 @@ DWORD WINAPI guard_thread_proc(LPVOID)
                 return 0;
             }
 
-            cesium::log::write("[lifecycle] il2cpp_shutdown timed out after " + std::to_string(elapsed) +
-                               "ms (a managed thread is likely blocked in native I/O); calling TerminateProcess(0)");
-            cesium::log::flush();
+            // 强杀兜底绝不争抢 logging::State::mtx(卡死线程可能正持有日志锁), 改走无锁直写。
+            char raw_msg[256] = {};
+            sprintf_s(raw_msg,
+                      "[lifecycle] il2cpp_shutdown timed out after %llums (a managed thread is likely blocked in native I/O); calling TerminateProcess(0)",
+                      static_cast<unsigned long long>(elapsed));
+            cesium::log::write_detach_raw(raw_msg);
             TerminateProcess(GetCurrentProcess(), 0);
             return 0;
         }
@@ -155,6 +159,7 @@ bool install(HMODULE game_assembly, DWORD timeout_ms)
     mh = MH_EnableHook(target);
     if (mh != MH_OK)
     {
+        MH_RemoveHook(target);
         g_installed.store(false, std::memory_order_release);
         log_line("[lifecycle] il2cpp_shutdown guard MH_EnableHook failed: " + std::to_string(static_cast<int>(mh)));
         return false;

@@ -19,6 +19,7 @@
 #include <atomic>
 #include <cstdint>
 #include <cstdio>
+#include <mutex>
 #include <string>
 
 #ifndef WIN32_LEAN_AND_MEAN
@@ -52,91 +53,83 @@ struct TimeState
     int64_t qpc_offset;
 };
 
-// ★ 性能坑(实机转储定位, 见 22:52 hang DMP) ★
-// 旧实现是 std::atomic<TimeState> g_state(整个 56 字节的结构一次拷贝)。
-// MSVC 里 >16 字节的 atomic 拷贝要走内部自旋锁(_Atomic_lock_acquire), hook 入口
-// 每调一次 QueryPerformanceCounter / GetTickCount 都要抢这把全进程共用的锁。
-// Unity 的 Job.Worker + 主线程 + 显卡线程全部在极高频调 QPC, 于是几十个线程在
-// 同一把锁上排队自旋(高 CPU、锁长时间被预抢占者攥着), 主线程饥饿 → "无响应"
-// (声音还在、画面冻结正是时钟调用被锁住的症状)。
-// 现实现每个基准值各一个 <=8 字节的独立原子(全部 lock-free, x64),
-// hook 时只读 (先速度、后基准) 快照, 绝不取锁。写顺序: 基准/偏置先写、速度最后
-// 以 release 发布 —— 任何撕裂读都落在 "旧速度 + 新基准" 这种误差只有微秒的
-// 组合上, 不会把新速度配上旧基准跳出几秒的时钟。
-std::atomic<double>    g_speed{1.0};
-std::atomic<uint32_t>  g_gtc_basetime{0},  g_gtc_offset{0};
-std::atomic<uint64_t>  g_gtc64_basetime{0}, g_gtc64_offset{0};
-std::atomic<uint32_t>  g_tgt_basetime{0},  g_tgt_offset{0};
-std::atomic<int64_t>   g_qpc_basetime{0},  g_qpc_offset{0};
+// ★ 无锁 Seqlock 快照 ★
+// 既避免 std::atomic<TimeState> 56B 自旋锁导致的高频 QPC 争抢, 又彻底消除多原子散装读取时的
+// (speed, basetime, offset) 撕裂读与时间倒跳:
+//   - 写者(极低频, 仅在切换倍率时)持 g_write_mtx: seq 置奇数 -> 写 g_state -> seq 置偶数(release);
+//   - 读者(高频 QPC/GTC)无锁自旋重试: 读偶数 seq1(acquire) -> 拷贝 g_state -> acquire fence -> 读 seq2,
+//     直到 seq1 == seq2。常态下零争抢、单次通过, 保证 100% 一致快照。
+std::atomic<uint64_t> g_seq{ 0 };
+TimeState g_state{ 1.0, 0, 0, 0, 0, 0, 0, 0, 0 };
+std::mutex g_write_mtx;
 std::atomic<bool> g_enabled{ false };
 
 inline TimeState load_state()
 {
-    TimeState s;
-    // 先读速度(acquire), 再读基准(relaxed): 与 store_state 的 release 配对。
-    s.speed = g_speed.load(std::memory_order_acquire);
-    if (s.speed <= 0.0) s.speed = 1.0;
-    s.gtc_basetime = g_gtc_basetime.load(std::memory_order_relaxed);
-    s.gtc_offset = g_gtc_offset.load(std::memory_order_relaxed);
-    s.gtc64_basetime = g_gtc64_basetime.load(std::memory_order_relaxed);
-    s.gtc64_offset = g_gtc64_offset.load(std::memory_order_relaxed);
-    s.tgt_basetime = g_tgt_basetime.load(std::memory_order_relaxed);
-    s.tgt_offset = g_tgt_offset.load(std::memory_order_relaxed);
-    s.qpc_basetime = g_qpc_basetime.load(std::memory_order_relaxed);
-    s.qpc_offset = g_qpc_offset.load(std::memory_order_relaxed);
-    return s;
+    for (;;)
+    {
+        const uint64_t s1 = g_seq.load(std::memory_order_acquire);
+        if ((s1 & 1ULL) != 0ULL)
+        {
+            YieldProcessor();
+            continue;
+        }
+        TimeState snap = g_state;
+        std::atomic_thread_fence(std::memory_order_acquire);
+        const uint64_t s2 = g_seq.load(std::memory_order_relaxed);
+        if (s1 == s2)
+        {
+            if (snap.speed <= 0.0) snap.speed = 1.0;
+            return snap;
+        }
+    }
 }
 
-inline void store_state(const TimeState& st)
+inline void store_state_locked(const TimeState& st)
 {
-    // 基准/偏置先落, 速度最后 release 发布(见上方注释的撕裂说明)。
-    g_gtc_basetime.store(st.gtc_basetime, std::memory_order_relaxed);
-    g_gtc_offset.store(st.gtc_offset, std::memory_order_relaxed);
-    g_gtc64_basetime.store(st.gtc64_basetime, std::memory_order_relaxed);
-    g_gtc64_offset.store(st.gtc64_offset, std::memory_order_relaxed);
-    g_tgt_basetime.store(st.tgt_basetime, std::memory_order_relaxed);
-    g_tgt_offset.store(st.tgt_offset, std::memory_order_relaxed);
-    g_qpc_basetime.store(st.qpc_basetime, std::memory_order_relaxed);
-    g_qpc_offset.store(st.qpc_offset, std::memory_order_relaxed);
-    g_speed.store(st.speed, std::memory_order_release);
-}
-
-inline double load_speed()
-{
-    double s = g_speed.load(std::memory_order_acquire);
-    return s <= 0.0 ? 1.0 : s;
+    const uint64_t s = g_seq.load(std::memory_order_relaxed);
+    g_seq.store(s + 1ULL, std::memory_order_relaxed);
+    std::atomic_thread_fence(std::memory_order_release);
+    g_state = st;
+    g_seq.store(s + 2ULL, std::memory_order_release);
 }
 
 // 计算当前"虚拟时间"(用旧 state), 供切换倍率时保持连续
 //
 // ⚠️ 1.0 倍**必须也走这条公式**, 不能"直接返回 real"!!
-// 切速时 offset 会被设成"当时的虚拟时间" —— 如果用 2.0x 跑了 10 秒, 虚拟时间比真实时间
-// 快 10 秒, 此时 offset 就比 real 大 10 秒。若 1.0 时直接返回 real, 游戏看到的时钟会
-// **向后跳 10 秒**(时间倒流), 主线程会僵住(音频线程不受影响, 表现为"画面冻结但声音还在"),
-// 等到这段亏空被追平才恢复。所以 1.0 只是"斜率 1"的普通情形, 照样要加 offset。
-// speed == 1.0 时用整数加减, 既精确又不跳变(等价于纯平移)。
+// 同时必须防 real < basetime(多线程并发或刚切倍率时)触发无符号下溢:
+//   - 32 位时钟按有符号差值判定(兼容 49.7 天自然回绕), 负差钳制为 0; 缩放先转 uint64_t 再截断 uint32_t 避开 UB;
+//   - 64 位时钟按 real > basetime 保护, 负差钳制为 0。
 inline uint32_t virt_gtc(const TimeState& st, uint32_t real)
 {
-    if (st.speed == 1.0) return st.gtc_offset + (real - st.gtc_basetime);
-    return st.gtc_offset + (uint32_t)((double)(real - st.gtc_basetime) * st.speed);
+    const int32_t diff = static_cast<int32_t>(real - st.gtc_basetime);
+    const uint64_t delta = diff > 0 ? static_cast<uint64_t>(diff) : 0ULL;
+    if (st.speed == 1.0) return st.gtc_offset + static_cast<uint32_t>(delta);
+    const uint64_t scaled = static_cast<uint64_t>(static_cast<double>(delta) * st.speed);
+    return st.gtc_offset + static_cast<uint32_t>(scaled);
 }
 inline uint64_t virt_gtc64(const TimeState& st, uint64_t real)
 {
-    if (st.speed == 1.0) return st.gtc64_offset + (real - st.gtc64_basetime);
-    return st.gtc64_offset + (uint64_t)((double)(real - st.gtc64_basetime) * st.speed);
+    const uint64_t delta = real > st.gtc64_basetime ? (real - st.gtc64_basetime) : 0ULL;
+    if (st.speed == 1.0) return st.gtc64_offset + delta;
+    return st.gtc64_offset + static_cast<uint64_t>(static_cast<double>(delta) * st.speed);
 }
 inline uint32_t virt_tgt(const TimeState& st, uint32_t real)
 {
-    if (st.speed == 1.0) return st.tgt_offset + (real - st.tgt_basetime);
-    return st.tgt_offset + (uint32_t)((double)(real - st.tgt_basetime) * st.speed);
+    const int32_t diff = static_cast<int32_t>(real - st.tgt_basetime);
+    const uint64_t delta = diff > 0 ? static_cast<uint64_t>(diff) : 0ULL;
+    if (st.speed == 1.0) return st.tgt_offset + static_cast<uint32_t>(delta);
+    const uint64_t scaled = static_cast<uint64_t>(static_cast<double>(delta) * st.speed);
+    return st.tgt_offset + static_cast<uint32_t>(scaled);
 }
 inline int64_t virt_qpc(const TimeState& st, int64_t real)
 {
-    if (st.speed == 1.0) return st.qpc_offset + (real - st.qpc_basetime);
-    return st.qpc_offset + (int64_t)((double)(real - st.qpc_basetime) * st.speed);
+    const int64_t delta = real > st.qpc_basetime ? (real - st.qpc_basetime) : 0LL;
+    if (st.speed == 1.0) return st.qpc_offset + delta;
+    return st.qpc_offset + static_cast<int64_t>(static_cast<double>(delta) * st.speed);
 }
 
-// ---------- hook 回调 (retour 的 real_xxx 对应: 调原函数 → 缩放返回) ----------
+// ---------- hook 回调 (先读快照再取真实时间, 避免 real < basetime) ----------
 
 // 真实函数指针 (由 MinHook 填充 trampoline)
 using Fn_GetTickCount = ULONG(WINAPI*)();
@@ -144,38 +137,44 @@ using Fn_GetTickCount64 = ULONGLONG(WINAPI*)();
 using Fn_timeGetTime = DWORD(WINAPI*)();
 using Fn_QPC = BOOL(WINAPI*)(LARGE_INTEGER*);
 
-ULONG(WINAPI* Real_GetTickCount)();
-ULONGLONG(WINAPI* Real_GetTickCount64)();
-DWORD(WINAPI* Real_timeGetTime)();
-BOOL(WINAPI* Real_QPC)(LARGE_INTEGER*);
+ULONG(WINAPI* Real_GetTickCount)() = nullptr;
+ULONGLONG(WINAPI* Real_GetTickCount64)() = nullptr;
+DWORD(WINAPI* Real_timeGetTime)() = nullptr;
+BOOL(WINAPI* Real_QPC)(LARGE_INTEGER*) = nullptr;
+
+LPVOID g_target_gtc = nullptr;
+LPVOID g_target_gtc64 = nullptr;
+LPVOID g_target_tgt = nullptr;
+LPVOID g_target_qpc = nullptr;
 
 ULONG WINAPI Hook_GetTickCount()
 {
-    ULONG real = Real_GetTickCount();
-    // 注意: 不能在这里对 speed==1.0 做"直接返回 real"的短路 —— 那会让时钟在切回 1.0 时
-    // 向后跳变(见 virt_gtc 上方注释)。virt_gtc 在 1.0 下就是纯平移。
-    return virt_gtc(load_state(), real);
+    const TimeState st = load_state();
+    const ULONG real = Real_GetTickCount();
+    return virt_gtc(st, real);
 }
 
 ULONGLONG WINAPI Hook_GetTickCount64()
 {
-    ULONGLONG real = Real_GetTickCount64();
-    // 同 Hook_GetTickCount: 1.0 也要经过 virt_gtc64(纯平移), 不能直接返回 real
-    return virt_gtc64(load_state(), real);
+    const TimeState st = load_state();
+    const ULONGLONG real = Real_GetTickCount64();
+    return virt_gtc64(st, real);
 }
 
 DWORD WINAPI Hook_timeGetTime()
 {
-    DWORD real = Real_timeGetTime();
-    return virt_tgt(load_state(), real);
+    const TimeState st = load_state();
+    const DWORD real = Real_timeGetTime();
+    return virt_tgt(st, real);
 }
 
 BOOL WINAPI Hook_QPC(LARGE_INTEGER* lpCount)
 {
     if (!lpCount) return Real_QPC(lpCount);
-    BOOL ok = Real_QPC(lpCount);
+    const TimeState st = load_state();
+    const BOOL ok = Real_QPC(lpCount);
     if (!ok) return ok;
-    lpCount->QuadPart = virt_qpc(load_state(), lpCount->QuadPart);
+    lpCount->QuadPart = virt_qpc(st, lpCount->QuadPart);
     return ok;
 }
 
@@ -201,22 +200,31 @@ bool speedhack_init()
     }
     g_owns_minhook = (init == MH_OK);
 
-    bool any = false;
+    LPVOID created_targets[4] = {};
+    int created = 0;
     MH_STATUS st;
 
-    st = MH_CreateHookApi(L"kernel32.dll", "GetTickCount", (LPVOID)&Hook_GetTickCount, (LPVOID*)&Real_GetTickCount);
-    if (st == MH_OK) { any = true; } else { log_line("[speedhack] CreateHook GetTickCount: " + std::to_string((int)st)); }
+    st = MH_CreateHookApiEx(L"kernel32.dll", "GetTickCount", (LPVOID)&Hook_GetTickCount,
+                            (LPVOID*)&Real_GetTickCount, &g_target_gtc);
+    if (st == MH_OK && g_target_gtc != nullptr) { created_targets[created++] = g_target_gtc; }
+    else { g_target_gtc = nullptr; Real_GetTickCount = nullptr; log_line("[speedhack] CreateHook GetTickCount: " + std::to_string((int)st)); }
 
-    st = MH_CreateHookApi(L"kernel32.dll", "GetTickCount64", (LPVOID)&Hook_GetTickCount64, (LPVOID*)&Real_GetTickCount64);
-    if (st == MH_OK) { any = true; } else { log_line("[speedhack] CreateHook GetTickCount64: " + std::to_string((int)st)); }
+    st = MH_CreateHookApiEx(L"kernel32.dll", "GetTickCount64", (LPVOID)&Hook_GetTickCount64,
+                            (LPVOID*)&Real_GetTickCount64, &g_target_gtc64);
+    if (st == MH_OK && g_target_gtc64 != nullptr) { created_targets[created++] = g_target_gtc64; }
+    else { g_target_gtc64 = nullptr; Real_GetTickCount64 = nullptr; log_line("[speedhack] CreateHook GetTickCount64: " + std::to_string((int)st)); }
 
-    st = MH_CreateHookApi(L"winmm.dll", "timeGetTime", (LPVOID)&Hook_timeGetTime, (LPVOID*)&Real_timeGetTime);
-    if (st == MH_OK) { any = true; } else { log_line("[speedhack] CreateHook timeGetTime: " + std::to_string((int)st)); }
+    st = MH_CreateHookApiEx(L"winmm.dll", "timeGetTime", (LPVOID)&Hook_timeGetTime,
+                            (LPVOID*)&Real_timeGetTime, &g_target_tgt);
+    if (st == MH_OK && g_target_tgt != nullptr) { created_targets[created++] = g_target_tgt; }
+    else { g_target_tgt = nullptr; Real_timeGetTime = nullptr; log_line("[speedhack] CreateHook timeGetTime: " + std::to_string((int)st)); }
 
-    st = MH_CreateHookApi(L"kernel32.dll", "QueryPerformanceCounter", (LPVOID)&Hook_QPC, (LPVOID*)&Real_QPC);
-    if (st == MH_OK) { any = true; } else { log_line("[speedhack] CreateHook QueryPerformanceCounter: " + std::to_string((int)st)); }
+    st = MH_CreateHookApiEx(L"kernel32.dll", "QueryPerformanceCounter", (LPVOID)&Hook_QPC,
+                            (LPVOID*)&Real_QPC, &g_target_qpc);
+    if (st == MH_OK && g_target_qpc != nullptr) { created_targets[created++] = g_target_qpc; }
+    else { g_target_qpc = nullptr; Real_QPC = nullptr; log_line("[speedhack] CreateHook QueryPerformanceCounter: " + std::to_string((int)st)); }
 
-    if (!any)
+    if (created == 0)
     {
         log_line("[speedhack] all hooks failed to create, speedhack unavailable");
         if (g_owns_minhook) MH_Uninitialize();
@@ -225,25 +233,47 @@ bool speedhack_init()
     }
 
     // 初始化基准时间 (用真实函数, hook 尚未 enable)
-    TimeState st0;
-    st0.speed = 1.0;
-    st0.gtc_basetime = st0.gtc_offset = GetTickCount();
-    st0.gtc64_basetime = st0.gtc64_offset = GetTickCount64();
-    st0.tgt_basetime = st0.tgt_offset = timeGetTime();
-    LARGE_INTEGER q; QueryPerformanceCounter(&q);
-    st0.qpc_basetime = st0.qpc_offset = q.QuadPart;
-    store_state(st0);
+    {
+        std::lock_guard<std::mutex> lock(g_write_mtx);
+        TimeState st0{};
+        st0.speed = 1.0;
+        st0.gtc_basetime = st0.gtc_offset = GetTickCount();
+        st0.gtc64_basetime = st0.gtc64_offset = GetTickCount64();
+        st0.tgt_basetime = st0.tgt_offset = timeGetTime();
+        LARGE_INTEGER q{};
+        QueryPerformanceCounter(&q);
+        st0.qpc_basetime = st0.qpc_offset = q.QuadPart;
+        store_state_locked(st0);
+    }
 
-    // 逐个 enable; 失败不影响其他
+    // 仅使能本模块成功创建的 target, 避免 MH_ALL_HOOKS 越权激活其它模块的钩子
     int enabled = 0;
-    if (MH_EnableHook(MH_ALL_HOOKS) == MH_OK) enabled = 4;
+    bool queued_ok = true;
+    for (int i = 0; i < created; ++i)
+    {
+        if (MH_QueueEnableHook(created_targets[i]) != MH_OK) queued_ok = false;
+    }
+    if (queued_ok && MH_ApplyQueued() == MH_OK)
+    {
+        enabled = created;
+    }
     else
     {
-        // 逐个试
-        if (MH_EnableHook((LPVOID)&Hook_GetTickCount) == MH_OK) enabled++;
-        if (MH_EnableHook((LPVOID)&Hook_GetTickCount64) == MH_OK) enabled++;
-        if (MH_EnableHook((LPVOID)&Hook_timeGetTime) == MH_OK) enabled++;
-        if (MH_EnableHook((LPVOID)&Hook_QPC) == MH_OK) enabled++;
+        for (int i = 0; i < created; ++i)
+        {
+            if (MH_EnableHook(created_targets[i]) == MH_OK)
+            {
+                ++enabled;
+            }
+            else
+            {
+                MH_RemoveHook(created_targets[i]);
+                if (created_targets[i] == g_target_gtc) { g_target_gtc = nullptr; Real_GetTickCount = nullptr; }
+                else if (created_targets[i] == g_target_gtc64) { g_target_gtc64 = nullptr; Real_GetTickCount64 = nullptr; }
+                else if (created_targets[i] == g_target_tgt) { g_target_tgt = nullptr; Real_timeGetTime = nullptr; }
+                else if (created_targets[i] == g_target_qpc) { g_target_qpc = nullptr; Real_QPC = nullptr; }
+            }
+        }
     }
 
     if (enabled == 0)
@@ -283,15 +313,19 @@ bool speedhack_set_speed(double speed)
     // 硬下限 1.0: 低于 1 倍一律拒绝(见 speedhack.h 的说明), 且不改动任何状态。
     if (!g_enabled.load() || !(speed >= kSpeedMin && speed <= kSpeedMax)) return false;
 
-    // 与 speedhack-rs 相同: 先取当前真实时间与旧虚拟时间, 更新 basetime/offset
-    // 注意: hook 已 enable, 必须经 Real_* (trampoline) 取真实时间, 不能调 API 本身
-    TimeState oldSt = load_state();
-    TimeState newSt;
+    std::lock_guard<std::mutex> lock(g_write_mtx);
+
+    // 先取当前真实时间与旧虚拟时间, 更新 basetime/offset;
+    // 若某个时钟挂钩失败(Real_* 为空), 回退直接调原 API, 绝不空指针崩溃。
+    TimeState oldSt = g_state;
+    TimeState newSt{};
     newSt.speed = speed;
-    newSt.gtc_basetime = Real_GetTickCount();
-    newSt.gtc64_basetime = Real_GetTickCount64();
-    newSt.tgt_basetime = Real_timeGetTime();
-    LARGE_INTEGER q; Real_QPC(&q);
+    newSt.gtc_basetime = Real_GetTickCount ? Real_GetTickCount() : GetTickCount();
+    newSt.gtc64_basetime = Real_GetTickCount64 ? Real_GetTickCount64() : GetTickCount64();
+    newSt.tgt_basetime = Real_timeGetTime ? Real_timeGetTime() : timeGetTime();
+    LARGE_INTEGER q{};
+    if (Real_QPC) Real_QPC(&q);
+    else QueryPerformanceCounter(&q);
     newSt.qpc_basetime = q.QuadPart;
 
     // offset = 旧虚拟时间 (保证切换倍率不跳变)
@@ -300,7 +334,7 @@ bool speedhack_set_speed(double speed)
     newSt.tgt_offset = virt_tgt(oldSt, newSt.tgt_basetime);
     newSt.qpc_offset = virt_qpc(oldSt, newSt.qpc_basetime);
 
-    store_state(newSt);
+    store_state_locked(newSt);
     log_line("[speedhack] speed -> " + speed_text(speed));
     return true;
 }

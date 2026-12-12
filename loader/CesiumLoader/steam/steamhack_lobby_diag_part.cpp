@@ -22,6 +22,8 @@ std::string box_path_desc(int path, const PodTaskInvoke& r)
     case BOX_FAILED_UNKNOWN:
         return "cannot tell whether the param is a value type (missing method_get_param/type_get_object/class_from_system_type/"
                "class_is_valuetype) -> failing this time (never risk passing null)";
+    case BOX_UNBOXED_STACK:
+        return "value-type param -> passing unboxed 256B zero-initialized stack buffer directly to il2cpp_runtime_invoke";
     case BOX_FAILED_ALL:
         return "value-type param, but neither il2cpp_value_box nor il2cpp_object_new produced a boxed object -> failing this time";
     default:
@@ -46,9 +48,17 @@ void* run_direct_ctor(const cesium_safe::il2cpp_tbl& t, const TaskFactory& f, Po
     out->buffer_bytes = 256;
     out->buf_first16_zero = 0;
 
-    // direct 只对"类..ctor(1) + il2cpp_object_new"这条工厂路径有意义:
-    // FromResult / CompletedTask 返回的都是**引用类型**, 用 runtime_invoke 才是对的。
+    // direct 只对"类..ctor(1) + il2cpp_object_new"且参数为 >8 字节的值类型时有意义:
+    // Windows x64 ABI 仅对 >8B 结构体按隐藏指针传入 RDX; 引用类型或 <=8B 值类型按值传入,
+    // 直传栈缓冲区指针会导致 ABI 错位。
     if (f.kind != TF_CTOR_OBJECT_NEW || !f.ctor_ptr || !t.object_new) return nullptr;
+    if (!f.param_is_valuetype) return nullptr;
+    if (f.param_class && t.class_value_size)
+    {
+        uint32_t align = 0;
+        const uint32_t sz = t.class_value_size(f.param_class, &align);
+        if (sz <= 8 || sz > 256) return nullptr;
+    }
 
     void* obj = nullptr;
     // f.factory 就是 Task<T>..ctor(T) 的 MethodInfo*, 作为第 3 个参数一并传给 AOT 代码(见 POD 函数的说明)。

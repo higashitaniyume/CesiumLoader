@@ -45,6 +45,7 @@ struct Il2Cpp
     uint32_t (*method_get_param_count)(Il2CppMethod*) = nullptr;
     Il2CppObject* (*runtime_invoke)(Il2CppMethod*, Il2CppObject*, void**, Il2CppException**) = nullptr;
     Il2CppThread* (*thread_attach)(Il2CppDomain*) = nullptr;
+    void (*thread_detach)(Il2CppThread*) = nullptr;
     Il2CppAssembly** (*domain_get_assemblies)(Il2CppDomain*, size_t*) = nullptr;
     const char* (*image_get_name)(void*) = nullptr;
     void* (*get_corlib)() = nullptr;
@@ -100,7 +101,8 @@ Il2CppDomain* wait_il2cpp_domain(HMODULE game_assembly, DWORD timeout_secs);
 
 // 域内入口(引导线程只直接用到这两个; 其余都包在下面的辅助函数里)。
 Il2CppDomain* domain_get();
-void thread_attach(Il2CppDomain* domain);
+Il2CppThread* thread_attach(Il2CppDomain* domain);
+void thread_detach(Il2CppThread* thread);
 
 // 等待 GameAssembly.dll 加载(超时返回 nullptr)。
 HMODULE wait_game_assembly(DWORD timeout_secs);

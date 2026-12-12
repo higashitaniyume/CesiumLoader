@@ -80,7 +80,9 @@ namespace cesium::shell::config
 {
 
 // ---------- 文件 / JSON / mod 配置定位(定义在 shell_config_io.cpp) ----------
+enum class ReadResult { Ok, NotFound, Error };
 std::wstring configs_dir();
+ReadResult read_text_file_status(const std::wstring& path, std::string& out);
 bool read_text_file(const std::wstring& path, std::string& out);
 bool write_text_file(const std::wstring& path, const std::string& text, std::string& err);
 bool file_exists(const std::wstring& path);

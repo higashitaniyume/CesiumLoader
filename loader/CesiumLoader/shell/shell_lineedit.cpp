@@ -48,6 +48,8 @@ void submit()
 {
     std::wstring line;
     {
+        // 与 shell_prompt 保持统一加锁顺序: 先 console_lock() 再 g_line_cs，避免 AB-BA 死锁。
+        console_lock();
         EnterCriticalSection(&g_line_cs);
         line = g_line.text;
         lineedit::set_text(g_line, std::wstring());
@@ -55,9 +57,9 @@ void submit()
         g_prompt_visible = false;
         snap_cursor_to_end_locked();
         LeaveCriticalSection(&g_line_cs);
+        raw_write(L"\r\n");
+        console_unlock();
     }
-
-    raw_write_locked(L"\r\n");
 
     if (!line.empty())
     {
@@ -66,7 +68,18 @@ void submit()
         g_history_pos = (int)g_history.size();
     }
 
-    commands::handle_line(narrow(line));
+    try
+    {
+        commands::handle_line(narrow(line));
+    }
+    catch (const std::exception& ex)
+    {
+        print(std::string("! 命令执行异常: ") + ex.what(), LOG_RED);
+    }
+    catch (...)
+    {
+        print("! 命令执行发生未知异常", LOG_RED);
+    }
 
     if (g_quit) return;
     refresh_prompt();
@@ -364,12 +377,14 @@ void handle_key(const KEY_EVENT_RECORD& key)
     case 14: history_move(1); return;    // Ctrl+N
     case 3:   // Ctrl+C: 只取消当前输入, 不杀进程
     {
+        console_lock();
         EnterCriticalSection(&g_line_cs);
         lineedit::set_text(g_line, std::wstring());
         g_prompt_visible = false;
         snap_cursor_to_end_locked();
         LeaveCriticalSection(&g_line_cs);
-        raw_write_locked(L"^C\r\n");
+        raw_write(L"^C\r\n");
+        console_unlock();
         refresh_prompt();
         return;
     }

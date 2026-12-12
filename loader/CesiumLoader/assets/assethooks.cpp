@@ -27,10 +27,19 @@ bool g_t_ready = false;
 void* g_sdk_sound_method = nullptr;
 void* g_sdk_cri_method = nullptr;
 
-// 重入保护: 托管侧转发/回放时避免递归进入原生 hook
+// 重入保护: 托管侧转发/回放时避免递归进入原生 hook; 用 RAII 保证 IL2CPP 异常展开时也必减计数。
 thread_local int tl_audio_depth = 0;
 thread_local int tl_real_post_depth = 0;
 thread_local int tl_cri_depth = 0;
+
+struct DepthGuard
+{
+    int& depth;
+    explicit DepthGuard(int& d) noexcept : depth(d) { ++depth; }
+    ~DepthGuard() noexcept { --depth; }
+    DepthGuard(const DepthGuard&) = delete;
+    DepthGuard& operator=(const DepthGuard&) = delete;
+};
 
 // ---------- 1. AkSoundEngine.PostEvent(uint, GameObject) ----------
 
@@ -92,7 +101,7 @@ bool call_sdk_sound(uint32_t event_id, void* game_obj, uint32_t flags, void* cal
 {
     if (event_id == 0u || !g_t_ready || !g_sdk_sound_method || !g_t.runtime_invoke) return false;
     if (tl_real_post_depth > 0 || tl_audio_depth > 2) return false;
-    tl_audio_depth++;
+    DepthGuard guard(tl_audio_depth);
     bool handled = false;
     void* args[5] = { &event_id, game_obj, &flags, callback, cookie };
     void* exc = nullptr;
@@ -106,7 +115,6 @@ bool call_sdk_sound(uint32_t event_id, void* game_obj, uint32_t flags, void* cal
     {
         handled = unbox_bool(ret);
     }
-    tl_audio_depth--;
     return handled;
 }
 
@@ -114,7 +122,7 @@ bool call_sdk_cri(void* player, void* asset, int32_t set_mode)
 {
     if (!g_t_ready || !g_sdk_cri_method || !g_t.runtime_invoke) return false;
     if (tl_cri_depth > 2) return false;
-    tl_cri_depth++;
+    DepthGuard guard(tl_cri_depth);
     bool handled = false;
     void* args[3] = { player, asset, &set_mode };
     void* exc = nullptr;
@@ -128,7 +136,6 @@ bool call_sdk_cri(void* player, void* asset, int32_t set_mode)
     {
         handled = unbox_bool(ret);
     }
-    tl_cri_depth--;
     return handled;
 }
 
@@ -145,10 +152,8 @@ uint32_t Hook_PostEvent2(uint32_t event_id, void* game_obj, void* method_info)
         return kFakeInterceptedPlayingId;
 
     if (!g_real_post2) return 0u;
-    tl_real_post_depth++;
-    uint32_t ret = g_real_post2(event_id, game_obj, method_info);
-    tl_real_post_depth--;
-    return ret;
+    DepthGuard guard(tl_real_post_depth);
+    return g_real_post2(event_id, game_obj, method_info);
 }
 
 uint32_t Hook_PostEvent5(uint32_t event_id, void* game_obj, uint32_t flags, void* callback, void* cookie, void* method_info)
@@ -160,10 +165,8 @@ uint32_t Hook_PostEvent5(uint32_t event_id, void* game_obj, uint32_t flags, void
         return kFakeInterceptedPlayingId;
 
     if (!g_real_post5) return 0u;
-    tl_real_post_depth++;
-    uint32_t ret = g_real_post5(event_id, game_obj, flags, callback, cookie, method_info);
-    tl_real_post_depth--;
-    return ret;
+    DepthGuard guard(tl_real_post_depth);
+    return g_real_post5(event_id, game_obj, flags, callback, cookie, method_info);
 }
 
 uint32_t Hook_PostEventStr2(void* event_name, void* game_obj, void* method_info)
@@ -176,10 +179,8 @@ uint32_t Hook_PostEventStr2(void* event_name, void* game_obj, void* method_info)
         return kFakeInterceptedPlayingId;
 
     if (!g_real_post_str2) return 0u;
-    tl_real_post_depth++;
-    uint32_t ret = g_real_post_str2(event_name, game_obj, method_info);
-    tl_real_post_depth--;
-    return ret;
+    DepthGuard guard(tl_real_post_depth);
+    return g_real_post_str2(event_name, game_obj, method_info);
 }
 
 uint32_t Hook_PostEventStr5(void* event_name, void* game_obj, uint32_t flags, void* callback, void* cookie, void* method_info)
@@ -192,10 +193,8 @@ uint32_t Hook_PostEventStr5(void* event_name, void* game_obj, uint32_t flags, vo
         return kFakeInterceptedPlayingId;
 
     if (!g_real_post_str5) return 0u;
-    tl_real_post_depth++;
-    uint32_t ret = g_real_post_str5(event_name, game_obj, flags, callback, cookie, method_info);
-    tl_real_post_depth--;
-    return ret;
+    DepthGuard guard(tl_real_post_depth);
+    return g_real_post_str5(event_name, game_obj, flags, callback, cookie, method_info);
 }
 
 uintptr_t Hook_SetAsset(void* player, void* asset, int32_t set_mode, void* method_info)

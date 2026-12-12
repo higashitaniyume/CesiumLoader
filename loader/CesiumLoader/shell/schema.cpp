@@ -171,16 +171,29 @@ std::string format_double(double v)
 std::string quote(const std::string& s)
 {
     std::string out = "\"";
-    for (char c : s)
+    for (unsigned char c : s)
     {
         switch (c)
         {
         case '"': out += "\\\""; break;
         case '\\': out += "\\\\"; break;
+        case '\b': out += "\\b"; break;
+        case '\f': out += "\\f"; break;
         case '\n': out += "\\n"; break;
         case '\r': out += "\\r"; break;
         case '\t': out += "\\t"; break;
-        default: out += c; break;
+        default:
+            if (c < 0x20)
+            {
+                char buf[8];
+                std::snprintf(buf, sizeof(buf), "\\u%04x", static_cast<unsigned>(c));
+                out += buf;
+            }
+            else
+            {
+                out += static_cast<char>(c);
+            }
+            break;
         }
     }
     out += '"';
@@ -234,8 +247,35 @@ bool normalize(const Field& f, const std::string& text, std::string& value, std:
         return false;
     }
     case ValueType::String:
+    {
+        for (unsigned char c : text)
+        {
+            if (c < 0x20 || c == 0x7F)
+            {
+                err = "字符串不能包含控制字符";
+                return false;
+            }
+        }
+        if (std::strcmp(f.name, "profile") == 0 && !text.empty())
+        {
+            if (text.find("..") != std::string::npos)
+            {
+                err = "profile 不能包含 .. 路径遍历段";
+                return false;
+            }
+        }
+        else if (std::strcmp(f.name, "updateCheckUrl") == 0 && !text.empty())
+        {
+            const std::string low = lower(text);
+            if (low.rfind("https://", 0) != 0)
+            {
+                err = "updateCheckUrl 必须是 https:// 地址（或置空使用默认地址）";
+                return false;
+            }
+        }
         value = text;
         return true;
+    }
     }
     err = "未知类型";
     return false;

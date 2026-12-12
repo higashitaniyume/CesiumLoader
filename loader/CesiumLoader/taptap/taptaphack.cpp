@@ -152,19 +152,24 @@ void* find_task_bool_ctor(const cesium_safe::il2cpp_tbl& t, void* cls, void* boo
 
 // POD + SEH 安全边界: 把 IL2CPP 构造 Task<bool>(true) 的所有调用隔离在无 C++ 析构对象的
 // 函数里, 防止任何 ABI/布局异常直接带走整个游戏进程。
+// 注意 IL2CPP 约定: il2cpp_runtime_invoke 对值类型参数(System.Boolean)要求传**未装箱的原始值指针**
+// (&one), 而不是装箱后的 Il2CppObject*(后者会把 klass 指针低字节误读为 bool 值)。
 struct PodTaskBoolResult
 {
     void* obj;
     void* exc;
     uint32_t gchandle;
     unsigned long seh_code;
-    int step; // 0=ok, 1=box_failed, 2=alloc_failed, 3=managed_exc
+    int step; // 0=ok, 2=alloc_failed, 3=managed_exc, 4=probe_not_completed, 5=probe_not_true
+    int probed_completed;
+    int probed_result;
 };
 
 void pod_create_task_bool(const cesium_safe::il2cpp_tbl* t,
                           void* task_cls,
-                          void* bool_cls,
                           void* ctor,
+                          void* get_is_completed,
+                          void* get_result,
                           PodTaskBoolResult* out)
 {
     out->obj = nullptr;
@@ -172,17 +177,11 @@ void pod_create_task_bool(const cesium_safe::il2cpp_tbl* t,
     out->gchandle = 0;
     out->seh_code = 0;
     out->step = 0;
+    out->probed_completed = -1;
+    out->probed_result = -1;
 
     __try
     {
-        unsigned char one = 1;
-        void* boxed_true = t->value_box ? t->value_box(bool_cls, &one) : nullptr;
-        if (!boxed_true)
-        {
-            out->step = 1;
-            return;
-        }
-
         void* obj = t->object_new(task_cls);
         if (!obj)
         {
@@ -190,7 +189,8 @@ void pod_create_task_bool(const cesium_safe::il2cpp_tbl* t,
             return;
         }
 
-        void* args[1] = { boxed_true };
+        uint8_t one = 1;
+        void* args[1] = { &one };
         void* exc = nullptr;
         t->runtime_invoke(ctor, obj, args, &exc);
         if (exc)
@@ -198,6 +198,38 @@ void pod_create_task_bool(const cesium_safe::il2cpp_tbl* t,
             out->exc = exc;
             out->step = 3;
             return;
+        }
+
+        // 安装期语义探针: 校验构造出的 Task<bool> 确实已完成且 Result == true
+        if (get_is_completed && t->object_unbox)
+        {
+            void* pexc = nullptr;
+            void* ret = t->runtime_invoke(get_is_completed, obj, nullptr, &pexc);
+            if (!pexc && ret)
+            {
+                uint8_t* p = reinterpret_cast<uint8_t*>(t->object_unbox(ret));
+                out->probed_completed = (p && *p != 0) ? 1 : 0;
+                if (out->probed_completed != 1)
+                {
+                    out->step = 4;
+                    return;
+                }
+            }
+        }
+        if (get_result && t->object_unbox)
+        {
+            void* pexc = nullptr;
+            void* ret = t->runtime_invoke(get_result, obj, nullptr, &pexc);
+            if (!pexc && ret)
+            {
+                uint8_t* p = reinterpret_cast<uint8_t*>(t->object_unbox(ret));
+                out->probed_result = (p && *p == 1) ? 1 : (p ? static_cast<int>(*p) : -1);
+                if (out->probed_result != 1)
+                {
+                    out->step = 5;
+                    return;
+                }
+            }
         }
 
         if (t->gchandle_new)
@@ -211,6 +243,18 @@ void pod_create_task_bool(const cesium_safe::il2cpp_tbl* t,
         out->seh_code = GetExceptionCode();
         out->obj = nullptr;
     }
+}
+
+void* find_zero_arg_method_in_hierarchy(const cesium_safe::il2cpp_tbl& t, void* cls, const char* name)
+{
+    if (!cls || !name || !t.class_get_method_from_name) return nullptr;
+    for (void* cur = cls; cur != nullptr; cur = (t.class_get_parent ? t.class_get_parent(cur) : nullptr))
+    {
+        void* m = t.class_get_method_from_name(cur, name, 0);
+        if (m) return m;
+        if (!t.class_get_parent) break;
+    }
+    return nullptr;
 }
 
 // 构造常驻的已完成 Task<bool>(true)。从目标方法的返回类型推导 Task<bool> 的 Il2CppClass,
@@ -279,8 +323,11 @@ bool ensure_task_true(const cesium_safe::il2cpp_tbl& t, void* sample_method)
         return false;
     }
 
+    void* get_is_completed = find_zero_arg_method_in_hierarchy(t, task_cls, "get_IsCompleted");
+    void* get_result = find_zero_arg_method_in_hierarchy(t, task_cls, "get_Result");
+
     PodTaskBoolResult res{};
-    pod_create_task_bool(&t, task_cls, bool_cls, ctor, &res);
+    pod_create_task_bool(&t, task_cls, ctor, get_is_completed, get_result, &res);
     if (res.seh_code != 0)
     {
         char buf[32] = {};
@@ -295,7 +342,9 @@ bool ensure_task_true(const cesium_safe::il2cpp_tbl& t, void* sample_method)
     }
     if (!res.obj)
     {
-        log_line("[taptaphack] Task<bool> construction failed (step=" + std::to_string(res.step) + ")");
+        log_line("[taptaphack] Task<bool> construction/probe failed (step=" + std::to_string(res.step) +
+                 ", completed=" + std::to_string(res.probed_completed) +
+                 ", result=" + std::to_string(res.probed_result) + ")");
         return false;
     }
 

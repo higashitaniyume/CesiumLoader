@@ -157,7 +157,7 @@ constexpr int kTagColumns = 12;
 
 bool console_ready()
 {
-    return g_console != INVALID_HANDLE_VALUE;
+    return g_console != INVALID_HANDLE_VALUE && g_console != nullptr;
 }
 
 std::wstring widen(const char* utf8)
@@ -478,7 +478,17 @@ std::wstring file_version(const std::wstring& path)
     static const Api api = []
     {
         Api a;
-        HMODULE mod = LoadLibraryW(L"C:\\Windows\\System32\\version.dll");
+        HMODULE mod = nullptr;
+        wchar_t sys_dir[1024] = {};
+        const UINT n = GetSystemDirectoryW(sys_dir, 1024);
+        if (n > 0 && n < 1000)
+        {
+            std::wstring path(sys_dir, n);
+            if (!path.empty() && path.back() != L'\\' && path.back() != L'/') path.push_back(L'\\');
+            path += L"version.dll";
+            mod = LoadLibraryW(path.c_str());
+        }
+        if (mod == nullptr) mod = LoadLibraryExW(L"version.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
         if (mod == nullptr) return a;
         a.size = reinterpret_cast<SizeFn>(GetProcAddress(mod, "GetFileVersionInfoSizeW"));
         a.info = reinterpret_cast<InfoFn>(GetProcAddress(mod, "GetFileVersionInfoW"));
@@ -807,18 +817,23 @@ void request_process_exit(UINT exit_code, DWORD graceful_timeout_ms, const char*
         }
 
         const bool still_open = (IsWindow(game_hwnd) != FALSE);
-        cesium::log::write(std::string("[lifecycle] graceful exit timed out after ") +
-                           std::to_string(real_now_ms() - start_ms) + "ms (windowStillOpen=" +
-                           (still_open ? "true" : "false") + "), calling TerminateProcess(" +
-                           hex_u32(exit_code) + ")");
+        char raw_msg[256] = {};
+        sprintf_s(raw_msg,
+                  "[lifecycle] graceful exit timed out after %llums (windowStillOpen=%s), calling TerminateProcess(0x%08lX)",
+                  static_cast<unsigned long long>(real_now_ms() - start_ms),
+                  still_open ? "true" : "false",
+                  static_cast<unsigned long>(exit_code));
+        cesium::log::write_detach_raw(raw_msg);
     }
     else
     {
-        cesium::log::write(std::string("[lifecycle] no visible game window found, calling TerminateProcess(") +
-                           hex_u32(exit_code) + ")");
+        char raw_msg[192] = {};
+        sprintf_s(raw_msg,
+                  "[lifecycle] no visible game window found, calling TerminateProcess(0x%08lX)",
+                  static_cast<unsigned long>(exit_code));
+        cesium::log::write_detach_raw(raw_msg);
     }
 
-    cesium::log::flush();
     TerminateProcess(GetCurrentProcess(), exit_code);
 }
 

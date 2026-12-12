@@ -40,6 +40,7 @@ namespace
 
 std::atomic<bool> g_running{false};
 HANDLE g_thread = nullptr;
+HANDLE g_stop_event = nullptr;
 DWORD g_saved_in_mode = 0;
 bool g_have_saved_mode = false;
 
@@ -101,17 +102,36 @@ DWORD WINAPI thread_proc(LPVOID)
     // 否则会在同一行写出第二个提示符。
     term::draw_prompt_if_hidden();
 
-    while (!term::g_quit)
+    try
     {
-        INPUT_RECORD record{};
-        DWORD count = 0;
-        if (!ReadConsoleInputW(in, &record, 1, &count))
+        while (!term::g_quit)
         {
-            Sleep(30);
-            continue;
+            if (g_stop_event != nullptr)
+            {
+                HANDLE waits[2] = { g_stop_event, in };
+                const DWORD w = WaitForMultipleObjects(2, waits, FALSE, 250);
+                if (w == WAIT_OBJECT_0 || term::g_quit) break;
+                if (w != WAIT_OBJECT_0 + 1) continue;
+            }
+
+            INPUT_RECORD record{};
+            DWORD count = 0;
+            if (!ReadConsoleInputW(in, &record, 1, &count))
+            {
+                Sleep(30);
+                continue;
+            }
+            if (record.EventType != KEY_EVENT || !record.Event.KeyEvent.bKeyDown) continue;
+            term::handle_key(record.Event.KeyEvent);
         }
-        if (record.EventType != KEY_EVENT || !record.Event.KeyEvent.bKeyDown) continue;
-        term::handle_key(record.Event.KeyEvent);
+    }
+    catch (const std::exception& ex)
+    {
+        cesium::log::write(std::string("[shell] thread_proc exception: ") + ex.what());
+    }
+    catch (...)
+    {
+        cesium::log::write("[shell] thread_proc unknown exception");
     }
 
     term::g_suppress_redraw = true;
@@ -154,6 +174,11 @@ bool shell_start()
     term::g_prompt_scroll = 0;
     lineedit::set_text(term::g_line, std::wstring());
 
+    if (g_stop_event == nullptr)
+        g_stop_event = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    else
+        ResetEvent(g_stop_event);
+
     g_thread = CreateThread(nullptr, 0, thread_proc, nullptr, 0, nullptr);
     if (g_thread == nullptr)
     {
@@ -173,6 +198,8 @@ bool shell_running()
 void shell_request_stop()
 {
     term::g_quit = true;
+    if (g_stop_event != nullptr)
+        SetEvent(g_stop_event);
 }
 
 } // namespace cesium::shell

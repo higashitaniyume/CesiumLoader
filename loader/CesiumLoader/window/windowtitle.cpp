@@ -100,8 +100,18 @@ HWND find_game_window()
 std::wstring window_title(HWND hwnd)
 {
     wchar_t buf[kTitleMax] = {};
-    const int len = GetWindowTextW(hwnd, buf, kTitleMax);
-    if (len <= 0) return std::wstring();
+    DWORD_PTR len = 0;
+    if (!SendMessageTimeoutW(hwnd, WM_GETTEXT, static_cast<WPARAM>(kTitleMax),
+                             reinterpret_cast<LPARAM>(buf),
+                             SMTO_ABORTIFHUNG | SMTO_BLOCK, 200, &len))
+    {
+        return std::wstring();
+    }
+    if (len == 0 || len >= static_cast<DWORD_PTR>(kTitleMax))
+    {
+        buf[kTitleMax - 1] = L'\0';
+        return std::wstring(buf);
+    }
     return std::wstring(buf, static_cast<size_t>(len));
 }
 
@@ -112,44 +122,68 @@ bool ends_with(const std::wstring& text, const std::wstring& suffix)
 
 DWORD WINAPI watch_thread(LPVOID)
 {
-    log_line(L"[windowtitle] game window title will carry the profile name: \"... " + g_suffix + L"\"");
-
-    HWND hwnd = nullptr;
-    bool logged = false;
-
-    for (;;)
+    try
     {
-        if (hwnd == nullptr || !IsWindow(hwnd))
-            hwnd = find_game_window();
+        log_line(L"[windowtitle] game window title will carry the profile name: \"... " + g_suffix + L"\"");
 
-        if (hwnd == nullptr)
-        {
-            Sleep(kFindRetryMs);
-            continue;
-        }
+        HWND hwnd = nullptr;
+        bool logged = false;
 
-        const std::wstring title = window_title(hwnd);
-        // 游戏可能在我们设置过之后又把标题重置回原样: 每次都基于**当前**标题判断,
-        // 只有还没带上后缀时才写, 因此不会叠成两个 " · P2 · P2"。
-        if (!title.empty() && !ends_with(title, g_suffix))
+        for (;;)
         {
-            const std::wstring desired = title + g_suffix;
-            if (SetWindowTextW(hwnd, desired.c_str()))
+            if (hwnd == nullptr || !IsWindow(hwnd))
+                hwnd = find_game_window();
+
+            if (hwnd == nullptr)
             {
-                if (!logged)
+                Sleep(kFindRetryMs);
+                continue;
+            }
+
+            const std::wstring title = window_title(hwnd);
+            // 游戏可能在我们设置过之后又把标题重置回原样: 每次都基于当前标题判断,
+            // 只有还没带上后缀时才写; 限制总长度 <= kTitleMax - 1 避免截断后循环重写。
+            if (!title.empty() && !ends_with(title, g_suffix))
+            {
+                const size_t max_chars = static_cast<size_t>(kTitleMax - 1);
+                std::wstring desired;
+                if (g_suffix.size() >= max_chars)
                 {
-                    log_line(L"[windowtitle] title is now \"" + desired + L"\"");
-                    logged = true;
+                    desired = g_suffix.substr(0, max_chars);
+                }
+                else
+                {
+                    const size_t max_base = max_chars - g_suffix.size();
+                    desired = (title.size() > max_base ? title.substr(0, max_base) : title) + g_suffix;
+                }
+
+                DWORD_PTR set_res = 0;
+                if (SendMessageTimeoutW(hwnd, WM_SETTEXT, 0, reinterpret_cast<LPARAM>(desired.c_str()),
+                                        SMTO_ABORTIFHUNG | SMTO_BLOCK, 200, &set_res) && set_res != 0)
+                {
+                    if (!logged)
+                    {
+                        log_line(L"[windowtitle] title is now \"" + desired + L"\"");
+                        logged = true;
+                    }
+                }
+                else if (!logged)
+                {
+                    log_line("[windowtitle] failed to set the game window title (error " +
+                             std::to_string(GetLastError()) + ")");
                 }
             }
-            else if (!logged)
-            {
-                log_line("[windowtitle] failed to set the game window title (error " +
-                         std::to_string(GetLastError()) + ")");
-            }
-        }
 
-        Sleep(kWatchMs);
+            Sleep(kWatchMs);
+        }
+    }
+    catch (const std::exception& ex)
+    {
+        log_line(std::string("[windowtitle] watch_thread exception: ") + ex.what());
+    }
+    catch (...)
+    {
+        log_line("[windowtitle] watch_thread unknown exception");
     }
     return 0;
 }

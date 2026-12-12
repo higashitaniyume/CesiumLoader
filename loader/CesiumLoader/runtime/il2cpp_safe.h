@@ -75,7 +75,7 @@ struct il2cpp_tbl
     // 与上面那批一样全部**可选**: 缺失只记日志, 相关能力自行放弃, 绝不崩。
     void* (*class_get_field_from_name)(void*, const char*) = nullptr;  // il2cpp_class_get_field_from_name
     size_t (*field_get_offset)(void*) = nullptr;                       // il2cpp_field_get_offset
-    void (*field_get_value)(void*, void*, void*) = nullptr;            // il2cpp_field_get_value(field, obj, out)
+    void (*field_get_value)(void*, void*, void*) = nullptr;            // il2cpp_field_get_value(obj, field, out)
     void* (*field_get_value_object)(void*, void*) = nullptr;           // il2cpp_field_get_value_object(field, obj) -> 装箱值
 
     // ---- 方案B: Steamworks.Data.Lobby 的字段/方法名诊断 + get_Id 返回值尺寸核对 ----

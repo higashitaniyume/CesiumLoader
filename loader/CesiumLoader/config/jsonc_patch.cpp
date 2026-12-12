@@ -3,6 +3,7 @@
 #include "config/jsonc_patch.h"
 
 #include <cstdint>
+#include <cstdio>
 
 namespace
 {
@@ -67,6 +68,18 @@ size_t skip_value(const std::string& s, size_t i)
         {
             const char ch = s[i];
             if (ch == '"') { i = skip_string(s, i); continue; }
+            if (ch == '/' && i + 1 < s.size() && s[i + 1] == '/')
+            {
+                while (i < s.size() && s[i] != '\n') ++i;
+                continue;
+            }
+            if (ch == '/' && i + 1 < s.size() && s[i + 1] == '*')
+            {
+                i += 2;
+                while (i + 1 < s.size() && !(s[i] == '*' && s[i + 1] == '/')) ++i;
+                i = (i + 1 < s.size()) ? i + 2 : s.size();
+                continue;
+            }
             if (ch == open) ++depth;
             else if (ch == close)
             {
@@ -118,16 +131,29 @@ std::string escape(const std::string& s)
 {
     std::string out;
     out.reserve(s.size() + 8);
-    for (char c : s)
+    for (unsigned char c : s)
     {
         switch (c)
         {
         case '"': out += "\\\""; break;
         case '\\': out += "\\\\"; break;
+        case '\b': out += "\\b"; break;
+        case '\f': out += "\\f"; break;
         case '\n': out += "\\n"; break;
         case '\r': out += "\\r"; break;
         case '\t': out += "\\t"; break;
-        default: out += c; break;
+        default:
+            if (c < 0x20)
+            {
+                char buf[8];
+                std::snprintf(buf, sizeof(buf), "\\u%04x", static_cast<unsigned>(c));
+                out += buf;
+            }
+            else
+            {
+                out += static_cast<char>(c);
+            }
+            break;
         }
     }
     return out;
@@ -197,6 +223,7 @@ bool find_top_level_value(const std::string& text, const std::string& key, size_
         if (text[i] != '"') return false;
 
         const size_t key_end = skip_string(text, i);
+        if (key_end < i + 2 || text[key_end - 1] != '"') return false;
         const std::string k = unescape_key(text.substr(i + 1, key_end - i - 2));
         i = skip_trivia(text, key_end);
         if (i >= text.size() || text[i] != ':') return false;
@@ -242,7 +269,40 @@ bool set_top_level_value(const std::string& text, const std::string& key,
         return true;
     }
 
-    // 非空: 插在最后一个非空白字符之后, 前面补逗号。
+    // 非空: 扫描所有顶层键值找到最后一个真实值的结束位置，避免末尾存在 // 注释时把逗号插进注释里。
+    size_t last_value_end = kNpos;
+    bool has_trailing_comma = false;
+    size_t scan = open + 1;
+    while (scan < close)
+    {
+        scan = skip_trivia(text, scan);
+        if (scan >= close || text[scan] == '}') break;
+        if (text[scan] != '"') break;
+        const size_t key_end = skip_string(text, scan);
+        if (key_end < scan + 2 || text[key_end - 1] != '"') break;
+        scan = skip_trivia(text, key_end);
+        if (scan >= close || text[scan] != ':') break;
+        ++scan;
+        const size_t val_begin = skip_trivia(text, scan);
+        const size_t val_end = skip_value(text, val_begin);
+        last_value_end = val_end;
+        has_trailing_comma = false;
+        scan = skip_trivia(text, val_end);
+        if (scan < close && text[scan] == ',')
+        {
+            has_trailing_comma = true;
+            last_value_end = scan + 1;
+            ++scan;
+        }
+    }
+
+    if (last_value_end != kNpos)
+    {
+        out = text.substr(0, last_value_end) + (has_trailing_comma ? "\n  " : ",\n  ") +
+              pair + text.substr(last_value_end);
+        return true;
+    }
+
     size_t last = close;
     while (last > open + 1 && is_space(text[last - 1])) --last;
     out = text.substr(0, last) + ",\n  " + pair + text.substr(last);

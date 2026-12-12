@@ -24,6 +24,16 @@ std::mutex g_control_mutex;
 struct Client { uint64_t last_set = 0; ULONGLONG touched = 0; bool last_ok = false; };
 std::map<unsigned short, Client> g_clients;
 
+ULONGLONG real_now_ms()
+{
+    FILETIME ft{};
+    GetSystemTimeAsFileTime(&ft);
+    ULARGE_INTEGER v{};
+    v.LowPart = ft.dwLowDateTime;
+    v.HighPart = ft.dwHighDateTime;
+    return v.QuadPart / 10000ULL;
+}
+
 bool parse_id(const std::string& text, uint64_t& id)
 {
     if (text.empty() || text.size() > 19) return false;
@@ -64,7 +74,14 @@ DWORD WINAPI listen_thread(LPVOID)
         sockaddr_in client{};
         int length = sizeof(client);
         const int n = recvfrom(g_socket, buffer, sizeof(buffer), 0, reinterpret_cast<sockaddr*>(&client), &length);
-        if (n <= 0 || n >= static_cast<int>(sizeof(buffer)) || client.sin_addr.s_addr != htonl(INADDR_LOOPBACK)) continue;
+        if (n <= 0)
+        {
+            const int err = WSAGetLastError();
+            if (err == WSAENOTSOCK || err == WSAEINTR || err == WSAESHUTDOWN) break;
+            if (err != WSAECONNRESET) Sleep(10);
+            continue;
+        }
+        if (n >= static_cast<int>(sizeof(buffer)) || client.sin_addr.s_addr != htonl(INADDR_LOOPBACK)) continue;
         const std::string text(buffer, n);
         const bool set = text.compare(0, 4, "set ") == 0;
         if (!set && text.compare(0, 4, "get ") != 0) continue;
@@ -94,7 +111,7 @@ DWORD WINAPI listen_thread(LPVOID)
                     g_clients.erase(oldest);
                 }
                 auto& history = g_clients[client.sin_port];
-                history.touched = GetTickCount64();
+                history.touched = real_now_ms();
                 if (id > history.last_set) {
                     history.last_set = id;
                     ok = speedhack_set_speed(speed);
@@ -106,6 +123,7 @@ DWORD WINAPI listen_thread(LPVOID)
         }
         sendto(g_socket, response.data(), static_cast<int>(response.size()), 0, reinterpret_cast<sockaddr*>(&client), length);
     }
+    return 0;
 }
 } // namespace
 

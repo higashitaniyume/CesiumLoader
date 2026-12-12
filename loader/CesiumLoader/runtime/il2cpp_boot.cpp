@@ -202,12 +202,15 @@ static HMODULE find_module(const wchar_t* name)
 
 HMODULE wait_game_assembly(DWORD timeout_secs)
 {
-    ULONGLONG end = GetTickCount64() + (ULONGLONG)timeout_secs * 1000;
+    const ULONGLONG start = real_now_ms();
+    const ULONGLONG limit = static_cast<ULONGLONG>(timeout_secs) * 1000ULL;
     for (;;)
     {
         HMODULE m = find_module(L"GameAssembly.dll");
         if (m) return m;
-        if (GetTickCount64() >= end) return nullptr;
+        const ULONGLONG now = real_now_ms();
+        const ULONGLONG elapsed = now >= start ? (now - start) : 0ULL;
+        if (elapsed >= limit) return nullptr;
         Sleep(200);
     }
 }
@@ -253,6 +256,7 @@ bool resolve_il2cpp(HMODULE game_assembly)
     g_il2cpp.method_get_param_count = reinterpret_cast<uint32_t (*)(Il2CppMethod*)>(load_symbol(game_assembly, "il2cpp_method_get_param_count"));
     g_il2cpp.runtime_invoke = reinterpret_cast<Il2CppObject* (*)(Il2CppMethod*, Il2CppObject*, void**, Il2CppException**)>(load_symbol(game_assembly, "il2cpp_runtime_invoke"));
     g_il2cpp.thread_attach = reinterpret_cast<Il2CppThread* (*)(Il2CppDomain*)>(load_symbol(game_assembly, "il2cpp_thread_attach"));
+    g_il2cpp.thread_detach = reinterpret_cast<void (*)(Il2CppThread*)>(load_symbol(game_assembly, "il2cpp_thread_detach"));
     g_il2cpp.domain_get_assemblies = reinterpret_cast<Il2CppAssembly** (*)(Il2CppDomain*, size_t*)>(load_symbol(game_assembly, "il2cpp_domain_get_assemblies"));
     g_il2cpp.image_get_name = reinterpret_cast<const char* (*)(void*)>(load_symbol(game_assembly, "il2cpp_image_get_name"));
     g_il2cpp.get_corlib = reinterpret_cast<void* (*)()>(load_symbol(game_assembly, "il2cpp_get_corlib"));
@@ -426,16 +430,19 @@ static bool hybridclr_ready(Il2CppDomain* domain)
 
 bool wait_hybridclr(Il2CppDomain* domain, DWORD timeout_secs)
 {
-    ULONGLONG end = GetTickCount64() + (ULONGLONG)timeout_secs * 1000;
+    const ULONGLONG start = real_now_ms();
+    const ULONGLONG limit = static_cast<ULONGLONG>(timeout_secs) * 1000ULL;
     ULONGLONG last_diag = 0;
     for (;;)
     {
         if (hybridclr_ready(domain)) return true;
-        if (GetTickCount64() >= end) return false;
+        const ULONGLONG now = real_now_ms();
+        const ULONGLONG elapsed = now >= start ? (now - start) : 0ULL;
+        if (elapsed >= limit) return false;
         // 诊断: 若安全封装枚举报错, 每 5s 打印一次错误(正常枚举不刷屏)
-        if (!cesium_safe::g_last_error.empty() && GetTickCount64() - last_diag >= 5000)
+        if (!cesium_safe::g_last_error.empty() && (now >= last_diag ? (now - last_diag) : 0ULL) >= 5000ULL)
         {
-            last_diag = GetTickCount64();
+            last_diag = now;
             log_line("[hybridclr] enumeration error: " + cesium_safe::g_last_error);
         }
         Sleep(300);
@@ -510,6 +517,7 @@ static std::vector<std::string> list_assembly_names(Il2CppDomain* domain)
 Il2CppAssembly* load_assembly_bytes(Il2CppDomain* domain, const std::vector<uint8_t>& bytes, std::string& err_msg)
 {
     err_msg.clear();
+    if (bytes.empty()) { err_msg = "assembly bytes empty"; return nullptr; }
     void* corlib = g_il2cpp.get_corlib();
     if (!corlib) { err_msg = "corlib null"; return nullptr; }
     Il2CppClass* ac = g_il2cpp.class_from_name(corlib, "System.Reflection", "Assembly");
@@ -519,6 +527,7 @@ Il2CppAssembly* load_assembly_bytes(Il2CppDomain* domain, const std::vector<uint
     if (!bc) { err_msg = "Byte class null"; return nullptr; }
 
     Il2CppClass* bac = g_il2cpp.array_class_get(bc, 1);
+    if (!bac) { err_msg = "byte[] class null"; return nullptr; }
     Il2CppObject* arr = g_il2cpp.array_new(bac, bytes.size());
     if (!arr) { err_msg = "byte[] null"; return nullptr; }
 
@@ -531,12 +540,15 @@ Il2CppAssembly* load_assembly_bytes(Il2CppDomain* domain, const std::vector<uint
     Il2CppMethod* load = find_load_bytearray(ac);
     if (!load) { err_msg = "Assembly.Load(byte[]) not found"; return nullptr; }
 
-    void* arg = arr;
-    std::vector<std::string> before = list_assembly_names(domain);
+    // 按 Il2CppAssembly* 指针快照求差集, 避免按名称列表下标回查时因空项跳过导致越界或错位。
+    std::vector<Il2CppAssembly*> before_ptrs;
+    {
+        size_t before_count = 0;
+        Il2CppAssembly** p = g_il2cpp.domain_get_assemblies(domain, &before_count);
+        if (p && before_count > 0) before_ptrs.assign(p, p + before_count);
+    }
 
-    // 用 safe_invoke_static 而不是直接 runtime_invoke: 它会把**托管异常的类型与消息**转成
-    // UTF-8 写进 g_last_error。原实现只留下 "Assembly.Load threw exception", 异常内容被丢弃 ——
-    // 一旦第三方程序集加载失败(例如它引用了被 IL2CPP 裁剪掉的程序集), 就完全没有线索。
+    void* arg = arr;
     cesium_safe::g_last_error.clear();
     Il2CppObject* asm_obj = reinterpret_cast<Il2CppObject*>(
         cesium_safe::safe_invoke_static(g_safe_il2cpp, load, nullptr, &arg, "Assembly.Load"));
@@ -545,22 +557,24 @@ Il2CppAssembly* load_assembly_bytes(Il2CppDomain* domain, const std::vector<uint
         err_msg = cesium_safe::g_last_error.empty() ? "Assembly.Load returned null" : cesium_safe::g_last_error;
         return nullptr;
     }
-    std::vector<std::string> after = list_assembly_names(domain);
 
-    // 对比 Load 前后,找新增的程序集(不依赖反射对象布局)。
-    int new_idx = -1;
-    for (size_t i = 0; i < after.size(); i++)
+    size_t after_count = 0;
+    Il2CppAssembly** after_p = g_il2cpp.domain_get_assemblies(domain, &after_count);
+    if (!after_p || after_count == 0) { err_msg = "domain assemblies null"; return nullptr; }
+
+    for (size_t i = 0; i < after_count; ++i)
     {
+        Il2CppAssembly* cand = after_p[i];
+        if (!cand) continue;
         bool existed = false;
-        for (auto& b : before) if (b == after[i]) { existed = true; break; }
-        if (!existed) { new_idx = (int)i; break; }
+        for (Il2CppAssembly* prev : before_ptrs)
+        {
+            if (prev == cand) { existed = true; break; }
+        }
+        if (!existed) return cand;
     }
-    if (new_idx < 0) { err_msg = "no new assembly appeared after load"; return nullptr; }
-
-    size_t count = 0;
-    Il2CppAssembly** p = g_il2cpp.domain_get_assemblies(domain, &count);
-    if (!p) { err_msg = "domain assemblies null"; return nullptr; }
-    return p[new_idx];
+    err_msg = "no new assembly appeared after load";
+    return nullptr;
 }
 
 // 调用入口 {entry_type}.{entry_method}。
@@ -656,9 +670,15 @@ Il2CppDomain* domain_get()
     return g_il2cpp.domain_get();
 }
 
-void thread_attach(Il2CppDomain* domain)
+Il2CppThread* thread_attach(Il2CppDomain* domain)
 {
-    g_il2cpp.thread_attach(domain);
+    return g_il2cpp.thread_attach ? g_il2cpp.thread_attach(domain) : nullptr;
+}
+
+void thread_detach(Il2CppThread* thread)
+{
+    if (thread && g_il2cpp.thread_detach)
+        g_il2cpp.thread_detach(thread);
 }
 
 const cesium_safe::il2cpp_tbl& safe_il2cpp()

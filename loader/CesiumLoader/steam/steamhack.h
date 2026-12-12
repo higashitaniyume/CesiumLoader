@@ -163,7 +163,7 @@ bool steamhack_install(const cesium_safe::il2cpp_tbl& t,
                        bool bypass_awake = true,
                        bool bypass_restart_check = true,
                        bool bypass_matchmaking = true,
-                       bool bypass_lobby_hasvalue = true,
+                       bool bypass_lobby_hasvalue = false,
                        const std::string& task_ctor_mode = "auto",
                        bool bypass_lobby_methods = false,
                        bool bypass_lobby_query = true);

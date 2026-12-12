@@ -41,20 +41,37 @@
 // 不链接 version.lib, 免得导入被同目录的代理接走)。
 
 static HMODULE g_real_version = nullptr;
+static INIT_ONCE g_real_version_once = INIT_ONCE_STATIC_INIT;
 static HINSTANCE g_self = nullptr;            // DllMain 里记下的本模块句柄(诊断日志与 proxy_dir 共用)
+
+static BOOL CALLBACK init_real_version(PINIT_ONCE, PVOID, PVOID*)
+{
+    wchar_t sys_dir[1024] = {};
+    const UINT n = GetSystemDirectoryW(sys_dir, 1024);
+    if (n > 0 && n < 1000)
+    {
+        std::wstring path(sys_dir, n);
+        if (!path.empty() && path.back() != L'\\' && path.back() != L'/') path.push_back(L'\\');
+        path += L"version.dll";
+        g_real_version = LoadLibraryW(path.c_str());
+    }
+    if (g_real_version == nullptr)
+    {
+        g_real_version = LoadLibraryExW(L"version.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
+    }
+    return TRUE;
+}
 
 static void* real_version_handle()
 {
-    if (g_real_version == nullptr)
-    {
-        g_real_version = LoadLibraryA("C:\\Windows\\System32\\version.dll");
-    }
+    InitOnceExecuteOnce(&g_real_version_once, init_real_version, nullptr, nullptr);
     return g_real_version;
 }
 
 static void* real_version_fn(const char* name)
 {
-    return reinterpret_cast<void*>(GetProcAddress(reinterpret_cast<HMODULE>(real_version_handle()), name));
+    HMODULE h = reinterpret_cast<HMODULE>(real_version_handle());
+    return h != nullptr ? reinterpret_cast<void*>(GetProcAddress(h, name)) : nullptr;
 }
 
 // ============================================================================
@@ -300,7 +317,7 @@ static void log_proxy_problem(const wchar_t* what, unsigned long code,
 // ============================================================================
 
 static HMODULE g_core = nullptr;              // 加载成功的核心模块
-static volatile LONG g_core_failed = 0;       // 1 = 已失败, 不再重试(避免反复开文件 / 被 AV 反复拦)
+static INIT_ONCE g_core_once = INIT_ONCE_STATIC_INIT;
 static volatile LONG g_core_thread = 0;       // 1 = 后台加载线程已创建
 
 // 本 DLL 所在目录 —— 核心就放在这里(游戏 exe 目录)。
@@ -340,18 +357,14 @@ static HMODULE load_library_guarded(const wchar_t* path, DWORD* code, bool* thre
     return mod;
 }
 
-static bool load_core_once()
+static BOOL CALLBACK load_core_init_once(PINIT_ONCE, PVOID, PVOID*)
 {
-    if (g_core != nullptr) return true;
-    if (InterlockedCompareExchange(&g_core_failed, 0, 0) != 0) return false;
-
     std::wstring dir;
     if (!proxy_dir(dir))
     {
         log_proxy_problem(L"取不到代理 DLL 所在目录", 0, L"",
                           L"GetModuleFileNameW 失败; 代理自身加载异常。");
-        InterlockedExchange(&g_core_failed, 1);
-        return false;
+        return TRUE;
     }
 
     const std::wstring path = dir + L"\\" + CESIUM_CORE_DLL_NAME;
@@ -359,8 +372,7 @@ static bool load_core_once()
     {
         log_proxy_problem(L"加载器核心不存在(只装了代理, 没有核心 DLL)", GetLastError(), path,
                           L"代理与核心必须成对放在游戏 exe 同目录; 请整包重装加载器, 不要只复制 version.dll。");
-        InterlockedExchange(&g_core_failed, 1);
-        return false;
+        return TRUE;
     }
 
     DWORD code = 0;
@@ -379,8 +391,7 @@ static bool load_core_once()
             log_proxy_problem(L"加载器核心加载失败", code, path,
                               L"文件已找到但 LoadLibraryW 返回失败; 重点看「错误码含义」与「核心文件」两栏。");
         }
-        InterlockedExchange(&g_core_failed, 1);
-        return false;
+        return TRUE;
     }
 
     auto abi = reinterpret_cast<CesiumCoreAbiVersionFn>(GetProcAddress(mod, "CesiumLoaderAbiVersion"));
@@ -389,8 +400,7 @@ static bool load_core_once()
     {
         log_proxy_problem(L"加载器核心缺少契约导出(核心文件过旧或已损坏)", 0, path,
                           L"核心能加载但找不到 CesiumLoaderAbiVersion / CesiumLoaderStart; 版本不对或文件被替换, 请整包重装。");
-        InterlockedExchange(&g_core_failed, 1);
-        return false;
+        return TRUE;
     }
 
     const unsigned int core_abi = abi();
@@ -401,13 +411,18 @@ static bool load_core_once()
                  L"核心报告 ABI=%u, 代理期望 %u —— 不是同一次发布的产物; 请整包重装, 不要只覆盖其中一档。",
                  core_abi, CESIUM_CORE_ABI_VERSION);
         log_proxy_problem(L"加载器核心 ABI 版本不匹配(代理与核心不同步, 请整包重装)", 0, path, abi_hint);
-        InterlockedExchange(&g_core_failed, 1);
-        return false;
+        return TRUE;
     }
 
-    g_core = mod;
     start();   // 幂等: 重复调用只会启动一次引导线程(核心内部用 InterlockedCompareExchange 挡住)
-    return true;
+    g_core = mod;
+    return TRUE;
+}
+
+static bool load_core_once()
+{
+    InitOnceExecuteOnce(&g_core_once, load_core_init_once, nullptr, nullptr);
+    return g_core != nullptr;
 }
 
 static DWORD WINAPI load_core_thread(LPVOID)
@@ -422,7 +437,6 @@ static DWORD WINAPI load_core_thread(LPVOID)
 static void ensure_core_load_async()
 {
     if (g_core != nullptr) return;
-    if (InterlockedCompareExchange(&g_core_failed, 0, 0) != 0) return;
     if (InterlockedCompareExchange(&g_core_thread, 1, 0) != 0) return;
 
     HANDLE thread = CreateThread(nullptr, 0, load_core_thread, nullptr, 0, nullptr);
@@ -450,78 +464,91 @@ static void* core_fn(const char* name)
 extern "C" BOOL WINAPI GetFileVersionInfoA(LPCSTR lptstrFilename, DWORD dwHandle, DWORD dwLen, LPVOID lpData)
 {
     static auto fn = reinterpret_cast<BOOL(WINAPI*)(LPCSTR, DWORD, DWORD, LPVOID)>(real_version_fn("GetFileVersionInfoA"));
+    if (fn == nullptr) { SetLastError(ERROR_PROC_NOT_FOUND); return FALSE; }
     return fn(lptstrFilename, dwHandle, dwLen, lpData);
 }
 
-extern "C" BOOL WINAPI GetFileVersionInfoByHandle(HANDLE hFile, DWORD dwLen, LPVOID lpData)
+extern "C" BOOL WINAPI GetFileVersionInfoByHandle(DWORD dwFlags, HANDLE hFile, LPVOID* lplpData, PDWORD pdwLen)
 {
-    static auto fn = reinterpret_cast<BOOL(WINAPI*)(HANDLE, DWORD, LPVOID)>(real_version_fn("GetFileVersionInfoByHandle"));
-    return fn(hFile, dwLen, lpData);
+    static auto fn = reinterpret_cast<BOOL(WINAPI*)(DWORD, HANDLE, LPVOID*, PDWORD)>(real_version_fn("GetFileVersionInfoByHandle"));
+    if (fn == nullptr) { SetLastError(ERROR_PROC_NOT_FOUND); return FALSE; }
+    return fn(dwFlags, hFile, lplpData, pdwLen);
 }
 
 extern "C" BOOL WINAPI GetFileVersionInfoExA(DWORD dwFlags, LPCSTR lptstrFilename, DWORD dwHandle, DWORD dwLen, LPVOID lpData)
 {
     static auto fn = reinterpret_cast<BOOL(WINAPI*)(DWORD, LPCSTR, DWORD, DWORD, LPVOID)>(real_version_fn("GetFileVersionInfoExA"));
+    if (fn == nullptr) { SetLastError(ERROR_PROC_NOT_FOUND); return FALSE; }
     return fn(dwFlags, lptstrFilename, dwHandle, dwLen, lpData);
 }
 
 extern "C" BOOL WINAPI GetFileVersionInfoExW(DWORD dwFlags, LPCWSTR lptstrFilename, DWORD dwHandle, DWORD dwLen, LPVOID lpData)
 {
     static auto fn = reinterpret_cast<BOOL(WINAPI*)(DWORD, LPCWSTR, DWORD, DWORD, LPVOID)>(real_version_fn("GetFileVersionInfoExW"));
+    if (fn == nullptr) { SetLastError(ERROR_PROC_NOT_FOUND); return FALSE; }
     return fn(dwFlags, lptstrFilename, dwHandle, dwLen, lpData);
 }
 
 extern "C" DWORD WINAPI GetFileVersionInfoSizeA(LPCSTR lptstrFilename, LPDWORD lpdwHandle)
 {
     static auto fn = reinterpret_cast<DWORD(WINAPI*)(LPCSTR, LPDWORD)>(real_version_fn("GetFileVersionInfoSizeA"));
+    if (fn == nullptr) { SetLastError(ERROR_PROC_NOT_FOUND); return 0; }
     return fn(lptstrFilename, lpdwHandle);
 }
 
 extern "C" DWORD WINAPI GetFileVersionInfoSizeExA(DWORD dwFlags, LPCSTR lptstrFilename, LPDWORD lpdwHandle)
 {
     static auto fn = reinterpret_cast<DWORD(WINAPI*)(DWORD, LPCSTR, LPDWORD)>(real_version_fn("GetFileVersionInfoSizeExA"));
+    if (fn == nullptr) { SetLastError(ERROR_PROC_NOT_FOUND); return 0; }
     return fn(dwFlags, lptstrFilename, lpdwHandle);
 }
 
 extern "C" DWORD WINAPI GetFileVersionInfoSizeExW(DWORD dwFlags, LPCWSTR lptstrFilename, LPDWORD lpdwHandle)
 {
     static auto fn = reinterpret_cast<DWORD(WINAPI*)(DWORD, LPCWSTR, LPDWORD)>(real_version_fn("GetFileVersionInfoSizeExW"));
+    if (fn == nullptr) { SetLastError(ERROR_PROC_NOT_FOUND); return 0; }
     return fn(dwFlags, lptstrFilename, lpdwHandle);
 }
 
 extern "C" DWORD WINAPI GetFileVersionInfoSizeW(LPCWSTR lptstrFilename, LPDWORD lpdwHandle)
 {
     static auto fn = reinterpret_cast<DWORD(WINAPI*)(LPCWSTR, LPDWORD)>(real_version_fn("GetFileVersionInfoSizeW"));
+    if (fn == nullptr) { SetLastError(ERROR_PROC_NOT_FOUND); return 0; }
     return fn(lptstrFilename, lpdwHandle);
 }
 
 extern "C" BOOL WINAPI GetFileVersionInfoW(LPCWSTR lptstrFilename, DWORD dwHandle, DWORD dwLen, LPVOID lpData)
 {
     static auto fn = reinterpret_cast<BOOL(WINAPI*)(LPCWSTR, DWORD, DWORD, LPVOID)>(real_version_fn("GetFileVersionInfoW"));
+    if (fn == nullptr) { SetLastError(ERROR_PROC_NOT_FOUND); return FALSE; }
     return fn(lptstrFilename, dwHandle, dwLen, lpData);
 }
 
 extern "C" DWORD WINAPI VerFindFileA(DWORD uFlags, LPCSTR szFileName, LPCSTR szWinDir, LPCSTR szAppDir, LPSTR szCurDir, PUINT lpuCurDirLen, LPSTR szDestDir, PUINT lpuDestDirLen)
 {
     static auto fn = reinterpret_cast<DWORD(WINAPI*)(DWORD, LPCSTR, LPCSTR, LPCSTR, LPSTR, PUINT, LPSTR, PUINT)>(real_version_fn("VerFindFileA"));
+    if (fn == nullptr) { SetLastError(ERROR_PROC_NOT_FOUND); return 0; }
     return fn(uFlags, szFileName, szWinDir, szAppDir, szCurDir, lpuCurDirLen, szDestDir, lpuDestDirLen);
 }
 
 extern "C" DWORD WINAPI VerFindFileW(DWORD uFlags, LPCWSTR szFileName, LPCWSTR szWinDir, LPCWSTR szAppDir, LPWSTR szCurDir, PUINT lpuCurDirLen, LPWSTR szDestDir, PUINT lpuDestDirLen)
 {
     static auto fn = reinterpret_cast<DWORD(WINAPI*)(DWORD, LPCWSTR, LPCWSTR, LPCWSTR, LPWSTR, PUINT, LPWSTR, PUINT)>(real_version_fn("VerFindFileW"));
+    if (fn == nullptr) { SetLastError(ERROR_PROC_NOT_FOUND); return 0; }
     return fn(uFlags, szFileName, szWinDir, szAppDir, szCurDir, lpuCurDirLen, szDestDir, lpuDestDirLen);
 }
 
 extern "C" DWORD WINAPI VerInstallFileA(DWORD uFlags, LPCSTR szSrcFileName, LPCSTR szDestFileName, LPCSTR szSrcDir, LPCSTR szDestDir, LPCSTR szCurDir, LPSTR szTmpFile, PUINT lpuTmpFileLen)
 {
     static auto fn = reinterpret_cast<DWORD(WINAPI*)(DWORD, LPCSTR, LPCSTR, LPCSTR, LPCSTR, LPCSTR, LPSTR, PUINT)>(real_version_fn("VerInstallFileA"));
+    if (fn == nullptr) { SetLastError(ERROR_PROC_NOT_FOUND); return 0; }
     return fn(uFlags, szSrcFileName, szDestFileName, szSrcDir, szDestDir, szCurDir, szTmpFile, lpuTmpFileLen);
 }
 
 extern "C" DWORD WINAPI VerInstallFileW(DWORD uFlags, LPCWSTR szSrcFileName, LPCWSTR szDestFileName, LPCWSTR szSrcDir, LPCWSTR szDestDir, LPCWSTR szCurDir, LPWSTR szTmpFile, PUINT lpuTmpFileLen)
 {
     static auto fn = reinterpret_cast<DWORD(WINAPI*)(DWORD, LPCWSTR, LPCWSTR, LPCWSTR, LPCWSTR, LPCWSTR, LPWSTR, PUINT)>(real_version_fn("VerInstallFileW"));
+    if (fn == nullptr) { SetLastError(ERROR_PROC_NOT_FOUND); return 0; }
     return fn(uFlags, szSrcFileName, szDestFileName, szSrcDir, szDestDir, szCurDir, szTmpFile, lpuTmpFileLen);
 }
 
@@ -531,12 +558,14 @@ extern "C" DWORD WINAPI VerInstallFileW(DWORD uFlags, LPCWSTR szSrcFileName, LPC
 extern "C" BOOL WINAPI VerQueryValueA(LPCVOID pBlock, LPCSTR lpSubBlock, LPVOID* lplpBuffer, PUINT puLen)
 {
     static auto fn = reinterpret_cast<BOOL(WINAPI*)(LPCVOID, LPCSTR, LPVOID*, PUINT)>(real_version_fn("VerQueryValueA"));
+    if (fn == nullptr) { SetLastError(ERROR_PROC_NOT_FOUND); return FALSE; }
     return fn(pBlock, lpSubBlock, lplpBuffer, puLen);
 }
 
 extern "C" BOOL WINAPI VerQueryValueW(LPCVOID pBlock, LPCWSTR lpSubBlock, LPVOID* lplpBuffer, PUINT puLen)
 {
     static auto fn = reinterpret_cast<BOOL(WINAPI*)(LPCVOID, LPCWSTR, LPVOID*, PUINT)>(real_version_fn("VerQueryValueW"));
+    if (fn == nullptr) { SetLastError(ERROR_PROC_NOT_FOUND); return FALSE; }
     return fn(pBlock, lpSubBlock, lplpBuffer, puLen);
 }
 

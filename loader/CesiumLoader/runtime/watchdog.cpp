@@ -216,13 +216,13 @@ DWORD WINAPI watch_thread(LPVOID param)
         Sleep(1000);
         const ULONGLONG now = now_ms();
 
-        if (now - started < kWarmupMs)
+        if (now < started || (now - started) < kWarmupMs)
         {
             moved_at = now;
             continue;
         }
 
-        if (now - window_checked_at >= 5000)
+        if (now < window_checked_at || (now - window_checked_at) >= 5000)
         {
             windowed = has_visible_window(pid);
             foreground_cached = !windowed || is_foreground(pid);
@@ -286,6 +286,7 @@ DWORD WINAPI watch_thread(LPVOID param)
             last_rip = ctx.Rip;
             last_rsp = ctx.Rsp;
             moved_at = now;
+            dumped = false;
             if (warned)
             {
                 log_line("[watchdog] main thread is moving again");
@@ -294,6 +295,12 @@ DWORD WINAPI watch_thread(LPVOID param)
             continue;
         }
 
+        if (now < moved_at)
+        {
+            // 系统时间被 NTP 回拨: 重置基准, 避免无符号下溢误触发 hang dump
+            moved_at = now;
+            continue;
+        }
         const ULONGLONG stall_ms = now - moved_at;
         const ULONGLONG warn_ms = threshold_ms / 2;
 

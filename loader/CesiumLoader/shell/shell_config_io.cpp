@@ -30,26 +30,41 @@ using term::widen;
 
 // ---------- 文件 ----------
 
-bool read_text_file(const std::wstring& path, std::string& out)
+ReadResult read_text_file_status(const std::wstring& path, std::string& out)
 {
     HANDLE h = CreateFileW(path.c_str(), GENERIC_READ,
                            FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
                            nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (h == INVALID_HANDLE_VALUE) return false;
+    if (h == INVALID_HANDLE_VALUE)
+    {
+        const DWORD err = GetLastError();
+        if (err == ERROR_FILE_NOT_FOUND || err == ERROR_PATH_NOT_FOUND)
+            return ReadResult::NotFound;
+        return ReadResult::Error;
+    }
 
     LARGE_INTEGER size{};
-    if (!GetFileSizeEx(h, &size) || size.QuadPart > 8 * 1024 * 1024) { CloseHandle(h); return false; }
+    if (!GetFileSizeEx(h, &size) || size.QuadPart < 0 || size.QuadPart > 8 * 1024 * 1024)
+    {
+        CloseHandle(h);
+        return ReadResult::Error;
+    }
 
     out.assign(static_cast<size_t>(size.QuadPart), '\0');
     DWORD read = 0;
     BOOL ok = out.empty() ? TRUE : ReadFile(h, out.data(), (DWORD)out.size(), &read, nullptr);
     CloseHandle(h);
-    if (!ok) return false;
+    if (!ok) return ReadResult::Error;
     out.resize(read);
-    return true;
+    return ReadResult::Ok;
 }
 
-// 备份 .bak -> 写 .tmp -> 刷盘 -> 原子替换。写坏的概率由"调用方先校验"兜住。
+bool read_text_file(const std::wstring& path, std::string& out)
+{
+    return read_text_file_status(path, out) == ReadResult::Ok;
+}
+
+// 备份 .bak -> 写唯一 .tmp -> 校验字节数与刷盘 -> 原子替换。写坏的概率由"调用方先校验"兜住。
 bool write_text_file(const std::wstring& path, const std::string& text, std::string& err)
 {
     if (GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES)
@@ -58,18 +73,20 @@ bool write_text_file(const std::wstring& path, const std::string& text, std::str
         CopyFileW(path.c_str(), bak.c_str(), FALSE);
     }
 
-    const std::wstring tmp = path + L".tmp";
+    const std::wstring tmp = path + L".tmp." + std::to_wstring(GetCurrentProcessId()) +
+                             L"." + std::to_wstring(GetCurrentThreadId());
     HANDLE h = CreateFileW(tmp.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS,
                            FILE_ATTRIBUTE_NORMAL, nullptr);
     if (h == INVALID_HANDLE_VALUE) { err = "无法创建临时文件"; return false; }
 
     DWORD written = 0;
     BOOL ok = text.empty() ? TRUE : WriteFile(h, text.data(), (DWORD)text.size(), &written, nullptr);
+    if (ok && !text.empty()) ok = (written == static_cast<DWORD>(text.size()));
     if (ok) ok = FlushFileBuffers(h);
     CloseHandle(h);
     if (!ok) { DeleteFileW(tmp.c_str()); err = "写入失败"; return false; }
 
-    if (!MoveFileExW(tmp.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING))
+    if (!MoveFileExW(tmp.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
     {
         DeleteFileW(tmp.c_str());
         err = "替换文件失败";
@@ -158,21 +175,7 @@ std::string display_json(const Json& v)
 
 std::string quote_json(const std::string& text)
 {
-    std::string out = "\"";
-    for (char c : text)
-    {
-        switch (c)
-        {
-        case '"': out += "\\\""; break;
-        case '\\': out += "\\\\"; break;
-        case '\n': out += "\\n"; break;
-        case '\r': out += "\\r"; break;
-        case '\t': out += "\\t"; break;
-        default: out += c; break;
-        }
-    }
-    out += '"';
-    return out;
+    return Json(text).dump(-1, ' ', false, Json::error_handler_t::replace);
 }
 
 bool parse_bool_text(const std::string& text, bool& out)

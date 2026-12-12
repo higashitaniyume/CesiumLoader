@@ -121,8 +121,8 @@ bool rewrite_path(const wchar_t* in, std::wstring& out)
 
     if (p[0] == L'\\' && p[1] == L'\\' && p[2] == L'?' && p[3] == L'\\')
     {
-        // \\?\UNC\... 是网络路径, 不在重定向范围
-        if (p[4] == L'U' || p[4] == L'u') return false;
+        // \\?\UNC\... 是网络路径, 不在重定向范围(不能只看 p[4]=='U', 否则会误杀 \\?\U:\ 盘符!)
+        if (_wcsnicmp(p + 4, L"UNC\\", 4) == 0) return false;
         keep = L"\\\\?\\";
         p += 4;
     }
@@ -226,21 +226,44 @@ void note_bundle(const std::string& detail, const std::wstring& path)
 }
 
 // 写打开时补建父目录(只补 target 之下的层级)
+thread_local std::wstring tl_last_parent;
+thread_local bool tl_has_last_parent = false;
+
+void invalidate_parent_cache()
+{
+    tl_has_last_parent = false;
+    tl_last_parent.clear();
+}
+
+// 保存并恢复线程 GetLastError(): hook 内写日志(spdlog/WriteFile/控制台)会覆盖 LastError,
+// 导致调用方拿不到真实的失败码或成功态的 ERROR_ALREADY_EXISTS。
+struct LastErrorGuard
+{
+    DWORD saved;
+    explicit LastErrorGuard(DWORD err) noexcept : saved(err) {}
+    ~LastErrorGuard() noexcept { SetLastError(saved); }
+    LastErrorGuard(const LastErrorGuard&) = delete;
+    LastErrorGuard& operator=(const LastErrorGuard&) = delete;
+};
+
 void ensure_parent_dir(const std::wstring& path)
 {
-    // 同一线程连续写同一个目录时省掉重复调用
-    static thread_local std::wstring last_parent;
-    static thread_local bool has_last = false;
+    const size_t prefix_len =
+        (path.size() >= 4 && ((path[0] == L'\\' && path[1] == L'\\' && path[2] == L'?' && path[3] == L'\\') ||
+                              (path[0] == L'\\' && path[1] == L'?' && path[2] == L'?' && path[3] == L'\\')))
+            ? 4u
+            : 0u;
+    const size_t dst_end = prefix_len + g_dst_len;
 
     const size_t slash = path.find_last_of(L"\\/");
-    if (slash == std::wstring::npos || slash <= g_dst_len) return;
+    if (slash == std::wstring::npos || slash <= dst_end) return;
 
     const std::wstring parent = path.substr(0, slash);
-    if (has_last && parent == last_parent) return;
-    last_parent = parent;
-    has_last = true;
+    if (tl_has_last_parent && parent == tl_last_parent) return;
+    tl_last_parent = parent;
+    tl_has_last_parent = true;
 
-    for (size_t i = g_dst_len + 1; i <= parent.size(); ++i)
+    for (size_t i = dst_end + 1; i <= parent.size(); ++i)
     {
         if (i != parent.size() && parent[i] != L'\\' && parent[i] != L'/') continue;
         const std::wstring sub = parent.substr(0, i);
@@ -276,7 +299,7 @@ HANDLE WINAPI Hook_CreateFileW(LPCWSTR name, DWORD access, DWORD share, LPSECURI
     if (rewritten && wants_write(access, disposition)) ensure_parent_dir(path);
 
     HANDLE h = Real_CreateFileW(target, access, share, sa, disposition, flags, tmpl);
-    DWORD err = (h == INVALID_HANDLE_VALUE) ? GetLastError() : 0;
+    DWORD err = GetLastError();
 
     // bundle 瞬时锁重试: SHARING/ACCESS_DENIED 是多实例/多线程同时开同一
     // __data 时的典型错误。只重试这两码, 其它错误(不存在、路径无效等)重试
@@ -291,12 +314,13 @@ HANDLE WINAPI Hook_CreateFileW(LPCWSTR name, DWORD access, DWORD share, LPSECURI
         {
             Sleep(static_cast<DWORD>(80 + attempt * 40));   // 80/120/160/200/240 ms
             h = Real_CreateFileW(target, access, share, sa, disposition, flags, tmpl);
-            err = (h == INVALID_HANDLE_VALUE) ? GetLastError() : 0;
+            err = GetLastError();
             ++attempt;
             g_bundle_retries.fetch_add(1, std::memory_order_relaxed);
             if (h != INVALID_HANDLE_VALUE) break;
             if (err != ERROR_SHARING_VIOLATION && err != ERROR_ACCESS_DENIED) break;
         }
+        LastErrorGuard err_guard(err);
         if (h == INVALID_HANDLE_VALUE)
         {
             g_open_failures.fetch_add(1, std::memory_order_relaxed);
@@ -317,6 +341,7 @@ HANDLE WINAPI Hook_CreateFileW(LPCWSTR name, DWORD access, DWORD share, LPSECURI
         return h;
     }
 
+    LastErrorGuard err_guard(err);
     if (h == INVALID_HANDLE_VALUE)
     {
         if (rewritten)
@@ -354,14 +379,14 @@ BOOL WINAPI Hook_CreateDirectoryW(LPCWSTR name, LPSECURITY_ATTRIBUTES sa)
     if (!rewrite_path(name, path)) return Real_CreateDirectoryW(name, sa);
 
     const BOOL ok = Real_CreateDirectoryW(path.c_str(), sa);
+    LastErrorGuard err_guard(GetLastError());
     if (ok)
     {
         note("CreateDirectoryW", path);
     }
     else
     {
-        const DWORD err = GetLastError();
-        if (!benign_probe_error(err)) note_failure("CreateDirectoryW", path, err);
+        if (!benign_probe_error(err_guard.saved)) note_failure("CreateDirectoryW", path, err_guard.saved);
     }
     return ok;
 }
@@ -372,14 +397,15 @@ BOOL WINAPI Hook_RemoveDirectoryW(LPCWSTR name)
     if (!rewrite_path(name, path)) return Real_RemoveDirectoryW(name);
 
     const BOOL ok = Real_RemoveDirectoryW(path.c_str());
+    LastErrorGuard err_guard(GetLastError());
     if (ok)
     {
+        invalidate_parent_cache();
         note("RemoveDirectoryW", path);
     }
     else
     {
-        const DWORD err = GetLastError();
-        if (!benign_probe_error(err)) note_failure("RemoveDirectoryW", path, err);
+        if (!benign_probe_error(err_guard.saved)) note_failure("RemoveDirectoryW", path, err_guard.saved);
     }
     return ok;
 }
@@ -390,14 +416,14 @@ BOOL WINAPI Hook_DeleteFileW(LPCWSTR name)
     if (!rewrite_path(name, path)) return Real_DeleteFileW(name);
 
     const BOOL ok = Real_DeleteFileW(path.c_str());
+    LastErrorGuard err_guard(GetLastError());
     if (ok)
     {
         note("DeleteFileW", path);
     }
     else
     {
-        const DWORD err = GetLastError();
-        if (!benign_probe_error(err)) note_failure("DeleteFileW", path, err);
+        if (!benign_probe_error(err_guard.saved)) note_failure("DeleteFileW", path, err_guard.saved);
     }
     return ok;
 }
@@ -422,10 +448,10 @@ BOOL WINAPI Hook_SetFileAttributesW(LPCWSTR name, DWORD attributes)
     if (!rewrite_path(name, path)) return Real_SetFileAttributesW(name, attributes);
 
     const BOOL ok = Real_SetFileAttributesW(path.c_str(), attributes);
+    LastErrorGuard err_guard(GetLastError());
     if (!ok)
     {
-        const DWORD err = GetLastError();
-        if (!benign_probe_error(err)) note_failure("SetFileAttributesW", path, err);
+        if (!benign_probe_error(err_guard.saved)) note_failure("SetFileAttributesW", path, err_guard.saved);
     }
     return ok;
 }
@@ -452,10 +478,12 @@ BOOL WINAPI Hook_MoveFileW(LPCWSTR from, LPCWSTR to)
     const bool rb = rewrite_path(to, b);
     if (!ra && !rb) return Real_MoveFileW(from, to);
 
+    if (rb) ensure_parent_dir(b);
     const BOOL ok = Real_MoveFileW(ra ? a.c_str() : from, rb ? b.c_str() : to);
+    LastErrorGuard err_guard(GetLastError());
     const std::wstring shown = rb ? b : (ra ? a : std::wstring());
     if (ok) note("MoveFileW", shown);
-    else note_failure("MoveFileW", shown, GetLastError());
+    else note_failure("MoveFileW", shown, err_guard.saved);
     return ok;
 }
 
@@ -466,10 +494,12 @@ BOOL WINAPI Hook_MoveFileExW(LPCWSTR from, LPCWSTR to, DWORD flags)
     const bool rb = rewrite_path(to, b);
     if (!ra && !rb) return Real_MoveFileExW(from, to, flags);
 
+    if (rb) ensure_parent_dir(b);
     const BOOL ok = Real_MoveFileExW(ra ? a.c_str() : from, rb ? b.c_str() : to, flags);
+    LastErrorGuard err_guard(GetLastError());
     const std::wstring shown = rb ? b : (ra ? a : std::wstring());
     if (ok) note("MoveFileExW", shown);
-    else note_failure("MoveFileExW", shown, GetLastError());
+    else note_failure("MoveFileExW", shown, err_guard.saved);
     return ok;
 }
 
@@ -480,10 +510,12 @@ BOOL WINAPI Hook_CopyFileW(LPCWSTR from, LPCWSTR to, BOOL fail_if_exists)
     const bool rb = rewrite_path(to, b);
     if (!ra && !rb) return Real_CopyFileW(from, to, fail_if_exists);
 
+    if (rb) ensure_parent_dir(b);
     const BOOL ok = Real_CopyFileW(ra ? a.c_str() : from, rb ? b.c_str() : to, fail_if_exists);
+    LastErrorGuard err_guard(GetLastError());
     const std::wstring shown = rb ? b : (ra ? a : std::wstring());
     if (ok) note("CopyFileW", shown);
-    else note_failure("CopyFileW", shown, GetLastError());
+    else note_failure("CopyFileW", shown, err_guard.saved);
     return ok;
 }
 
@@ -499,9 +531,10 @@ BOOL WINAPI Hook_CopyFileExW(LPCWSTR from, LPCWSTR to, LPPROGRESS_ROUTINE progre
     if (rb) ensure_parent_dir(b);
 
     const BOOL ok = Real_CopyFileExW(ra ? a.c_str() : from, rb ? b.c_str() : to, progress, data, cancel, flags);
+    LastErrorGuard err_guard(GetLastError());
     const std::wstring shown = rb ? b : (ra ? a : std::wstring());
     if (ok) note("CopyFileExW", shown);
-    else note_failure("CopyFileExW", shown, GetLastError());
+    else note_failure("CopyFileExW", shown, err_guard.saved);
     return ok;
 }
 
@@ -515,11 +548,14 @@ BOOL WINAPI Hook_ReplaceFileW(LPCWSTR replaced, LPCWSTR replacement, LPCWSTR bac
     const bool rc = backup && rewrite_path(backup, c);
     if (!ra && !rb && !rc) return Real_ReplaceFileW(replaced, replacement, backup, flags, exclude, reserved);
 
+    if (ra) ensure_parent_dir(a);
+    if (rc) ensure_parent_dir(c);
     const BOOL ok = Real_ReplaceFileW(ra ? a.c_str() : replaced, rb ? b.c_str() : replacement,
                                       rc ? c.c_str() : backup, flags, exclude, reserved);
+    LastErrorGuard err_guard(GetLastError());
     const std::wstring shown = ra ? a : (rb ? b : c);
     if (ok) note("ReplaceFileW", shown);
-    else note_failure("ReplaceFileW", shown, GetLastError());
+    else note_failure("ReplaceFileW", shown, err_guard.saved);
     return ok;
 }
 
@@ -594,13 +630,15 @@ bool install(const std::wstring& source_dir, const std::wstring& target_dir)
     };
 
     const int total = (int)(sizeof(specs) / sizeof(specs[0]));
+    LPVOID targets[sizeof(specs) / sizeof(specs[0])] = {};
     int created = 0;
     std::string failed;
 
     for (const Spec& s : specs)
     {
-        const MH_STATUS r = MH_CreateHookApi(L"kernel32.dll", s.name, s.detour, s.original);
-        if (r == MH_OK) { ++created; continue; }
+        LPVOID target = nullptr;
+        const MH_STATUS r = MH_CreateHookApiEx(L"kernel32.dll", s.name, s.detour, s.original, &target);
+        if (r == MH_OK && target != nullptr) { targets[created++] = target; continue; }
         if (!failed.empty()) failed += ", ";
         failed += s.name;
     }
@@ -614,15 +652,19 @@ bool install(const std::wstring& source_dir, const std::wstring& target_dir)
     // 使能前先置 active: 第一条 enable 之后其它线程就可能进 hook, 前缀必须已就绪
     g_active.store(true, std::memory_order_release);
 
-    // 一次性使能(MH_ALL_HOOKS): MinHook 每调用一次 MH_EnableHook 都要暂停/恢复
-    // 进程内所有线程, 11 个 hook 逐个使能实测要 ~3s —— 这段时间游戏已经在写文件了。
-    // 此刻进程里只有本模块刚创建的这 11 个 hook(speedhack/steamhack 都在其后安装),
-    // 所以"全使能"等价于"只使能自己的"。
-    const MH_STATUS en = MH_EnableHook(MH_ALL_HOOKS);
+    // 仅一次性使能本模块创建的 target(MH_QueueEnableHook + MH_ApplyQueued),
+    // 既保持单次暂停线程的高效性, 又避免 MH_ALL_HOOKS 越权激活其它模块的钩子。
+    bool queued_ok = true;
+    for (int i = 0; i < created; ++i)
+    {
+        if (MH_QueueEnableHook(targets[i]) != MH_OK) queued_ok = false;
+    }
+    const MH_STATUS en = queued_ok ? MH_ApplyQueued() : MH_ERROR_NOT_CREATED;
     if (en != MH_OK)
     {
         g_active.store(false, std::memory_order_release);
-        log_line("[fsredir] MH_EnableHook failed: " + std::to_string((int)en) + "; redirection not installed");
+        for (int i = 0; i < created; ++i) MH_RemoveHook(targets[i]);
+        log_line("[fsredir] MH_ApplyQueued failed: " + std::to_string((int)en) + "; redirection not installed");
         return false;
     }
 

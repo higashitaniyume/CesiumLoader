@@ -162,6 +162,32 @@ void test_patch()
         check("reject_empty", !cesium::jsonc::set_top_level_value("", "a", "1", out));
     }
 
+    // 末尾带 // 注释时插入新键不能把逗号插进注释里。
+    {
+        const std::string trailing = "{\n  \"a\": 1 // trailing comment\n}\n";
+        std::string out;
+        const bool ok = cesium::jsonc::set_top_level_value(trailing, "b", "2", out);
+        const auto parsed = cesium::jsonc::parse(out);
+        check("insert_with_trailing_comment", ok && cesium::jsonc::usable(parsed) &&
+              parsed["a"] == 1 && parsed["b"] == 2);
+    }
+
+    // 嵌套对象注释里含 } 时不能提前结束 skip_value。
+    {
+        const std::string brace_comment = "{\n  \"obj\": {\n    // fake }\n    \"x\": 1\n  },\n  \"target\": 1\n}\n";
+        std::string out;
+        const bool ok = cesium::jsonc::set_top_level_value(brace_comment, "target", "42", out);
+        const auto parsed = cesium::jsonc::parse(out);
+        check("nested_brace_in_comment", ok && cesium::jsonc::usable(parsed) &&
+              parsed["target"] == 42 && parsed["obj"]["x"] == 1);
+    }
+
+    // 未闭合字符串键不能越界崩溃。
+    {
+        std::string out;
+        check("unclosed_string_key", !cesium::jsonc::set_top_level_value("{\"unclosed", "a", "1", out));
+    }
+
     // list_top_level_keys 顺序与内容。
     {
         std::vector<std::string> keys;
@@ -225,6 +251,12 @@ void test_schema()
 
     const auto* dump = find_loader_field("crashDumpEnabled");
     check("crashdump_toggle", dump != nullptr && field_assign(cfg, *dump, "false", err) && !cfg.crashDumpEnabled);
+
+    const auto* prof = find_loader_field("profile");
+    check("profile_traversal_rejected", prof != nullptr && !field_assign(cfg, *prof, "..\\escape", err));
+    const auto* update_url = find_loader_field("updateCheckUrl");
+    check("update_url_http_rejected", update_url != nullptr && !field_assign(cfg, *update_url, "http://evil.example/v.json", err));
+    check("update_url_https_ok", update_url != nullptr && field_assign(cfg, *update_url, "https://example.com/v.json", err));
 
     // JSON 字面量: 字符串要带引号并转义。
     check("literal_bool", cesium::shell::field_json_literal(*topmost, "true") == "true");

@@ -179,7 +179,16 @@ void set_loader_value(const Field& field, const std::string& text)
     }
 
     std::string doc;
-    if (!read_text_file(config_path(), doc)) doc = "{\n}\n";
+    const ReadResult rr = read_text_file_status(config_path(), doc);
+    if (rr == ReadResult::NotFound)
+    {
+        doc = "{\n}\n";
+    }
+    else if (rr == ReadResult::Error)
+    {
+        print("! 无法读取现有 doorstop_config.json（可能被占用或无权限），已放弃写入以避免覆盖配置", LOG_RED);
+        return;
+    }
 
     std::string patched;
     if (!cesium::jsonc::set_top_level_value(doc, field.name, literal, patched))

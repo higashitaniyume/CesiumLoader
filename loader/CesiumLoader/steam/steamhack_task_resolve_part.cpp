@@ -238,20 +238,11 @@ bool resolve_task_factory(const cesium_safe::il2cpp_tbl& t, TaskFactory& f, void
                          "class_is_valuetype) - not attempting, not hooked");
                 return false;
             }
-            if (is_vt && !t.value_box && !t.object_new)
-            {
-                log_line(std::string("[steamhack] ") + label +
-                         ": factory param is a value type but both il2cpp_value_box and il2cpp_object_new are missing - "
-                         "cannot box (passing null crashed the game last round), not hooked");
-                return false;
-            }
             if (is_vt)
             {
                 log_line(std::string("[steamhack] ") + label + ": factory param is a value type (" +
                          (ptn.find("Nullable") != std::string::npos ? "empty Nullable" : "non-Nullable") +
-                         ") - will box with a 256B zero-initialized buffer: il2cpp_value_box" +
-                         (t.value_box ? "(available)" : "(export missing)") +
-                         (t.object_new ? " + il2cpp_object_new fallback (when boxing an empty Nullable returns NULL)" : "(no fallback)"));
+                         ") - will pass a 256B zero-initialized unboxed stack buffer directly to il2cpp_runtime_invoke");
             }
         }
     }
@@ -262,7 +253,7 @@ bool resolve_task_factory(const cesium_safe::il2cpp_tbl& t, TaskFactory& f, void
     //            对 Nullable<Lobby> 的错误编组(它把 hasValue 弄成了非零)。
     // steamBypassTaskCtorMode: "auto"(默认, direct 校验失败自动退回 invoke) / "direct" / "invoke"。
     const bool direct_possible =
-        (f.kind == TF_CTOR_OBJECT_NEW) && f.ctor_ptr != nullptr && t.object_new != nullptr;
+        (f.kind == TF_CTOR_OBJECT_NEW) && f.ctor_ptr != nullptr && t.object_new != nullptr && f.param_is_valuetype;
     void* probe = nullptr;
 
     if (g_ctor_mode == CTOR_MODE_INVOKE)

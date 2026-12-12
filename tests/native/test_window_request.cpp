@@ -75,7 +75,10 @@ int main()
     check_request("token_and_path_no_final_newline", "99\r\n" + wav, true, wav);
     check_request("path_with_spaces_trimmed", "99\r\n  " + wav + "  \r\n", true, wav);
     check_request("forward_slashes_path", "99\r\nC:/tmp/ding.wav\r\n", true, "C:/tmp/ding.wav");
-    check_request("unc_path", "99\r\n\\\\server\\share\\ding.wav\r\n", true, "\\\\server\\share\\ding.wav");
+    // UNC 与设备路径应被拒绝(防止外连 SMB 泄露凭据), 只丢提示音, 置前照常。
+    check_request("unc_path_dropped", "99\r\n\\\\server\\share\\ding.wav\r\n", true, "");
+    check_request("device_path_dropped", "99\r\n\\\\.\\pipe\\ding.wav\r\n", true, "");
+    check_request("del_char_dropped", std::string("99\r\nC:\\a\\b") + '\x7F' + ".wav\r\n", true, "");
 
     // UTF-8 中文路径按字节原样保留(加载器随后用 CP_UTF8 转宽字符)。
     const std::string chinese = "C:\\Users\\\xE5\xBC\xA0\xE4\xB8\x89\\sounds\\\xE6\x8F\x90\xE7\xA4\xBA\xE9\x9F\xB3.wav";

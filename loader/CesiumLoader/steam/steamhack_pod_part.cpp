@@ -33,11 +33,12 @@
 enum BoxPath
 {
     BOX_NONE = 0,              // 0 参数工厂, 或引用类型参数 -> args[0] 保持 nullptr
-    BOX_VALUE_BOX = 1,         // il2cpp_value_box 成功
-    BOX_OBJNEW_AFTER_NULL = 2, // il2cpp_value_box 返回 NULL(空 Nullable 的 .NET 语义) -> object_new 兜底
-    BOX_OBJNEW_NO_EXPORT = 3,  // il2cpp_value_box 导出缺失 -> 直接用 object_new
+    BOX_VALUE_BOX = 1,         // (历史保留)
+    BOX_OBJNEW_AFTER_NULL = 2, // (历史保留)
+    BOX_OBJNEW_NO_EXPORT = 3,  // (历史保留)
     BOX_FAILED_UNKNOWN = 4,    // 判不出参数是不是值类型 -> 不冒险, 本次失败
-    BOX_FAILED_ALL = 5,        // 是值类型, 但两条装箱路都拿不到装箱对象 -> 本次失败
+    BOX_FAILED_ALL = 5,        // (历史保留)
+    BOX_UNBOXED_STACK = 6,     // 值类型参数按 il2cpp_runtime_invoke 约定直传未装箱栈缓冲区地址
 };
 
 // POD 结果(无构造函数/无析构函数, 可以安全地在 __try 函数里当局部变量)
@@ -72,6 +73,10 @@ void pod_invoke_task_factory(const cesium_safe::il2cpp_tbl* t,
 
     void* args[1] = { nullptr };
     void* obj = nullptr;
+    // 16 字节对齐的零初始化栈缓冲区: 生命周期覆盖整个 runtime_invoke 调用。
+    // il2cpp_runtime_invoke 对值类型参数要求传入未装箱数据指针(&val), 而非装箱的 Il2CppObject*。
+    alignas(16) unsigned char val_buf[256];
+    for (int i = 0; i < 256; ++i) val_buf[i] = 0;
 
     __try
     {
@@ -105,37 +110,10 @@ void pod_invoke_task_factory(const cesium_safe::il2cpp_tbl* t,
             }
             else
             {
-                out->param_is_valuetype = 1;   // 值类型: 必须装箱
-                // 零初始化的栈缓冲区 = "默认值"的原始字节。Nullable<Lobby> 远小于 256 字节
-                // (bool hasValue + Lobby), 零初始化即"空 Nullable"(hasValue=false)。
-                unsigned char buf[256];
-                for (int i = 0; i < 256; ++i) buf[i] = 0;
-
-                void* boxed = nullptr;
-                if (t->value_box)
-                {
-                    boxed = t->value_box(pcls, buf);
-                    out->box_path = boxed ? BOX_VALUE_BOX : BOX_OBJNEW_AFTER_NULL;
-                }
-                else
-                {
-                    out->box_path = BOX_OBJNEW_NO_EXPORT;
-                }
-
-                // 安全网: value_box 对空 Nullable 可能返回 NULL(.NET 装箱语义), 换成
-                // object_new 得到的"零初始化装箱实例" —— 保证 args[0] 非空。
-                if (!boxed && t->object_new) boxed = t->object_new(pcls);
-
-                if (boxed)
-                {
-                    args[0] = boxed;
-                    out->boxed_arg = boxed;
-                }
-                else
-                {
-                    out->box_path = BOX_FAILED_ALL;
-                    proceed = 0;
-                }
+                out->param_is_valuetype = 1;   // 值类型: runtime_invoke 要求未装箱原始数据指针
+                args[0] = (void*)val_buf;
+                out->boxed_arg = nullptr;
+                out->box_path = BOX_UNBOXED_STACK;
             }
         }
 
@@ -360,13 +338,13 @@ void pod_read_nullable_hasvalue(const cesium_safe::il2cpp_tbl* t, void* nullable
         }
 
         // ---- 4) 交叉验证: 让 il2cpp 自己按字段类型取值 ----
-        // 缓冲区给足 32 字节(只读首字节当 bool): 不同版本的 il2cpp 对"取值拷贝多少字节"
-        // 用的是字段类型尺寸或类的 instance_size, 给够空间才不会被写坏栈。
-        if (t->field_get_value && data)
+        // 注意 IL2CPP C API 参数顺序: il2cpp_field_get_value(Il2CppObject* obj, FieldInfo* field, void* out)
+        // 仅适用于装箱对象 (is_boxed != 0)。
+        if (t->field_get_value && is_boxed && ptr)
         {
             unsigned char b[32];
             for (int i = 0; i < 32; ++i) b[i] = 0;
-            t->field_get_value(f, data, b);
+            t->field_get_value(ptr, f, b);
             out->fieldget_value = (int)b[0];
             out->have_fieldget = 1;
         }

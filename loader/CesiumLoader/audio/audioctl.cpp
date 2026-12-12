@@ -36,6 +36,7 @@ std::atomic<bool> g_running{ false };
 HANDLE g_worker_thread = NULL;
 SOCKET g_socket = INVALID_SOCKET;
 int g_bound_port = 0;
+bool g_wsa_started = false;
 
 std::atomic<int> g_sfx_counter{ 0 };
 const int kSfxSlotCount = 8;
@@ -147,17 +148,59 @@ std::wstring utf8_to_wide(const std::string& text)
 {
     if (text.empty()) return std::wstring();
 
-    int need = MultiByteToWideChar(CP_UTF8, 0, text.c_str(),
+    int need = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, text.c_str(),
                                    static_cast<int>(text.size()), nullptr, 0);
     if (need <= 0) return std::wstring();
 
     std::wstring out(static_cast<size_t>(need), L'\0');
-    int got = MultiByteToWideChar(CP_UTF8, 0, text.c_str(),
+    int got = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, text.c_str(),
                                   static_cast<int>(text.size()), &out[0], need);
     if (got <= 0) return std::wstring();
 
     out.resize(static_cast<size_t>(got));
     return out;
+}
+
+bool has_allowed_audio_extension(const std::wstring& path)
+{
+    size_t dot = path.find_last_of(L'.');
+    if (dot == std::wstring::npos) return false;
+    const wchar_t* ext = path.c_str() + dot;
+    static const wchar_t* const kAllowed[] = {
+        L".wav", L".mp3", L".ogg", L".flac", L".wma", L".m4a", L".aac", L".mid", L".midi"
+    };
+    for (const wchar_t* allowed : kAllowed)
+    {
+        if (_wcsicmp(ext, allowed) == 0) return true;
+    }
+    return false;
+}
+
+// 严格校验音频路径，防止 MCI 命令注入（含双引号/控制字符）、UNC 路径（NTLM 泄露）或设备路径。
+bool is_valid_audio_path(const std::wstring& path)
+{
+    if (path.size() < 4 || path.size() > 4096) return false;
+
+    const wchar_t drive = path[0];
+    const bool ascii_alpha = (drive >= L'A' && drive <= L'Z') || (drive >= L'a' && drive <= L'z');
+    if (!ascii_alpha || path[1] != L':' || (path[2] != L'\\' && path[2] != L'/'))
+        return false;
+
+    for (wchar_t ch : path)
+    {
+        if (ch < 0x20 || ch == 0x7F || ch == L'"')
+            return false;
+    }
+
+    if (!has_allowed_audio_extension(path)) return false;
+
+    WIN32_FILE_ATTRIBUTE_DATA attrs{};
+    if (!GetFileAttributesExW(path.c_str(), GetFileExInfoStandard, &attrs)) return false;
+    if ((attrs.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0) return false;
+
+    const long long size = (static_cast<long long>(attrs.nFileSizeHigh) << 32) | attrs.nFileSizeLow;
+    const long long kMaxAudioBytes = 256ll * 1024 * 1024;
+    return size > 0 && size <= kMaxAudioBytes;
 }
 
 std::vector<std::string> split(const std::string& s, char delim)
@@ -380,6 +423,7 @@ void close_all_mci_aliases()
 
 void execute_sfx(const std::wstring& wide_path, int vol)
 {
+    if (!is_valid_audio_path(wide_path)) return;
     // 1. 查找是否已有槽位加载了该文件，若已加载则直接复用槽位 play from 0，避免重复 open 导致卡顿
     int slot = -1;
     for (int i = 0; i < kSfxSlotCount; i++)
@@ -437,6 +481,7 @@ void execute_sfx(const std::wstring& wide_path, int vol)
 
 void execute_voice(const std::wstring& wide_path, int vol)
 {
+    if (!is_valid_audio_path(wide_path)) return;
     std::wstring alias = L"CesiumVoice";
     if (g_voice_path == wide_path && !g_voice_path.empty())
     {
@@ -491,6 +536,7 @@ void set_bgm_slot_volume(int slot, int vol)
 
 void execute_bgm_play(const std::wstring& wide_path, int vol, bool loop)
 {
+    if (!is_valid_audio_path(wide_path)) return;
     if (g_active_bgm_slot >= 0)
     {
         close_bgm_slot(g_active_bgm_slot);
@@ -505,6 +551,7 @@ void execute_bgm_play(const std::wstring& wide_path, int vol, bool loop)
 
 void execute_bgm_push(const std::wstring& wide_path, int vol, bool loop)
 {
+    if (!is_valid_audio_path(wide_path)) return;
     if (g_active_bgm_slot >= 0 && g_bgm_slots[g_active_bgm_slot].open)
     {
         if (g_bgm_slots[g_active_bgm_slot].path == wide_path)
@@ -555,6 +602,7 @@ void execute_bgm_push(const std::wstring& wide_path, int vol, bool loop)
 
 void execute_bgm_resume_path(const std::wstring& wide_path, int vol, bool loop)
 {
+    if (!is_valid_audio_path(wide_path)) return;
     if (g_active_bgm_slot >= 0 && g_bgm_slots[g_active_bgm_slot].open && g_bgm_slots[g_active_bgm_slot].path == wide_path)
     {
         set_bgm_slot_volume(g_active_bgm_slot, vol);
@@ -769,118 +817,149 @@ void handle_command(const std::string& raw)
 
 DWORD WINAPI audioctl_worker(LPVOID)
 {
-    std::string last_request[kMaxDirs];
-
-    // 初始化已有的 request.txt 避免执行历史命令
-    for (int i = 0; i < g_dir_count; i++)
+    try
     {
-        read_text(path_of(g_dirs[i], kRequestName), last_request[i]);
-    }
+        std::string last_request[kMaxDirs];
 
-    char recv_buf[4096];
-    int timeout_ticks = 0;
-    const int kWatchdogTicks = 10;   // 10 × 500ms 超时 = 约 5 秒兜底重读一次
-
-    while (g_running.load())
-    {
-        HANDLE wait_handles[1 + 1 + kMaxDirs];
-        int handle_count = 0;
-
-        wait_handles[handle_count++] = g_stop_event;
-
-        if (g_socket_event != WSA_INVALID_EVENT && g_socket_event != NULL)
-        {
-            wait_handles[handle_count++] = g_socket_event;
-        }
-
-        // 目录句柄 -> wait_handles 下标的映射。不能用 "dir_start_idx + i" 推算:
-        // 某个目录的通知句柄创建失败(NULL/INVALID)时数组是压缩的, 推算会整体错一位,
-        // 结果是"信号被算到别的目录头上"、真正有变更的目录永远读不到。
-        int dir_wait_idx[kMaxDirs];
-        for (int i = 0; i < kMaxDirs; i++) dir_wait_idx[i] = -1;
+        // 初始化已有的 request.txt 避免执行历史命令
         for (int i = 0; i < g_dir_count; i++)
         {
-            if (g_dir_events[i] != NULL && g_dir_events[i] != INVALID_HANDLE_VALUE)
-            {
-                dir_wait_idx[i] = handle_count;
-                wait_handles[handle_count++] = g_dir_events[i];
-            }
+            read_text(path_of(g_dirs[i], kRequestName), last_request[i]);
         }
 
-        DWORD wait_res = WaitForMultipleObjects(handle_count, wait_handles, FALSE, 500);
+        char recv_buf[4096];
+        int timeout_ticks = 0;
+        const int kWatchdogTicks = 10;   // 10 × 500ms 超时 = 约 5 秒兜底重读一次
 
-        if (!g_running.load()) break;
-
-        // 1. 尝试从 UDP 套接字非阻塞/超时接收数据
-        if (g_socket != INVALID_SOCKET)
+        while (g_running.load())
         {
-            for (;;)
+            HANDLE wait_handles[1 + 1 + kMaxDirs];
+            int handle_count = 0;
+
+            if (g_stop_event != NULL)
             {
-                sockaddr_in client_addr{};
-                int client_len = sizeof(client_addr);
-                int n = recvfrom(g_socket, recv_buf, sizeof(recv_buf) - 1, 0,
-                                 (sockaddr*)&client_addr, &client_len);
-                if (n > 0)
-                {
-                    recv_buf[n] = '\0';
-                    handle_command(std::string(recv_buf, n));
-                }
-                else
-                {
-                    break;
-                }
+                wait_handles[handle_count++] = g_stop_event;
             }
+
             if (g_socket_event != WSA_INVALID_EVENT && g_socket_event != NULL)
             {
-                WSAResetEvent(g_socket_event);
+                wait_handles[handle_count++] = g_socket_event;
             }
-        }
 
-        // 2. 检查目录变更通知（仅当目录发生变更时才读取文件，避免空闲轮询大量打开文件）
-        //    看门狗: 每 10 次超时(=约 5 秒)兜底重读一次, 防止通知事件丢失(目录句柄失效/通知被吞)
-        //    导致文件通道永久静默; 频率远低于改造前的每轮都读。
-        bool force_read_all = false;
-        if (wait_res == WAIT_TIMEOUT)
-        {
-            if (++timeout_ticks >= kWatchdogTicks)
+            // 目录句柄 -> wait_handles 下标的映射。不能用 "dir_start_idx + i" 推算:
+            // 某个目录的通知句柄创建失败(NULL/INVALID)时数组是压缩的, 推算会整体错一位,
+            // 结果是"信号被算到别的目录头上"、真正有变更的目录永远读不到。
+            int dir_wait_idx[kMaxDirs];
+            for (int i = 0; i < kMaxDirs; i++) dir_wait_idx[i] = -1;
+            for (int i = 0; i < g_dir_count; i++)
+            {
+                if (g_dir_events[i] != NULL && g_dir_events[i] != INVALID_HANDLE_VALUE)
+                {
+                    dir_wait_idx[i] = handle_count;
+                    wait_handles[handle_count++] = g_dir_events[i];
+                }
+            }
+
+            DWORD wait_res = WAIT_TIMEOUT;
+            if (handle_count > 0)
+            {
+                wait_res = WaitForMultipleObjects(handle_count, wait_handles, FALSE, 500);
+                if (wait_res == WAIT_FAILED)
+                {
+                    Sleep(100);
+                    wait_res = WAIT_TIMEOUT;
+                }
+            }
+            else
+            {
+                Sleep(100);
+            }
+
+            if (!g_running.load()) break;
+
+            // 1. 尝试从 UDP 套接字非阻塞接收数据
+            if (g_socket != INVALID_SOCKET)
+            {
+                for (;;)
+                {
+                    sockaddr_in client_addr{};
+                    int client_len = sizeof(client_addr);
+                    int n = recvfrom(g_socket, recv_buf, sizeof(recv_buf) - 1, 0,
+                                     (sockaddr*)&client_addr, &client_len);
+                    if (n > 0)
+                    {
+                        if (client_addr.sin_addr.s_addr != htonl(INADDR_LOOPBACK))
+                            continue;
+                        recv_buf[n] = '\0';
+                        handle_command(std::string(recv_buf, static_cast<size_t>(n)));
+                    }
+                    else
+                    {
+                        break;
+                    }
+                }
+                if (g_socket_event != WSA_INVALID_EVENT && g_socket_event != NULL)
+                {
+                    WSAResetEvent(g_socket_event);
+                }
+            }
+
+            // 2. 检查目录变更通知（仅当目录发生变更时才读取文件，避免空闲轮询大量打开文件）
+            bool force_read_all = false;
+            if (wait_res == WAIT_TIMEOUT)
+            {
+                if (++timeout_ticks >= kWatchdogTicks)
+                {
+                    timeout_ticks = 0;
+                    force_read_all = true;
+                }
+            }
+            else
             {
                 timeout_ticks = 0;
-                force_read_all = true;
-            }
-        }
-        else
-        {
-            timeout_ticks = 0;
-        }
-
-        for (int i = 0; i < g_dir_count; i++)
-        {
-            bool has_event = (dir_wait_idx[i] >= 0);
-            bool dir_signaled = force_read_all || !has_event;   // 没有通知句柄时退回"每轮都读", 保证该目录通道仍然可用
-            if (has_event && wait_res == (DWORD)(WAIT_OBJECT_0 + dir_wait_idx[i]))
-            {
-                dir_signaled = true;
-                FindNextChangeNotification(g_dir_events[i]);
             }
 
-            if (dir_signaled)
+            for (int i = 0; i < g_dir_count; i++)
             {
-                std::string content;
-                if (read_text(path_of(g_dirs[i], kRequestName), content))
+                bool has_event = (dir_wait_idx[i] >= 0);
+                bool dir_signaled = force_read_all || !has_event;
+                if (has_event && wait_res == (DWORD)(WAIT_OBJECT_0 + dir_wait_idx[i]))
                 {
-                    if (content != last_request[i])
+                    dir_signaled = true;
+                    if (!FindNextChangeNotification(g_dir_events[i]))
                     {
-                        last_request[i] = content;
-                        std::stringstream ss(content);
-                        std::string line;
-                        while (std::getline(ss, line))
+                        FindCloseChangeNotification(g_dir_events[i]);
+                        g_dir_events[i] = NULL;
+                    }
+                }
+
+                if (dir_signaled)
+                {
+                    std::string content;
+                    if (read_text(path_of(g_dirs[i], kRequestName), content))
+                    {
+                        if (content != last_request[i])
                         {
-                            handle_command(line);
+                            last_request[i] = content;
+                            std::stringstream ss(content);
+                            std::string line;
+                            while (std::getline(ss, line))
+                            {
+                                handle_command(line);
+                            }
                         }
                     }
                 }
             }
         }
+    }
+    catch (const std::exception& ex)
+    {
+        log_line(std::string("[audioctl] worker exception: ") + ex.what());
+    }
+    catch (...)
+    {
+        log_line("[audioctl] worker unknown exception");
     }
 
     close_all_mci_aliases();
@@ -925,9 +1004,13 @@ void audioctl_start(const std::wstring& dir)
     WSADATA wsaData{};
     if (WSAStartup(MAKEWORD(2, 2), &wsaData) == 0)
     {
+        g_wsa_started = true;
         g_socket = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
         if (g_socket != INVALID_SOCKET)
         {
+            u_long non_blocking = 1;
+            ioctlsocket(g_socket, FIONBIO, &non_blocking);
+
             sockaddr_in addr{};
             addr.sin_family = AF_INET;
             addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK); // 127.0.0.1
@@ -943,10 +1026,18 @@ void audioctl_start(const std::wstring& dir)
                 }
             }
 
-            g_socket_event = WSACreateEvent();
-            if (g_socket_event != WSA_INVALID_EVENT)
+            if (g_bound_port > 0)
             {
-                WSAEventSelect(g_socket, g_socket_event, FD_READ | FD_CLOSE);
+                g_socket_event = WSACreateEvent();
+                if (g_socket_event != WSA_INVALID_EVENT)
+                {
+                    WSAEventSelect(g_socket, g_socket_event, FD_READ | FD_CLOSE);
+                }
+            }
+            else
+            {
+                closesocket(g_socket);
+                g_socket = INVALID_SOCKET;
             }
         }
     }
@@ -979,17 +1070,27 @@ void audioctl_stop()
         SetEvent(g_stop_event);
     }
 
+    // 先等待工作线程退出（MCI 别名具有线程亲和性，由工作线程在退出前自行 close_all_mci_aliases），
+    // 再关闭它正在等待的内核/Winsock 句柄，避免关闭正在使用的句柄导致竞态/异常。
+    bool worker_stopped = true;
+    if (g_worker_thread != NULL)
+    {
+        DWORD wait_rc = WaitForSingleObject(g_worker_thread, 3000);
+        worker_stopped = (wait_rc == WAIT_OBJECT_0);
+        CloseHandle(g_worker_thread);
+        g_worker_thread = NULL;
+    }
+
+    if (!worker_stopped)
+    {
+        // 工作线程未能在超时内退出，保留句柄交由进程退出时由 OS 回收，避免 UAF。
+        return;
+    }
+
     if (g_socket != INVALID_SOCKET)
     {
         closesocket(g_socket);
         g_socket = INVALID_SOCKET;
-    }
-
-    if (g_worker_thread != NULL)
-    {
-        WaitForSingleObject(g_worker_thread, 1000);
-        CloseHandle(g_worker_thread);
-        g_worker_thread = NULL;
     }
 
     if (g_socket_event != WSA_INVALID_EVENT && g_socket_event != NULL)
@@ -1013,8 +1114,9 @@ void audioctl_stop()
         g_stop_event = NULL;
     }
 
-    // 关闭所有 MCI 槽位（工作线程未及时退出时的兜底）
-    close_all_mci_aliases();
-
-    WSACleanup();
+    if (g_wsa_started)
+    {
+        WSACleanup();
+        g_wsa_started = false;
+    }
 }

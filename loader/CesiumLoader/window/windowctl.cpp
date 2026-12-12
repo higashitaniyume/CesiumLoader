@@ -183,23 +183,29 @@ bool is_foreground_game(HWND game)
 
 bool bring_to_foreground(HWND hwnd)
 {
-    // 最小化的窗口先恢复, 否则 SetForegroundWindow 只会把任务栏按钮点亮。
-    ShowWindow(hwnd, IsIconic(hwnd) ? SW_RESTORE : SW_SHOW);
-    SetWindowPos(hwnd, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
+    // 异步恢复/置顶，避免游戏主线程无响应时拖死监听线程。
+    ShowWindowAsync(hwnd, IsIconic(hwnd) ? SW_RESTORE : SW_SHOW);
+    SetWindowPos(hwnd, HWND_TOP, 0, 0, 0, 0,
+                 SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW | SWP_ASYNCWINDOWPOS);
 
-    // Windows 的前台锁定只允许"当前前台线程"把窗口设到前台。把本线程临时附加到
-    // 前台线程的输入队列, 就能在用户正在别的程序里操作时仍完成激活。
+    // Windows 的前台锁定只允许"当前前台线程"把窗口设到前台。将前台线程与目标窗口所属线程
+    // （及监听线程）临时附加输入队列后完成激活。
     HWND fg = GetForegroundWindow();
     DWORD fg_thread = fg != nullptr ? GetWindowThreadProcessId(fg, nullptr) : 0;
+    DWORD target_thread = GetWindowThreadProcessId(hwnd, nullptr);
     DWORD self_thread = GetCurrentThreadId();
-    bool attached = false;
-    if (fg_thread != 0 && fg_thread != self_thread)
-        attached = AttachThreadInput(fg_thread, self_thread, TRUE) != FALSE;
+    bool attached_target = false;
+    bool attached_self = false;
+    if (fg_thread != 0 && target_thread != 0 && fg_thread != target_thread)
+        attached_target = AttachThreadInput(fg_thread, target_thread, TRUE) != FALSE;
+    if (fg_thread != 0 && fg_thread != self_thread && self_thread != target_thread)
+        attached_self = AttachThreadInput(fg_thread, self_thread, TRUE) != FALSE;
 
     SetForegroundWindow(hwnd);
     BringWindowToTop(hwnd);
 
-    if (attached) AttachThreadInput(fg_thread, self_thread, FALSE);
+    if (attached_self) AttachThreadInput(fg_thread, self_thread, FALSE);
+    if (attached_target) AttachThreadInput(fg_thread, target_thread, FALSE);
 
     // 前台切换不是同步完成的, 给系统一点时间再判定, 避免误走备用路径。
     if (is_foreground_game(hwnd)) return true;
@@ -281,39 +287,49 @@ void handle_focus_request(const std::string& text)
 
 DWORD WINAPI udp_thread(LPVOID)
 {
-    log_line(L"[windowctl] UDP channel ready · 127.0.0.1:" + std::to_wstring(g_bound_port) +
-             L" · sound=wav");
-
-    char recv_buf[kMaxDatagramBytes + 1];
-    for (;;)
+    try
     {
-        sockaddr_in client_addr{};
-        int client_len = sizeof(client_addr);
-        int n = recvfrom(g_socket, recv_buf, static_cast<int>(sizeof(recv_buf) - 1), 0,
-                         (sockaddr*)&client_addr, &client_len);
-        if (n <= 0)
-        {
-            // 超时(500ms)或套接字错误: 超时是常态, 静默继续; 其它错误也只记日志不退出。
-            if (n < 0)
-            {
-                const int err = WSAGetLastError();
-                if (err != WSAETIMEDOUT && err != WSAEWOULDBLOCK)
-                    log_line(L"[windowctl] UDP recv failed (error " + std::to_wstring(err) + L"), ignored");
-            }
-            continue;
-        }
-        if (static_cast<size_t>(n) >= sizeof(recv_buf))
-        {
-            log_line("[windowctl] UDP datagram too large, ignored");
-            continue;
-        }
-        // 只接受本机回环: 绑了 127.0.0.1 本来就不会收到局域网包, 再校验一遍防
-        // 大机型多网卡的回环绕行, 也能让"端口被同机其它程序扫到"时静默丢弃。
-        if (client_addr.sin_addr.s_addr != htonl(INADDR_LOOPBACK))
-            continue;
+        log_line(L"[windowctl] UDP channel ready · 127.0.0.1:" + std::to_wstring(g_bound_port) +
+                 L" · sound=wav");
 
-        recv_buf[n] = '\0';
-        handle_focus_request(std::string(recv_buf, static_cast<size_t>(n)));
+        char recv_buf[kMaxDatagramBytes + 1];
+        for (;;)
+        {
+            sockaddr_in client_addr{};
+            int client_len = sizeof(client_addr);
+            int n = recvfrom(g_socket, recv_buf, static_cast<int>(sizeof(recv_buf) - 1), 0,
+                             (sockaddr*)&client_addr, &client_len);
+            if (n <= 0)
+            {
+                if (n < 0)
+                {
+                    const int err = WSAGetLastError();
+                    if (err == WSAENOTSOCK || err == WSAEINTR || err == WSAESHUTDOWN)
+                        break;
+                    if (err != WSAETIMEDOUT && err != WSAEWOULDBLOCK)
+                        log_line(L"[windowctl] UDP recv failed (error " + std::to_wstring(err) + L"), ignored");
+                }
+                continue;
+            }
+            if (static_cast<size_t>(n) >= sizeof(recv_buf))
+            {
+                log_line("[windowctl] UDP datagram too large, ignored");
+                continue;
+            }
+            if (client_addr.sin_addr.s_addr != htonl(INADDR_LOOPBACK))
+                continue;
+
+            recv_buf[n] = '\0';
+            handle_focus_request(std::string(recv_buf, static_cast<size_t>(n)));
+        }
+    }
+    catch (const std::exception& ex)
+    {
+        log_line(std::string("[windowctl] udp_thread exception: ") + ex.what());
+    }
+    catch (...)
+    {
+        log_line("[windowctl] udp_thread unknown exception");
     }
     return 0;
 }
@@ -358,6 +374,8 @@ void windowctl_start(const std::wstring& dir)
 
     if (bind(g_socket, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) != 0)
     {
+        closesocket(g_socket);
+        g_socket = INVALID_SOCKET;
         log_line("[windowctl] UDP bind on 127.0.0.1 failed, foreground channel unavailable");
         return;
     }
@@ -370,19 +388,23 @@ void windowctl_start(const std::wstring& dir)
     }
     if (g_bound_port <= 0)
     {
+        closesocket(g_socket);
+        g_socket = INVALID_SOCKET;
         log_line("[windowctl] UDP getsockname failed, foreground channel unavailable");
         return;
     }
 
-    // 端口只走进程环境变量: 这样每个进程只看见自己的端口, 不存在共享文件竞争。
-    SetEnvironmentVariableW(L"CESIUM_FOCUS_PORT", std::to_wstring(g_bound_port).c_str());
-
     HANDLE h = CreateThread(nullptr, 0, udp_thread, nullptr, 0, nullptr);
     if (h != nullptr)
     {
+        // 监听线程就绪后再发布端口环境变量，避免托管侧向无人监听的端口发包。
+        SetEnvironmentVariableW(L"CESIUM_FOCUS_PORT", std::to_wstring(g_bound_port).c_str());
         CloseHandle(h);
         return;
     }
 
+    closesocket(g_socket);
+    g_socket = INVALID_SOCKET;
+    g_bound_port = 0;
     log_line("[windowctl] UDP listener thread creation failed, foreground channel unavailable");
 }

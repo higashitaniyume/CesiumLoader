@@ -337,8 +337,10 @@ bool prepare(const std::string& name_from_config, ProfilePaths& out)
 
     if (is_absolute(name))
     {
-        // 高级用法: profile 直接指向一个绝对路径(可以把账号放到别的盘)
+        // 高级用法: profile 直接指向一个绝对路径(可以把账号放到别的盘); 统一斜杠防止绕过自包含校验
         target = trim_slash(name);
+        for (wchar_t& ch : target)
+            if (ch == L'/') ch = L'\\';
     }
     else
     {
@@ -378,10 +380,24 @@ bool prepare(const std::string& name_from_config, ProfilePaths& out)
     const std::wstring cache_src = source + L"\\com.unity.addressables";
     if (GetFileAttributesW(marker.c_str()) == INVALID_FILE_ATTRIBUTES && dir_exists(cache_src))
     {
-        list_files(cache_src, L"", out.seed_files, 0);
-        if (!out.seed_files.empty())
-            log_line("[profile] first run of this profile: linking " + std::to_string(out.seed_files.size()) +
-                     " cached bundles from the main folder");
+        // 硬链接要求源/目标在同一 NTFS 卷; 跨盘绝对路径绝不能每次启动白扫 5 万文件再全部失败。
+        wchar_t vol_src[128] = {};
+        wchar_t vol_dst[128] = {};
+        const bool same_volume =
+            GetVolumePathNameW(cache_src.c_str(), vol_src, 128) &&
+            GetVolumePathNameW(target.c_str(), vol_dst, 128) &&
+            _wcsicmp(vol_src, vol_dst) == 0;
+        if (!same_volume)
+        {
+            log_line("[profile] profile folder is on a different volume than the game cache; skipping hardlink seeding");
+        }
+        else
+        {
+            list_files(cache_src, L"", out.seed_files, 0);
+            if (!out.seed_files.empty())
+                log_line("[profile] first run of this profile: linking " + std::to_string(out.seed_files.size()) +
+                         " cached bundles from the main folder");
+        }
     }
 
     out.active = true;

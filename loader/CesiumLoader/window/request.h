@@ -61,17 +61,21 @@ inline FocusRequest parse_focus_request(const std::string& text)
     auto has_control = [](const std::string& s)
     {
         for (size_t i = 0; i < s.size(); i++)
-            if (static_cast<unsigned char>(s[i]) < 0x20) return true;
+        {
+            unsigned char ch = static_cast<unsigned char>(s[i]);
+            if (ch < 0x20 || ch == 0x7F) return true;
+        }
         return false;
     };
 
     auto is_absolute = [](const std::string& s)
     {
-        // 必须是 "C:\..." / "C:/..." 或 UNC "\\server\...";
-        // 单独的 "C:ding.wav" 是驱动器相对路径, 会按当前目录解析, 一律不接受。
-        if (s.size() >= 3 && s[1] == ':' && (s[2] == '\\' || s[2] == '/')) return true;
-        if (s.size() >= 2 && s[0] == '\\' && s[1] == '\\') return true;
-        return false;
+        // 只接受本地盘符绝对路径 "C:\..." / "C:/..."；拒绝相对路径、驱动器相对路径("C:ding.wav")
+        // 以及 UNC / 设备路径("\\server\..." / "\\.\...")以防外连 SMB 泄露 NTLM 哈希。
+        if (s.size() < 3) return false;
+        const char drive = s[0];
+        const bool ascii_alpha = (drive >= 'A' && drive <= 'Z') || (drive >= 'a' && drive <= 'z');
+        return ascii_alpha && s[1] == ':' && (s[2] == '\\' || s[2] == '/');
     };
 
     auto take_line = [&]()

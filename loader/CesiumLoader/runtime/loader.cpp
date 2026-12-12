@@ -241,6 +241,8 @@ static DWORD boot_thread_impl()
 
     // 1. 读取 Doorstop 式配置(缺失/损坏时全默认)
     LoaderConfig cfg = load_config(config_path());
+    // 尽早绑定 profile 名称, 让随后安装的 crashdump 与日志会话使用一致的带 profile 后缀文件名。
+    cesium::log::set_profile_name(cfg.profile);
 
     // 2. 控制台在引导线程(非 loader lock)里初始化,避免在 DllMain 环境分配窗口
     if (cfg.consoleEnabled)
@@ -323,7 +325,6 @@ static DWORD boot_thread_impl()
     cesium::runtime::mark_started();
     cesium::runtime::set_config(cfg);
     cesium::runtime::set_forward_enabled(cfg.forwardActivityLog);
-    cesium::log::set_profile_name(cfg.profile);
 
     // 3.4 多 profile(见 profile/profile.h): 把游戏读写账号/存档/回放的目录
     //     %USERPROFILE%\AppData\LocalLow\<company>\<product> 重定向到 profile 目录。
@@ -383,12 +384,18 @@ static DWORD boot_thread_impl()
         log_line("[loader] windowControlEnabled=false, skipping foreground control UDP channel");
     // 3.7.1b 原生音频通道(见 audioctl.h): 编译期总开关 kEnableAudioControl 与配置键
     //        audioControlEnabled 同时为真才启动; 常量留给"整包彻底关掉该通道"的场景。
+    const bool audio_service_enabled = kEnableAudioControl && cfg.audioControlEnabled;
     if (kEnableAudioControl)
     {
         if (cfg.audioControlEnabled)
+        {
             audioctl_start(audioctl_dir());
+        }
         else
+        {
             log_line("[loader] audioControlEnabled=false, skipping native audio service");
+            purge_audio_state_files();
+        }
     }
     else
     {
@@ -451,7 +458,12 @@ static DWORD boot_thread_impl()
     //     il2cpp_defaults.appdomain_class 构造 AppDomain, 在慢盘/冷启动时直接 0xC0000005。
     Il2CppDomain* domain = boot::wait_il2cpp_domain(ga, cfg.domainTimeoutSec);
     if (!domain) { log_line("[loader] il2cpp domain timed out"); return 0; }
-    boot::thread_attach(domain);
+    Il2CppThread* attached_thread = boot::thread_attach(domain);
+    struct ThreadDetachGuard
+    {
+        Il2CppThread* thread;
+        ~ThreadDetachGuard() { boot::thread_detach(thread); }
+    } detach_guard{ attached_thread };
     log_line("[loader] il2cpp runtime ready, waiting for HybridCLR hot update...");
 
     // 3.8 Steam 绕过(见 steamhack.h)。插入点很关键: 必须在 thread_attach 之后
@@ -530,7 +542,7 @@ static DWORD boot_thread_impl()
     set_env_w(L"CESIUM_AUDIO_DIR", audioctl_dir());
     // 原生音频服务的真实状态(0 = 本次没有启动): 托管侧据此直接判定后端不可用,
     // 不去读残留的 port.txt / state.txt 猜"服务可能在跑"。
-    set_env_w(L"CESIUM_AUDIO_ENABLED", kEnableAudioControl ? L"1" : L"0");
+    set_env_w(L"CESIUM_AUDIO_ENABLED", audio_service_enabled ? L"1" : L"0");
     set_env_w(L"CESIUM_LOADER_DIR", loader_root());
     set_env_w(L"CESIUM_GAME_DIR", parent_dir(loader_root()));
 
@@ -711,14 +723,13 @@ static DWORD boot_thread_impl()
         if (it != metas.end() && it->second.hasSidecar && !it->second.enabled)
             disabled.push_back(n);
     }
-    // 按依赖序重建要加载的列表(排除禁用)
+    // 按依赖序重建要加载的列表(排除禁用); 绝不对 to_load 做字典序重排, 否则会破坏依赖拓扑序!
     std::vector<std::string> to_load;
     for (auto& name : ordered)
         if (std::find(disabled.begin(), disabled.end(), name) == disabled.end())
             to_load.push_back(name);
     std::sort(disabled.begin(), disabled.end());
     std::sort(rejected.begin(), rejected.end());
-    std::sort(to_load.begin(), to_load.end());
 
     // ---- mod 报告 ----
     // 布局原则:

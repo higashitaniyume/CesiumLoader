@@ -115,7 +115,16 @@ std::string to_utf8(const std::wstring& w)
 void ensure_parent_dir(const std::wstring& path)
 {
     const size_t pos = path.find_last_of(L"\\/");
-    if (pos != std::wstring::npos) CreateDirectoryW(path.substr(0, pos).c_str(), nullptr);
+    if (pos == std::wstring::npos) return;
+    const std::wstring dir = path.substr(0, pos);
+    for (size_t i = 1; i < dir.size(); ++i)
+    {
+        if (dir[i] != L'\\' && dir[i] != L'/') continue;
+        const std::wstring sub = dir.substr(0, i);
+        if (sub.size() <= 2 && sub.back() == L':') continue;
+        CreateDirectoryW(sub.c_str(), nullptr);
+    }
+    CreateDirectoryW(dir.c_str(), nullptr);
 }
 
 std::shared_ptr<spdlog::logger> make_file_logger(const std::wstring& path)
@@ -395,7 +404,7 @@ void write_detach_raw(const char* msg)
 
     HANDLE f = CreateFileW(g_detach_log_path, FILE_APPEND_DATA,
                            FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
-                           nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+                           nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (f == INVALID_HANDLE_VALUE) return;
     DWORD written = 0;
     WriteFile(f, line, static_cast<DWORD>(pos), &written, nullptr);

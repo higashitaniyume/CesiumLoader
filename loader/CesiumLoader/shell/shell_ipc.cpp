@@ -12,9 +12,12 @@
 
 #include <windows.h>
 
+#include <algorithm>
 #include <atomic>
 #include <string>
 #include <vector>
+
+#pragma comment(lib, "advapi32.lib")
 
 namespace cesium::shell
 {
@@ -25,9 +28,68 @@ namespace
 constexpr DWORD kMaxRequestBytes = 16 * 1024;
 constexpr DWORD kMaxResponseBytes = 512 * 1024;
 constexpr DWORD kPipeBufferBytes = 64 * 1024;
+constexpr DWORD kClientIoTimeoutMs = 5000;
 
 std::atomic<bool> g_ipc_running{false};
 std::atomic<bool> g_ipc_stop{false};
+HANDLE g_ipc_stop_event = nullptr;
+
+// 构造仅允许当前登录用户读写的 Named Pipe 安全描述符，防止同机其他低权/跨会话用户连接。
+struct CurrentUserSecurity
+{
+    SECURITY_ATTRIBUTES sa{};
+    SECURITY_DESCRIPTOR sd{};
+    std::vector<BYTE> acl_buf;
+    bool valid = false;
+
+    CurrentUserSecurity()
+    {
+        HANDLE token = nullptr;
+        if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token)) return;
+
+        DWORD needed = 0;
+        GetTokenInformation(token, TokenUser, nullptr, 0, &needed);
+        if (needed == 0) { CloseHandle(token); return; }
+
+        std::vector<BYTE> user_buf(needed);
+        const BOOL ok = GetTokenInformation(token, TokenUser, user_buf.data(), needed, &needed);
+        CloseHandle(token);
+        if (!ok) return;
+
+        PSID user_sid = reinterpret_cast<TOKEN_USER*>(user_buf.data())->User.Sid;
+        if (!user_sid || !IsValidSid(user_sid)) return;
+
+        const DWORD acl_size = static_cast<DWORD>(sizeof(ACL) + sizeof(ACCESS_ALLOWED_ACE) - sizeof(DWORD) + GetLengthSid(user_sid));
+        acl_buf.resize(acl_size, 0);
+        PACL acl = reinterpret_cast<PACL>(acl_buf.data());
+        if (!InitializeAcl(acl, acl_size, ACL_REVISION)) return;
+        if (!AddAccessAllowedAce(acl, ACL_REVISION, GENERIC_READ | GENERIC_WRITE, user_sid)) return;
+        if (!InitializeSecurityDescriptor(&sd, SECURITY_DESCRIPTOR_REVISION)) return;
+        if (!SetSecurityDescriptorDacl(&sd, TRUE, acl, FALSE)) return;
+
+        sa.nLength = sizeof(sa);
+        sa.lpSecurityDescriptor = &sd;
+        sa.bInheritHandle = FALSE;
+        valid = true;
+    }
+};
+
+// 等待重叠 I/O 完成或停止事件/超时，失败时取消 I/O 防止悬垂 OVERLAPPED。
+bool wait_overlapped(HANDLE pipe, OVERLAPPED& ov, DWORD timeout_ms, DWORD& transferred)
+{
+    transferred = 0;
+    HANDLE waits[2] = { ov.hEvent, g_ipc_stop_event };
+    const DWORD count = (g_ipc_stop_event != nullptr) ? 2u : 1u;
+    const DWORD w = WaitForMultipleObjects(count, waits, FALSE, timeout_ms);
+    if (w == WAIT_OBJECT_0)
+    {
+        return GetOverlappedResult(pipe, &ov, &transferred, FALSE) != FALSE;
+    }
+    CancelIoEx(pipe, &ov);
+    DWORD dummy = 0;
+    GetOverlappedResult(pipe, &ov, &dummy, TRUE);
+    return false;
+}
 
 // 按 UTF-8 码点边界安全截断: 绝不把多字节中文/Emoji 字符拦腰截成非法 UTF-8。
 std::string truncate_utf8_prefix(const std::string& text, size_t max_bytes)
@@ -83,71 +145,110 @@ std::string build_pipe_response(bool ok, const std::string& command, const std::
     return out;
 }
 
-void handle_pipe_client(HANDLE pipe)
+void handle_pipe_client(HANDLE pipe, HANDLE io_event)
 {
     std::string raw;
+    bool oversized = false;
     char buf[4096];
     for (;;)
     {
+        ResetEvent(io_event);
+        OVERLAPPED ov{};
+        ov.hEvent = io_event;
+
         DWORD read = 0;
-        const BOOL ok = ReadFile(pipe, buf, sizeof(buf), &read, nullptr);
+        BOOL ok = ReadFile(pipe, buf, sizeof(buf), &read, &ov);
+        DWORD err = ok ? ERROR_SUCCESS : GetLastError();
+        if (!ok && err == ERROR_IO_PENDING)
+        {
+            if (!wait_overlapped(pipe, ov, kClientIoTimeoutMs, read))
+            {
+                return;
+            }
+            ok = TRUE;
+            err = ERROR_SUCCESS;
+        }
+        else if (!ok && err == ERROR_MORE_DATA)
+        {
+            // synchronous partial message read
+        }
+
         if (read > 0)
         {
-            const size_t avail = raw.size() < kMaxRequestBytes ? (kMaxRequestBytes - raw.size()) : 0;
-            if (avail > 0) raw.append(buf, (std::min)(static_cast<size_t>(read), avail));
+            if (raw.size() + static_cast<size_t>(read) > kMaxRequestBytes)
+            {
+                oversized = true;
+            }
+            else
+            {
+                raw.append(buf, static_cast<size_t>(read));
+            }
         }
         if (ok) break;
-        const DWORD err = GetLastError();
         if (err == ERROR_MORE_DATA)
         {
-            if (raw.size() >= kMaxRequestBytes) break;
+            if (oversized) break;
             continue;
         }
         return;
     }
 
-    std::string cmd = trim(raw);
-    if (!cmd.empty() && cmd[0] == '{')
-    {
-        auto parsed = nlohmann::json::parse(cmd, nullptr, false);
-        if (!parsed.is_discarded() && parsed.is_object() && parsed.contains("cmd") && parsed["cmd"].is_string())
-        {
-            cmd = trim(parsed["cmd"].get<std::string>());
-        }
-    }
-
     std::string resp;
-    if (cmd.empty())
+    if (oversized)
     {
-        resp = build_pipe_response(false, "", {}, "空命令");
+        resp = build_pipe_response(false, "", {}, "请求超过 16 KB 上限，已拒绝");
     }
     else
     {
-        std::vector<std::string> lines;
-        term::begin_capture(&lines);
-        bool exec_ok = true;
-        std::string err_msg;
-        try
+        std::string cmd = trim(raw);
+        if (!cmd.empty() && cmd[0] == '{')
         {
-            commands::handle_line(cmd);
+            auto parsed = nlohmann::json::parse(cmd, nullptr, false);
+            if (!parsed.is_discarded() && parsed.is_object() && parsed.contains("cmd") && parsed["cmd"].is_string())
+            {
+                cmd = trim(parsed["cmd"].get<std::string>());
+            }
         }
-        catch (const std::exception& ex)
-        {
-            exec_ok = false;
-            err_msg = ex.what();
-        }
-        catch (...)
-        {
-            exec_ok = false;
-            err_msg = "未知异常";
-        }
-        term::end_capture();
 
-        resp = build_pipe_response(exec_ok, cmd, lines, err_msg);
+        if (cmd.empty())
+        {
+            resp = build_pipe_response(false, "", {}, "空命令");
+        }
+        else
+        {
+            std::vector<std::string> lines;
+            term::begin_capture(&lines);
+            bool exec_ok = true;
+            std::string err_msg;
+            try
+            {
+                commands::handle_line(cmd);
+            }
+            catch (const std::exception& ex)
+            {
+                exec_ok = false;
+                err_msg = ex.what();
+            }
+            catch (...)
+            {
+                exec_ok = false;
+                err_msg = "未知异常";
+            }
+            term::end_capture();
+
+            resp = build_pipe_response(exec_ok, cmd, lines, err_msg);
+        }
     }
 
+    ResetEvent(io_event);
+    OVERLAPPED wov{};
+    wov.hEvent = io_event;
     DWORD written = 0;
-    WriteFile(pipe, resp.data(), static_cast<DWORD>(resp.size()), &written, nullptr);
+    BOOL wok = WriteFile(pipe, resp.data(), static_cast<DWORD>(resp.size()), &written, &wov);
+    if (!wok && GetLastError() == ERROR_IO_PENDING)
+    {
+        wait_overlapped(pipe, wov, kClientIoTimeoutMs, written);
+    }
     FlushFileBuffers(pipe);
 }
 
@@ -156,33 +257,58 @@ DWORD WINAPI ipc_thread_proc(LPVOID)
     const std::wstring pipe_path = shell_ipc_pipe_name();
     SetEnvironmentVariableW(L"CESIUM_SHELL_PIPE", pipe_path.c_str());
 
+    CurrentUserSecurity sec;
+    HANDLE io_event = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    if (io_event == nullptr)
+    {
+        g_ipc_running.store(false);
+        return 1;
+    }
+
     while (!g_ipc_stop.load())
     {
         HANDLE pipe = CreateNamedPipeW(
             pipe_path.c_str(),
-            PIPE_ACCESS_DUPLEX,
+            PIPE_ACCESS_DUPLEX | FILE_FLAG_OVERLAPPED | FILE_FLAG_FIRST_PIPE_INSTANCE,
             PIPE_TYPE_MESSAGE | PIPE_READMODE_MESSAGE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS,
-            4,
+            1,
             kPipeBufferBytes,
             kPipeBufferBytes,
             0,
-            nullptr);
+            sec.valid ? &sec.sa : nullptr);
 
         if (pipe == INVALID_HANDLE_VALUE)
         {
-            Sleep(500);
+            if (g_ipc_stop_event != nullptr)
+                WaitForSingleObject(g_ipc_stop_event, 500);
+            else
+                Sleep(500);
             continue;
         }
 
-        const BOOL connected = ConnectNamedPipe(pipe, nullptr)
-            ? TRUE
-            : (GetLastError() == ERROR_PIPE_CONNECTED);
+        ResetEvent(io_event);
+        OVERLAPPED cov{};
+        cov.hEvent = io_event;
+        BOOL connected = ConnectNamedPipe(pipe, &cov);
+        if (!connected)
+        {
+            const DWORD err = GetLastError();
+            if (err == ERROR_PIPE_CONNECTED)
+            {
+                connected = TRUE;
+            }
+            else if (err == ERROR_IO_PENDING)
+            {
+                DWORD dummy = 0;
+                connected = wait_overlapped(pipe, cov, INFINITE, dummy) ? TRUE : FALSE;
+            }
+        }
 
         if (connected && !g_ipc_stop.load())
         {
             try
             {
-                handle_pipe_client(pipe);
+                handle_pipe_client(pipe, io_event);
             }
             catch (const std::exception& ex)
             {
@@ -198,6 +324,7 @@ DWORD WINAPI ipc_thread_proc(LPVOID)
         CloseHandle(pipe);
     }
 
+    CloseHandle(io_event);
     cesium::log::write("[lifecycle] Named Pipe IPC stopped");
     g_ipc_running.store(false);
     return 0;
@@ -214,6 +341,10 @@ bool shell_ipc_start()
 {
     if (g_ipc_running.exchange(true)) return true;
     g_ipc_stop.store(false);
+    if (g_ipc_stop_event == nullptr)
+        g_ipc_stop_event = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    else
+        ResetEvent(g_ipc_stop_event);
 
     HANDLE h = CreateThread(nullptr, 0, ipc_thread_proc, nullptr, 0, nullptr);
     if (h == nullptr)
@@ -233,10 +364,8 @@ bool shell_ipc_running()
 void shell_ipc_request_stop()
 {
     g_ipc_stop.store(true);
-    // 唤醒阻塞中的 ConnectNamedPipe
-    const std::wstring pipe_path = shell_ipc_pipe_name();
-    HANDLE wake = CreateFileW(pipe_path.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr, OPEN_EXISTING, 0, nullptr);
-    if (wake != INVALID_HANDLE_VALUE) CloseHandle(wake);
+    if (g_ipc_stop_event != nullptr)
+        SetEvent(g_ipc_stop_event);
 }
 
 } // namespace cesium::shell
