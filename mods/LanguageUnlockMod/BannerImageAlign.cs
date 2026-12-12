@@ -1,31 +1,38 @@
+using System;
 using Google.Protobuf.Collections;
 
 namespace LanguageUnlockMod
 {
-    /// <summary>
-    /// 横幅图片对齐。
-    ///
-    /// <c>BannerInfo.BannerImages</c> 固定 4 个槽位：简中 / 英 / 日 / 繁，
-    /// 游戏按当前语言取对应槽位（<c>GetDataForLanguage(images[1], images[2], images[0], images[3])</c>）。
-    /// 国服只下发了简中横幅图，切到英 / 日 / 繁时游戏会去加载国服没有的 Addressables key，
-    /// 首页横幅出现空图并刷大量 <c>InvalidKeyException</c>。
-    ///
-    /// 这里把三个外语槽位指回简中图：仍显示国服素材，但不再报错、不再空白。
-    /// </summary>
+    /// <summary>横幅与商店推荐图按简 / 英 / 日 / 繁排列，与设置下拉框的顺序不同。</summary>
     internal static class BannerImageAlign
     {
-        internal static int Align(RepeatedField<string> images)
+        private static int Slot(LanguageType language)
         {
-            if (images == null || images.Count < 4) return 0;
+            switch (language)
+            {
+                case LanguageType.SimplifiedChinese: return 0;
+                case LanguageType.English: return 1;
+                case LanguageType.Japanese: return 2;
+                case LanguageType.TraditionalChinese: return 3;
+                default: return -1;
+            }
+        }
 
-            string simplified = images[0];
-            if (string.IsNullOrEmpty(simplified)) return 0;
+        internal static int Align(RepeatedField<string> images,
+            LanguageType nativeLanguage = LanguageType.SimplifiedChinese, Func<string, bool> available = null)
+        {
+            int slot = Slot(nativeLanguage);
+            if (images == null || images.Count < 4 || slot < 0) return 0;
+
+            string fallback = images[slot];
+            if (string.IsNullOrEmpty(fallback)) return 0;
 
             int changed = 0;
-            for (int i = 1; i < 4; i++)
+            for (int i = 0; i < 4; i++)
             {
-                if (images[i] == simplified) continue;
-                images[i] = simplified;
+                string key = images[i];
+                if (key == fallback || (!string.IsNullOrEmpty(key) && available != null && available(key))) continue;
+                images[i] = fallback;
                 changed++;
             }
             return changed;

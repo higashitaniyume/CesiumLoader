@@ -13,8 +13,7 @@ namespace LanguageUnlockMod
     ///   每张表：int32 名称字节数 + UTF-8 名称 | int32 entryCount
     ///   每个条目：int32 id | int32 文本字节数 + UTF-8 文本
     ///
-    /// 只写与简中不同的条目；缺的条目运行期回退到配置表现有的简中文本，
-    /// 所以国服以后新增的卡牌/道具不会变成空白。
+    /// 只写与简中不同的条目。缺失条目回退到客户端原生列。
     /// </summary>
     internal sealed class LanguagePack
     {

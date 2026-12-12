@@ -25,6 +25,36 @@ namespace LanguageUnlockMod.Tests
             Assert.Equal("UT_Banner_1_CN", images[3]);
         }
 
+        [Theory]
+        [InlineData(LanguageType.SimplifiedChinese, "cn")]
+        [InlineData(LanguageType.Japanese, "jp")]
+        [InlineData(LanguageType.English, "en")]
+        [InlineData(LanguageType.TraditionalChinese, "tc")]
+        public void NoCatalogUsesClientSlot(LanguageType native, string expected)
+        {
+            var images = Images("cn", "en", "jp", "tc");
+            Assert.Equal(3, BannerImageAlign.Align(images, native));
+            Assert.All(images, key => Assert.Equal(expected, key));
+            Assert.Equal(0, BannerImageAlign.Align(images, native));
+        }
+
+        [Fact]
+        public void JapanPreservesAvailableTraditionalAndReplacesMissingChineseAndEnglish()
+        {
+            var images = Images("cn", "en", "jp", "tc");
+            Assert.Equal(2, BannerImageAlign.Align(images, LanguageType.Japanese, key => key == "tc" || key == "jp"));
+            Assert.Equal(new[] { "jp", "jp", "jp", "tc" }, images);
+            Assert.Equal(0, BannerImageAlign.Align(Images("cn", "en", "", "tc"), LanguageType.Japanese));
+        }
+
+        [Fact]
+        public void ChinaPreservesAvailableEnglish()
+        {
+            var images = Images("cn", "en", "jp", "");
+            Assert.Equal(2, BannerImageAlign.Align(images, LanguageType.SimplifiedChinese, key => key == "en"));
+            Assert.Equal(new[] { "cn", "en", "cn", "cn" }, images);
+        }
+
         [Fact]
         public void Align_IsIdempotent()
         {

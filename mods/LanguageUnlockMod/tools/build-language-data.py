@@ -1,13 +1,9 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""从国际服客户端生成「多语言支持」模组的数据包。
+"""从国际服正文表、四语界面资源生成「多语言支持」的数据包。
 
-国服客户端只下发简中文本：68 张 STR 表只有简中列，Addressables 目录里也只有
-`Simplified Chinese` 一个 FairyGUI 文案包。本脚本从本机已安装的国际服客户端里取出
-英 / 日 / 繁三份数据，写成模组运行期读取的紧凑格式：
-
-    data/en.pack  data/ja.pack  data/tc.pack     STR 表正文（表名 → id → 文本）
-    data/en.xml   data/ja.xml   data/tc.xml      FairyGUI 界面文案
+    data/{en,ja,tc}.pack    STR 表正文（表名 → id → 文本）
+    data/{zh,en,ja,tc}.xml  FairyGUI 界面文案
 
 用法（默认自动找 Steam 库里的国际服目录）：
 
@@ -31,6 +27,7 @@ except ImportError:  # pragma: no cover - 维护者工具
 LANG_XML_ASSETS = {
     10: ("en", "English"),
     22: ("ja", "Japanese"),
+    40: ("zh", "Simplified Chinese"),
     41: ("tc", "Traditional Chinese"),
 }
 
@@ -191,6 +188,23 @@ def collect_text_assets(root: str):
     return found, scanned
 
 
+def read_zh_bundle(path: str) -> bytes:
+    for obj in UnityPy.load(path).objects:
+        if obj.type.name == "TextAsset":
+            asset = obj.read()
+            if asset.m_Name == LANG_XML_ASSETS[40][1]:
+                raw = asset.m_Script
+                return raw.encode("utf-8", "surrogateescape") if isinstance(raw, str) else raw
+    raise SystemExit("国服 bundle 缺少 Simplified Chinese")
+
+
+def write_xml(out: str, code: str, raw: bytes) -> int:
+    if raw.startswith(b"\xef\xbb\xbf"):
+        raw = raw[3:]
+    with open(os.path.join(out, code + ".xml"), "wb") as f:
+        return f.write(raw)
+
+
 def main() -> int:
     here = os.path.dirname(os.path.abspath(__file__))
     mod_root = os.path.dirname(here)
@@ -200,28 +214,40 @@ def main() -> int:
     parser.add_argument("--int-root", default=None, help="国际服客户端目录（含 AstralParty_INT_Data）")
     parser.add_argument("--out", default=out_dir)
     parser.add_argument("--configs", default=None, help="改用已解包的 STR*.bin 目录（跳过 bundle 扫描）")
-    parser.add_argument("--xml-dir", default=None, help="改用已解包的英/日/繁 XML 目录")
+    parser.add_argument("--xml-dir", default=None, help="改用已解包的四语 XML 目录")
+    parser.add_argument("--zh-bundle", help="用国服 __data 提供简中 XML")
+    parser.add_argument("--zh-only", action="store_true", help="仅从 --zh-bundle 更新 zh.xml")
     args = parser.parse_args()
+    if args.zh_only and not args.zh_bundle:
+        parser.error("--zh-only 需要 --zh-bundle")
+    zh = read_zh_bundle(args.zh_bundle) if args.zh_bundle else None
+    if args.zh_only:
+        os.makedirs(args.out, exist_ok=True)
+        print("zh.xml: %d bytes" % write_xml(args.out, "zh", zh))
+        return 0
 
     if args.int_root is None:
         args.int_root = r"C:\Program Files (x86)\Steam\steamapps\common\Astral Party\8vJXnINT"
 
+    xml_by_lang = {40: zh} if zh is not None else {}
     if args.configs and args.xml_dir:
         tables_by_name = {}
         for entry in os.listdir(args.configs):
             if entry.startswith("STR") and entry.endswith(".bin"):
                 with open(os.path.join(args.configs, entry), "rb") as f:
                     tables_by_name[entry[:-4]] = f.read()
-        xml_by_lang = {}
         for lang, (code, asset) in LANG_XML_ASSETS.items():
+            if lang in xml_by_lang:
+                continue
             with open(os.path.join(args.xml_dir, code + ".xml"), "rb") as f:
                 xml_by_lang[lang] = f.read()
         scanned = 0
     else:
         assets, scanned = collect_text_assets(args.int_root)
         tables_by_name = {n: v for n, v in assets.items() if n.startswith("STR")}
-        xml_by_lang = {}
         for lang, (_, asset) in LANG_XML_ASSETS.items():
+            if lang in xml_by_lang:
+                continue
             if asset not in assets:
                 raise SystemExit("国际服数据里缺少界面文案资源: " + asset)
             xml_by_lang[lang] = assets[asset]
@@ -231,6 +257,10 @@ def main() -> int:
     os.makedirs(args.out, exist_ok=True)
     total_entries = 0
     for lang, (code, _) in LANG_XML_ASSETS.items():
+        size = write_xml(args.out, code, xml_by_lang[lang])
+        if lang == 40:
+            print("zh.xml: %d bytes" % size)
+            continue
         column = {10: FIELD_ENGLISH, 22: FIELD_JAPANESE, 41: FIELD_TRADITIONAL}[lang]
         tables = {}
         for name, blob in tables_by_name.items():
@@ -253,13 +283,10 @@ def main() -> int:
         path = os.path.join(args.out, code + ".pack")
         with open(path, "wb") as f:
             f.write(pack)
-        xml_path = os.path.join(args.out, code + ".xml")
-        with open(xml_path, "wb") as f:
-            f.write(xml_by_lang[lang].lstrip(b"\xef\xbb\xbf"))
         print("%-2s %6d 条 / %d 张表  pack=%d KB  xml=%d KB" % (
             code, sum(len(v) for v in tables.values()), len(tables),
             (len(pack) + 1023) // 1024,
-            (os.path.getsize(xml_path) + 1023) // 1024,
+            (size + 1023) // 1024,
         ))
 
     print("扫描 bundle: %d，输出目录: %s，条目合计 %d" % (scanned, args.out, total_entries))

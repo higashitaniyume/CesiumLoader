@@ -4,6 +4,7 @@
     <TargetFramework>netstandard2.0</TargetFramework>
     <LangVersion>latest</LangVersion>
     <Nullable>disable</Nullable>
+    <Version>1.1.0</Version>
     <AssemblyName>LanguageUnlockMod</AssemblyName>
     <RootNamespace>LanguageUnlockMod</RootNamespace>
   </PropertyGroup>
@@ -42,7 +43,7 @@
     <None Update="LanguageUnlockMod.json">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
-    <!-- 语言数据包: 由 tools\build-language-data.py 从国际服客户端生成 -->
+    <!-- 语言数据包: 由 tools\build-language-data.py 从客户端资源生成 -->
     <None Remove="data\**\*" />
     <Content Include="data\**\*">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>

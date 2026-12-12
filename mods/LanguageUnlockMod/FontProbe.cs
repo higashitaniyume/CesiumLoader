@@ -13,14 +13,15 @@ namespace LanguageUnlockMod
     ///
     /// <c>UIManager.AsyncLoadFonts</c> 里 TMP 字体是 <c>await</c> 的：只要目标语言的某个字体
     /// 资源取不到，登录场景的 <c>AsyncInit</c> 就会抛异常、停在登录界面。切换前先把目标语言的
-    /// 字体全部加载一遍，取不到的条目回退成简中字体字段，保证登录流程不会因为字体中断。
+    /// 字体全部加载一遍，取不到的条目回退成原生字体字段，保证登录流程不会因为字体中断。
     /// </summary>
     internal static class FontProbe
     {
-        internal static async UniTask<int> EnsureAsync(LanguageType language, ModLogger log)
+        internal static async UniTask<int> EnsureAsync(LanguageType language, LanguageType fallbackLanguage, ModLogger log)
         {
             string property = LanguageCodes.FontKeyProperty(language);
-            if (property == null) return 0;
+            string fallbackProperty = LanguageCodes.FontKeyProperty(fallbackLanguage);
+            if (property == null || fallbackProperty == null) return 0;
 
             var config = StaticConfigure.Font;
             if (config == null) return 0;
@@ -44,10 +45,10 @@ namespace LanguageUnlockMod
 
                 if (await CanLoadAsync(key)) continue;
 
-                string fallback = info.LoadedKeyCN;
+                string fallback = Reflective.GetString(info, fallbackProperty);
                 if (string.IsNullOrEmpty(fallback) || !await CanLoadAsync(fallback))
                 {
-                    if (log != null) log.Warn("字体不可用且没有简中回退: " + key);
+                    if (log != null) log.Warn("字体不可用且没有原生回退: " + key);
                     continue;
                 }
 
@@ -67,8 +68,10 @@ namespace LanguageUnlockMod
             {
                 AsyncOperationHandle<UnityEngine.Object> handle =
                     await AddressableHelper.LoadAssetAsync<UnityEngine.Object>(key);
+                if (!handle.IsValid()) return false;
+                bool loaded = handle.Status == AsyncOperationStatus.Succeeded && handle.Result != null;
                 Addressables.Release(handle);
-                return true;
+                return loaded;
             }
             catch
             {

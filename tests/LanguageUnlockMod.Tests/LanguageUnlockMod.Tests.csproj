@@ -26,6 +26,8 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Include="..\..\mods\LanguageUnlockMod\LanguageData.cs" Link="LanguageData.cs" />
+    <Content Include="..\..\mods\LanguageUnlockMod\data\*" Link="data\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <Compile Include="..\..\mods\LanguageUnlockMod\LanguageCodes.cs" Link="LanguageCodes.cs" />
     <Compile Include="..\..\mods\LanguageUnlockMod\LanguagePack.cs" Link="LanguagePack.cs" />
     <Compile Include="..\..\mods\LanguageUnlockMod\Reflective.cs" Link="Reflective.cs" />

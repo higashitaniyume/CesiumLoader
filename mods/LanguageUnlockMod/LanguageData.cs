@@ -7,7 +7,7 @@ using Core;
 namespace LanguageUnlockMod
 {
     /// <summary>
-    /// mod 目录下 data\ 的语言数据：{en|ja|tc}.pack 与 {en|ja|tc}.xml。
+    /// mod 目录下 data\ 的语言数据：{en|ja|tc}.pack 与 {zh|en|ja|tc}.xml。
     /// 只读、按语言缓存；文件缺失时对应语言视为不可用。
     /// </summary>
     internal sealed class LanguageData
@@ -23,11 +23,16 @@ namespace LanguageUnlockMod
 
         internal string Root { get { return _root; } }
 
-        internal bool Has(LanguageType language)
+        internal bool HasXml(LanguageType language)
         {
             string code = LanguageCodes.DataCode(language);
-            if (code == null) return false;
-            return File.Exists(PackPath(code)) && File.Exists(XmlPath(code));
+            return code != null && File.Exists(XmlPath(code));
+        }
+
+        internal bool HasPack(LanguageType language)
+        {
+            string code = LanguageCodes.DataCode(language);
+            return code != null && File.Exists(PackPath(code));
         }
 
         /// <summary>读取（并缓存）正文数据包；失败返回 null。</summary>
@@ -37,7 +42,7 @@ namespace LanguageUnlockMod
             string code = LanguageCodes.DataCode(language);
             if (code == null)
             {
-                error = "简中不需要数据包";
+                error = "不支持的正文语言: " + language;
                 return null;
             }
 
@@ -83,7 +88,7 @@ namespace LanguageUnlockMod
             string code = LanguageCodes.DataCode(language);
             if (code == null)
             {
-                error = "简中不需要文案包";
+                error = "不支持的界面语言: " + language;
                 return null;
             }
 

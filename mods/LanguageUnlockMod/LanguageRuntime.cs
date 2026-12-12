@@ -1,15 +1,20 @@
 using System;
+using System.Collections.Generic;
+using CesiumLoader.SDK.Logging;
 using Core;
+using Cysharp.Threading.Tasks;
+using UnityEngine.AddressableAssets;
+using UnityEngine.ResourceManagement.ResourceLocations;
 
 namespace LanguageUnlockMod
 {
     /// <summary>
     /// 语言切换在游戏侧的落点：
-    ///  - <c>Settings.Languages</c>   设置界面下拉框的数据来源（国服配置里本来就有 4 条）
+    ///  - <c>Settings.Languages</c>   设置界面下拉框的数据来源（客户端配置里本来就有 4 条）
     ///  - <c>Settings.LanguageDict</c> 只被 <c>UIManager.LoadFairyGUIContent</c> 用来找界面文案包
     ///  - <c>TranslationHelper.strings</c> FairyGUI 的界面文案表，由 <c>UIPackage.SetStringsSource</c> 写入
     ///
-    /// 国服没有英 / 日 / 繁的界面文案包，直接切语言会让 <c>LoadFairyGUIContent</c> 抛异常卡在登录。
+    /// 锁区客户端仅有原生语言的界面文案包，直接切语言会让 <c>LoadFairyGUIContent</c> 抛异常卡在登录。
     /// 这里把目标语言的 LanguageDict 条目摘掉：加载函数找不到条目会打一条日志直接 return，
     /// 于是我们自己写入的 TranslationHelper.strings 不会被覆盖，登录流程也不会中断。
     /// </summary>
@@ -53,7 +58,7 @@ namespace LanguageUnlockMod
             }
         };
 
-        /// <summary>补齐国服配置里可能缺失的语言条目与文案（该版本 4 条都在，这里只做兜底）。</summary>
+        /// <summary>补齐客户端配置里可能缺失的语言条目与文案（该版本 4 条都在，这里只做兜底）。</summary>
         internal static void EnsureLanguageEntries(Action<string> warn)
         {
             SettingsConfigure settings = StaticConfigure.Settings;
@@ -116,22 +121,43 @@ namespace LanguageUnlockMod
             }
         }
 
-        /// <summary>
-        /// 摘掉目标语言的界面文案条目。返回是否原本存在（简中条目保持不动）。
-        /// </summary>
-        internal static bool HideLanguageDictionaryEntry(LanguageType language)
+        // 同一时刻只摘除当前外语的条目。切换失败时保留上一种语言的加载状态。
+        private static readonly Dictionary<LanguageType, SettingsLanguageConfigure> Hidden =
+            new Dictionary<LanguageType, SettingsLanguageConfigure>();
+        private static SettingsConfigure _settings;
+
+        internal static bool HideLanguageDictionaryEntry(LanguageType language, LanguageType nativeLanguage)
         {
             SettingsConfigure settings = StaticConfigure.Settings;
-            if (settings == null) return false;
-            if (language == LanguageType.SimplifiedChinese) return false;
+            if (settings == null || language == nativeLanguage) return false;
+            if (!ReferenceEquals(_settings, settings))
+            {
+                RestoreLanguageDictionaryEntry();
+                _settings = settings;
+            }
+            if (!settings.LanguageDict.TryGetValue((int)language, out var entry)) return false;
+            Hidden[language] = entry;
             return settings.LanguageDict.Remove((int)language);
+        }
+
+        internal static void RestoreLanguageDictionaryEntry(LanguageType language = LanguageType.None)
+        {
+            if (_settings == null) return;
+            foreach (var pair in Hidden)
+            {
+                if (language != LanguageType.None && language != pair.Key) continue;
+                int key = (int)pair.Key;
+                if (!_settings.LanguageDict.ContainsKey(key)) _settings.LanguageDict[key] = pair.Value;
+            }
+            if (language == LanguageType.None) Hidden.Clear();
+            else Hidden.Remove(language);
+            if (Hidden.Count == 0) _settings = null;
         }
 
         /// <summary>把目标语言的 FairyGUI 界面文案写进 TranslationHelper。</summary>
         internal static bool ApplyStrings(LanguageData data, LanguageType language, out string error)
         {
             error = null;
-            if (language == LanguageType.SimplifiedChinese) return true;  // 游戏自己会加载简中文案
 
             string xml = data.GetXml(language, out error);
             if (string.IsNullOrEmpty(xml)) return false;
@@ -148,20 +174,53 @@ namespace LanguageUnlockMod
             }
         }
 
-        /// <summary>把首页横幅的外语图片槽位指回国服简中图，避免加载国服没有的资源。</summary>
-        internal static int AlignBannerImages()
+        // 直接查询已初始化的 Addressables 定位器，避免为每个图片键发出加载请求。
+        internal static async UniTask<int> AlignLocalizedImagesAsync(LanguageType nativeLanguage, ModLogger log)
         {
-            BannerConfigure banner = StaticConfigure.Banner;
-            if (banner == null) return 0;
+            await UniTask.Yield();
+            var cache = new Dictionary<string, bool>(StringComparer.Ordinal);
+            bool probeFailed = false;
+            bool Available(string key)
+            {
+                if (cache.TryGetValue(key, out bool found)) return found;
+                if (probeFailed) return false;
+                try
+                {
+                    foreach (var locator in Addressables.ResourceLocators)
+                    {
+                        IList<IResourceLocation> locations;
+                        if (locator.Locate(key, null, out locations) && locations != null && locations.Count > 0)
+                            return cache[key] = true;
+                    }
+                }
+                catch (Exception e)
+                {
+                    probeFailed = true;
+                    log.Warn("无法查询图片目录，回退到原生素材: " + e.Message);
+                }
+                return cache[key] = false;
+            }
 
             int changed = 0;
-            var infos = banner.Infos;
-            for (int i = 0; i < infos.Count; i++)
+            var banner = StaticConfigure.Banner;
+            if (banner != null)
             {
-                BannerInfoConfigure info = infos[i];
-                if (info == null) continue;
-                changed += BannerImageAlign.Align(info.BannerImages);
-                changed += BannerImageAlign.Align(info.BannerImagesSFW);
+                foreach (var info in banner.Infos)
+                {
+                    if (info == null) continue;
+                    changed += BannerImageAlign.Align(info.BannerImages, nativeLanguage, Available);
+                    changed += BannerImageAlign.Align(info.BannerImagesSFW, nativeLanguage, Available);
+                }
+            }
+            var products = StaticConfigure.ProductRecommendation;
+            if (products != null)
+            {
+                foreach (var info in products.Banners)
+                {
+                    if (info == null) continue;
+                    changed += BannerImageAlign.Align(info.BannerImages, nativeLanguage, Available);
+                    changed += BannerImageAlign.Align(info.BannerImagesSfw, nativeLanguage, Available);
+                }
             }
             return changed;
         }
