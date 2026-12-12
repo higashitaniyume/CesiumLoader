@@ -106,8 +106,9 @@ bool name_is_valid(const std::wstring& name)
 // <游戏目录>\<exe 名>_Data
 bool find_data_dir(std::wstring& out)
 {
-    wchar_t exe[MAX_PATH] = {};
-    if (!GetModuleFileNameW(nullptr, exe, MAX_PATH)) return false;
+    wchar_t exe[1024] = {};
+    const DWORD n = GetModuleFileNameW(nullptr, exe, 1024);
+    if (n == 0 || n >= 1024) return false;
 
     const std::wstring exe_path = exe;
     const size_t slash = exe_path.find_last_of(L"\\/");
@@ -180,15 +181,15 @@ bool read_app_info(std::wstring& company, std::wstring& product)
 
 bool local_low_root(std::wstring& out)
 {
-    wchar_t buf[MAX_PATH] = {};
-    DWORD n = GetEnvironmentVariableW(L"USERPROFILE", buf, MAX_PATH);
-    if (n > 0 && n < MAX_PATH)
+    wchar_t buf[1024] = {};
+    DWORD n = GetEnvironmentVariableW(L"USERPROFILE", buf, 1024);
+    if (n > 0 && n < 1024)
     {
         out = std::wstring(buf, n) + L"\\AppData\\LocalLow";
         return true;
     }
-    n = GetEnvironmentVariableW(L"LOCALAPPDATA", buf, MAX_PATH);
-    if (n > 0 && n < MAX_PATH)
+    n = GetEnvironmentVariableW(L"LOCALAPPDATA", buf, 1024);
+    if (n > 0 && n < 1024)
     {
         const std::wstring local = std::wstring(buf, n);
         const size_t slash = local.find_last_of(L"\\/");
@@ -235,7 +236,7 @@ void list_files(const std::wstring& dir, const std::wstring& rel, std::vector<st
         out.push_back(child_rel);
     } while (FindNextFileW(h, &fd));
 
-    CloseHandle(h);
+    FindClose(h);
 }
 
 std::string fmt_seconds(unsigned long long ms)

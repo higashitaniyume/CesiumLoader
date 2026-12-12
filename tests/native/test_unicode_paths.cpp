@@ -9,7 +9,9 @@
 
 #include "../../loader/CesiumLoader/taptap/taptap_path.h"
 #include "../../loader/CesiumLoader/mods/modmeta.h"
+#include "../../loader/CesiumLoader/runtime/il2cpp_safe.h"
 
+#include <nlohmann/json.hpp>
 #include <windows.h>
 
 #include <filesystem>
@@ -147,6 +149,30 @@ int main()
         const auto metas = cesium::read_mods_meta(tmp.root);
         check("modmeta_read_meta_jp", metas.count(jp_id_utf8) == 1 && metas.at(jp_id_utf8).version == "2.0.0",
               "failed to read Japanese-named sidecar json");
+    }
+
+    // 6. il2cpp_safe::wide_to_utf8 代理对与孤立代理测试(输出必须是合法 UTF-8, nlohmann::json 严格 dump 不抛)
+    {
+        const wchar_t surrogate_ok[] = { L'\u5409', L'\u661F', 0xD83C, 0xDF89, 0xD842, 0xDFB7, 0 }; // 吉星🎉𠮷(U+20BB7)
+        const std::string utf8 = cesium_safe::wide_to_utf8(surrogate_ok);
+        const std::string expected = "\xE5\x90\x89\xE6\x98\x9F\xF0\x9F\x8E\x89\xF0\xA0\xAE\xB7";
+        check("il2cpp_wide_to_utf8_surrogates", utf8 == expected, "surrogate pair UTF-8 mismatch");
+
+        bool dumped_ok = false;
+        try
+        {
+            nlohmann::json j = { { "msg", utf8 } };
+            (void)j.dump();
+            dumped_ok = true;
+        }
+        catch (...) {}
+        check("il2cpp_wide_to_utf8_json_strict", dumped_ok, "strict json::dump rejected surrogate UTF-8");
+
+        const wchar_t lone_surrogates[] = { 0xD83C, L'A', 0xDF89, 0 };
+        const std::string lone_utf8 = cesium_safe::wide_to_utf8(lone_surrogates);
+        check("il2cpp_wide_to_utf8_lone_surrogates",
+              lone_utf8 == "\xEF\xBF\xBD" "A" "\xEF\xBF\xBD",
+              "lone surrogates should map to U+FFFD");
     }
 
     std::cout << "  total=" << g_total << " failed=" << g_fail << "\n";

@@ -343,7 +343,7 @@ std::string build_state_json(const Result& r)
     j["error"] = r.error;
     j["checkedAt"] = iso_utc(r.checked_at_unix);
     j["checkedAtUnix"] = static_cast<long long>(r.checked_at_unix);
-    return j.dump(2) + "\n";
+    return j.dump(2, ' ', false, cesium::jsonc::Json::error_handler_t::replace) + "\n";
 }
 
 // 写状态文件 + 刷新内存摘要(两条通道永远同一份事实)。
@@ -867,7 +867,20 @@ void start_ipc()
     const int port = ntohs(bound.sin_port);
     SetEnvironmentVariableW(L"CESIUM_UPDATE_PORT", std::to_wstring(port).c_str());
 
-    std::thread(ipc_loop, socket).detach();
+    std::thread([socket] {
+        try
+        {
+            ipc_loop(socket);
+        }
+        catch (const std::exception& ex)
+        {
+            log_update(std::string("UDP IPC 线程异常退出: ") + ex.what());
+        }
+        catch (...)
+        {
+            log_update("UDP IPC 线程未知异常退出");
+        }
+    }).detach();
 }
 
 } // namespace
@@ -927,14 +940,40 @@ void start(const std::wstring& loader_root, const LoaderConfig& cfg)
         // 每次启动都真的联网检查: 不读上次 state.json 做"有效期判断"。
         // 上次结果仍会在本次请求回来之前被 mod 读到(文件还在), 面板会先显示旧结论、随后刷新。
         log_update("检查更新 (当前 " + current_version() + ", 每次启动检查)");
-        std::thread([] { run_check(); }).detach();
+        std::thread([] {
+            try
+            {
+                run_check();
+            }
+            catch (const std::exception& ex)
+            {
+                log_update(std::string("检查更新线程异常: ") + ex.what());
+            }
+            catch (...)
+            {
+                log_update("检查更新线程未知异常");
+            }
+        }).detach();
     });
 }
 
 void request_check()
 {
     if (!g_settings.enabled) return;
-    std::thread([] { run_check(); }).detach();
+    std::thread([] {
+        try
+        {
+            run_check();
+        }
+        catch (const std::exception& ex)
+        {
+            log_update(std::string("手动检查更新线程异常: ") + ex.what());
+        }
+        catch (...)
+        {
+            log_update("手动检查更新线程未知异常");
+        }
+    }).detach();
 }
 
 Summary summary()

@@ -204,20 +204,51 @@ void log_mci_error(const wchar_t* stage, MCIERROR err, const std::wstring& detai
              L": " + msg + L") " + detail);
 }
 
-MCIERROR open_mci_alias(const std::wstring& wide_path, const std::wstring& alias)
+std::wstring short_path_for_mci(const std::wstring& wide_path)
+{
+    if (wide_path.empty()) return std::wstring();
+    const DWORD need = GetShortPathNameW(wide_path.c_str(), nullptr, 0);
+    if (need == 0) return std::wstring();
+
+    std::wstring short_path(static_cast<size_t>(need), L'\0');
+    const DWORD got = GetShortPathNameW(wide_path.c_str(), &short_path[0], need);
+    if (got == 0 || got >= need) return std::wstring();
+
+    short_path.resize(static_cast<size_t>(got));
+    if (short_path == wide_path) return std::wstring();
+    return short_path;
+}
+
+MCIERROR open_mci_alias_with_path(const std::wstring& path, const std::wstring& alias)
 {
     // Windows 下默认 open "foo.wav" 会选 waveaudio 驱动，而 waveaudio 不支持
     // setaudio volume (err=261) 和 play repeat (err=259)；mpegvideo 支持二者。
-    std::wstring open_cmd = L"open \"" + wide_path + L"\" type mpegvideo alias " + alias;
+    std::wstring open_cmd = L"open \"" + path + L"\" type mpegvideo alias " + alias;
     MCIERROR err = mciSendStringW(open_cmd.c_str(), NULL, 0, NULL);
     if (err == 0) return 0;
 
-    open_cmd = L"open \"" + wide_path + L"\" alias " + alias;
+    open_cmd = L"open \"" + path + L"\" alias " + alias;
     err = mciSendStringW(open_cmd.c_str(), NULL, 0, NULL);
     if (err == 0) return 0;
 
-    open_cmd = L"open \"" + wide_path + L"\" type waveaudio alias " + alias;
+    open_cmd = L"open \"" + path + L"\" type waveaudio alias " + alias;
     return mciSendStringW(open_cmd.c_str(), NULL, 0, NULL);
+}
+
+MCIERROR open_mci_alias(const std::wstring& wide_path, const std::wstring& alias)
+{
+    MCIERROR err = open_mci_alias_with_path(wide_path, alias);
+    if (err == 0) return 0;
+
+    // Windows 旧版 MCI 驱动在路径含非系统 CP_ACP 中文/日文字符或路径过长(部分驱动 >=127 字符)
+    // 时容易直接报 MCIERR_INVALID_FILE(275)；回退 8.3 短路径可绕过此类编码与长度限制。
+    const std::wstring short_path = short_path_for_mci(wide_path);
+    if (!short_path.empty())
+    {
+        MCIERROR short_err = open_mci_alias_with_path(short_path, alias);
+        if (short_err == 0) return 0;
+    }
+    return err;
 }
 
 std::wstring bgm_alias(int slot)

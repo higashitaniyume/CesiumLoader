@@ -29,6 +29,19 @@ constexpr DWORD kPipeBufferBytes = 64 * 1024;
 std::atomic<bool> g_ipc_running{false};
 std::atomic<bool> g_ipc_stop{false};
 
+// 按 UTF-8 码点边界安全截断: 绝不把多字节中文/Emoji 字符拦腰截成非法 UTF-8。
+std::string truncate_utf8_prefix(const std::string& text, size_t max_bytes)
+{
+    if (text.size() <= max_bytes) return text;
+    size_t cut = max_bytes;
+    // 回退所有处于截断点上的续字节 (10xxxxxx)
+    while (cut > 0 && (static_cast<unsigned char>(text[cut]) & 0xC0u) == 0x80u)
+    {
+        --cut;
+    }
+    return text.substr(0, cut);
+}
+
 std::string build_pipe_response(bool ok, const std::string& command, const std::vector<std::string>& lines, const std::string& error = {})
 {
     std::string profile;
@@ -54,7 +67,8 @@ std::string build_pipe_response(bool ok, const std::string& command, const std::
     j["text"] = joined;
     if (!error.empty()) j["error"] = error;
 
-    std::string out = j.dump();
+    // 始终使用 error_handler_t::replace: 日志或托管输出偶发坏字节时用 U+FFFD 替换, 绝不抛 type_error。
+    std::string out = j.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
     if (out.size() > kMaxResponseBytes)
     {
         nlohmann::json truncated;
@@ -63,8 +77,8 @@ std::string build_pipe_response(bool ok, const std::string& command, const std::
         truncated["profile"] = profile;
         truncated["command"] = command;
         truncated["lines"] = nlohmann::json::array({ "响应超过 512 KB 上限，已截断" });
-        truncated["text"] = joined.substr(0, kMaxResponseBytes / 2) + "\n...(truncated)";
-        out = truncated.dump();
+        truncated["text"] = truncate_utf8_prefix(joined, kMaxResponseBytes / 2) + "\n...(truncated)";
+        out = truncated.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
     }
     return out;
 }
@@ -166,7 +180,18 @@ DWORD WINAPI ipc_thread_proc(LPVOID)
 
         if (connected && !g_ipc_stop.load())
         {
-            handle_pipe_client(pipe);
+            try
+            {
+                handle_pipe_client(pipe);
+            }
+            catch (const std::exception& ex)
+            {
+                log_line(std::string("[shell] Named Pipe IPC handler exception: ") + ex.what());
+            }
+            catch (...)
+            {
+                log_line("[shell] Named Pipe IPC handler unknown exception");
+            }
             DisconnectNamedPipe(pipe);
         }
 

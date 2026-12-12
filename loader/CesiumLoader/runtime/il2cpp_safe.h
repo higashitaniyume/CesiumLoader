@@ -155,24 +155,53 @@ inline std::vector<std::string> safe_list_assembly_names(const il2cpp_tbl& t)
     return names;
 }
 
-/// 宽字符 → UTF-8(小工具; 不依赖任何运行时)
+/// 宽字符(UTF-16) → UTF-8(小工具; 不依赖任何运行时, 正确处理代理对与孤立代理)
 inline std::string wide_to_utf8(const wchar_t* w)
 {
     std::string out;
-    for (; w && *w; ++w)
+    if (!w) return out;
+    for (; *w; ++w)
     {
-        uint32_t cp = (uint32_t)*w;
-        if (cp < 0x80) out.push_back((char)cp);
-        else if (cp < 0x800)
+        uint32_t cp = static_cast<uint16_t>(*w);
+        if (cp >= 0xD800u && cp <= 0xDBFFu)
         {
-            out.push_back((char)(0xC0 | (cp >> 6)));
-            out.push_back((char)(0x80 | (cp & 0x3F)));
+            const uint32_t lo = static_cast<uint16_t>(w[1]);
+            if (lo >= 0xDC00u && lo <= 0xDFFFu)
+            {
+                cp = 0x10000u + (((cp - 0xD800u) << 10) | (lo - 0xDC00u));
+                ++w;
+            }
+            else
+            {
+                cp = 0xFFFDu;
+            }
+        }
+        else if (cp >= 0xDC00u && cp <= 0xDFFFu)
+        {
+            cp = 0xFFFDu;
+        }
+
+        if (cp < 0x80u)
+        {
+            out.push_back(static_cast<char>(cp));
+        }
+        else if (cp < 0x800u)
+        {
+            out.push_back(static_cast<char>(0xC0u | (cp >> 6)));
+            out.push_back(static_cast<char>(0x80u | (cp & 0x3Fu)));
+        }
+        else if (cp < 0x10000u)
+        {
+            out.push_back(static_cast<char>(0xE0u | (cp >> 12)));
+            out.push_back(static_cast<char>(0x80u | ((cp >> 6) & 0x3Fu)));
+            out.push_back(static_cast<char>(0x80u | (cp & 0x3Fu)));
         }
         else
         {
-            out.push_back((char)(0xE0 | (cp >> 12)));
-            out.push_back((char)(0x80 | ((cp >> 6) & 0x3F)));
-            out.push_back((char)(0x80 | (cp & 0x3F)));
+            out.push_back(static_cast<char>(0xF0u | (cp >> 18)));
+            out.push_back(static_cast<char>(0x80u | ((cp >> 12) & 0x3Fu)));
+            out.push_back(static_cast<char>(0x80u | ((cp >> 6) & 0x3Fu)));
+            out.push_back(static_cast<char>(0x80u | (cp & 0x3Fu)));
         }
     }
     return out;

@@ -14,6 +14,7 @@
 #include <cctype>
 #include <cstdio>
 #include <cstdlib>
+#include <cwchar>
 #include <filesystem>
 #include <string>
 #include <vector>
@@ -94,8 +95,11 @@ std::vector<std::string> list_mod_ids()
     for (fs::directory_iterator it(mods_dir(), ec), end; !ec && it != end; it.increment(ec))
     {
         const fs::path& p = it->path();
-        if (it->is_directory(ec)) ids.push_back(narrow(p.filename().wstring()));
-        else if (it->is_regular_file(ec) && narrow(p.extension().wstring()) == ".dll")
+        std::error_code entry_ec;
+        if (it->is_directory(entry_ec) && !entry_ec)
+            ids.push_back(narrow(p.filename().wstring()));
+        else if (it->is_regular_file(entry_ec) && !entry_ec &&
+                 _wcsicmp(p.extension().wstring().c_str(), L".dll") == 0)
             ids.push_back(narrow(p.stem().wstring()));   // 旧布局: mods\X.dll
     }
 
@@ -149,7 +153,7 @@ const char* json_type_name(const Json& v)
 // 展示用: 字符串去掉 JSON 引号(路径里的 \\ 不再成对出现), 其它类型保持 JSON 形式。
 std::string display_json(const Json& v)
 {
-    return v.is_string() ? v.get<std::string>() : v.dump();
+    return v.is_string() ? v.get<std::string>() : v.dump(-1, ' ', false, Json::error_handler_t::replace);
 }
 
 std::string quote_json(const std::string& text)

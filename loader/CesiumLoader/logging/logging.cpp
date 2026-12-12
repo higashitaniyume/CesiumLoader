@@ -189,7 +189,13 @@ std::wstring sanitize_profile_label(const std::wstring& raw)
     while (b < e && (name[b] == L' ' || name[b] == L'.' || name[b] == L'_')) ++b;
     while (e > b && (name[e - 1] == L' ' || name[e - 1] == L'.')) --e;
     name = name.substr(b, e - b);
-    if (name.size() > 48) name.resize(48);
+    if (name.size() > 48)
+    {
+        size_t cut = 48;
+        // 避免从 UTF-16 代理对(如 Emoji)中间切断留下孤立高代理
+        if (name[cut - 1] >= 0xD800 && name[cut - 1] <= 0xDBFF) --cut;
+        name.resize(cut);
+    }
     // Empty after sanitize -> no label
     if (name == L"." || name == L".." || name.empty()) return std::wstring();
     return name;

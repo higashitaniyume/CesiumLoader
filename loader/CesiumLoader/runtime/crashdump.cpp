@@ -203,7 +203,14 @@ std::string cmdline_text()
 {
     const wchar_t* cmd = GetCommandLineW();
     std::string text = narrow(cmd);
-    if (text.size() > 400) text = text.substr(0, 400) + "...";
+    if (text.size() > 400)
+    {
+        size_t cut = 400;
+        // 避免从多字节 UTF-8 中文/Emoji 字符中间切断
+        while (cut > 0 && (static_cast<unsigned char>(text[cut]) & 0xC0u) == 0x80u)
+            --cut;
+        text = text.substr(0, cut) + "...";
+    }
     return text;
 }
 
@@ -438,7 +445,7 @@ void write_crash_note(const EXCEPTION_RECORD* rec)
     SYSTEMTIME st{};
     GetLocalTime(&st);
 
-    char head[1024] = {};
+    char head[2048] = {};
     int n = sprintf_s(head,
                       "===== CesiumLoader crash report =====\r\n"
                       "time      : %04d-%02d-%02d %02d:%02d:%02d.%03d\r\n"
@@ -462,16 +469,17 @@ void write_crash_note(const EXCEPTION_RECORD* rec)
         strcat_s(head, detail);
     }
 
-    if (n > 0 && n < (int)sizeof(head) - 512)
+    if (n > 0)
     {
-        char path[512] = {};
+        // 中文路径转 UTF-8 最多占 3 字节/字, 用 1024 字节缓冲避免深层中文路径丢掉 dump 字段。
+        char path[1024] = {};
         const int used = (int)strlen(head);
-        const int room = (int)sizeof(head) - used - 1;
+        const int room = (int)sizeof(head) - used;
         const int written = WideCharToMultiByte(CP_UTF8, 0, g_dump_path, -1, path, (int)sizeof(path) - 1,
                                                 nullptr, nullptr);
-        if (written > 0 && room > 32)
+        if (written > 0 && room > written + 24)
             sprintf_s(head + used, (size_t)room, "dump      : %s\r\n\r\n", path);
-        else
+        else if (room > 4)
             strcat_s(head, "\r\n");
     }
 

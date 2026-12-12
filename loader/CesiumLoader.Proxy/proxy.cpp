@@ -212,8 +212,9 @@ static std::wstring describe_core_file(const std::wstring& path)
 static void log_proxy_problem(const wchar_t* what, unsigned long code,
                               const std::wstring& path, const wchar_t* hint)
 {
-    wchar_t exe[MAX_PATH] = {};
-    if (GetModuleFileNameW(nullptr, exe, MAX_PATH) == 0) return;
+    wchar_t exe[1024] = {};
+    const DWORD exe_n = GetModuleFileNameW(nullptr, exe, 1024);
+    if (exe_n == 0 || exe_n >= 1024) return;
 
     std::wstring exe_dir(exe);
     const size_t cut = exe_dir.find_last_of(L"\\/");
@@ -233,8 +234,9 @@ static void log_proxy_problem(const wchar_t* what, unsigned long code,
 
     std::wstring self_path;
     {
-        wchar_t self[MAX_PATH] = {};
-        if (g_self != nullptr && GetModuleFileNameW(g_self, self, MAX_PATH) != 0) self_path = self;
+        wchar_t self[1024] = {};
+        const DWORD self_n = g_self != nullptr ? GetModuleFileNameW(g_self, self, 1024) : 0;
+        if (self_n > 0 && self_n < 1024) self_path.assign(self, self_n);
     }
 
     wchar_t line[1024] = {};
@@ -288,7 +290,7 @@ static void log_proxy_problem(const wchar_t* what, unsigned long code,
         WideCharToMultiByte(CP_UTF8, 0, text.c_str(), static_cast<int>(text.size()),
                             &utf8[0], n, nullptr, nullptr);
         DWORD written = 0;
-        WriteFile(file, utf8.data(), static_cast<DWORD>(n - 1), &written, nullptr);   // 不写结尾 NUL, 否则 grep 会把日志当二进制
+        WriteFile(file, utf8.data(), static_cast<DWORD>(n), &written, nullptr);   // 按 text.size() 转换本身不含末尾 NUL
     }
     CloseHandle(file);
 }
@@ -306,8 +308,9 @@ static volatile LONG g_core_thread = 0;       // 1 = 后台加载线程已创建
 // 宿主 LoadLibrary, 这条路也符合同一条规则("核心与代理同目录"); 游戏里两者本来就是同一个目录。
 static bool proxy_dir(std::wstring& out)
 {
-    wchar_t self[MAX_PATH] = {};
-    if (GetModuleFileNameW(g_self, self, MAX_PATH) == 0) return false;
+    wchar_t self[1024] = {};
+    const DWORD n = GetModuleFileNameW(g_self, self, 1024);
+    if (n == 0 || n >= 1024) return false;
 
     std::wstring path(self);
     const size_t cut = path.find_last_of(L"\\/");
