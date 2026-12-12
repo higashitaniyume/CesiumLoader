@@ -6,9 +6,74 @@
 
 #include <fstream>
 #include <cstdlib>
+#include <cwchar>
+#include <system_error>
 
 namespace cesium
 {
+
+namespace
+{
+
+// 纯 C++ UTF-16(Windows wchar_t) -> UTF-8: 不依赖系统 ANSI 代码页(CP_ACP),
+// 在 C++17 与 C++20 下返回类型统一为 std::string, 绝不因中文/日文/Emoji 路径抛异常。
+std::string utf8_from_wstring(const std::wstring& w)
+{
+    std::string out;
+    out.reserve(w.size());
+    for (size_t i = 0; i < w.size(); ++i)
+    {
+        uint32_t cp = static_cast<uint16_t>(w[i]);
+        if (cp >= 0xD800 && cp <= 0xDBFF && i + 1 < w.size())
+        {
+            const uint32_t low = static_cast<uint16_t>(w[i + 1]);
+            if (low >= 0xDC00 && low <= 0xDFFF)
+            {
+                cp = 0x10000 + (((cp - 0xD800) << 10) | (low - 0xDC00));
+                ++i;
+            }
+            else
+            {
+                cp = 0xFFFD;
+            }
+        }
+        else if (cp >= 0xD800 && cp <= 0xDFFF)
+        {
+            cp = 0xFFFD;
+        }
+
+        if (cp <= 0x7F)
+        {
+            out.push_back(static_cast<char>(cp));
+        }
+        else if (cp <= 0x7FF)
+        {
+            out.push_back(static_cast<char>(0xC0 | (cp >> 6)));
+            out.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
+        }
+        else if (cp <= 0xFFFF)
+        {
+            out.push_back(static_cast<char>(0xE0 | (cp >> 12)));
+            out.push_back(static_cast<char>(0x80 | ((cp >> 6) & 0x3F)));
+            out.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
+        }
+        else
+        {
+            out.push_back(static_cast<char>(0xF0 | (cp >> 18)));
+            out.push_back(static_cast<char>(0x80 | ((cp >> 12) & 0x3F)));
+            out.push_back(static_cast<char>(0x80 | ((cp >> 6) & 0x3F)));
+            out.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
+        }
+    }
+    return out;
+}
+
+bool has_ext_icase_w(const std::filesystem::path& p, const wchar_t* ext)
+{
+    return _wcsicmp(p.extension().wstring().c_str(), ext) == 0;
+}
+
+} // namespace
 
 // 解析实现见下方 parse_sidecar —— 旧的"在 JSON 文本里按 key 找冒号"的手写扫描器
 // (jval / jstr / jdeps / jbool_opt / jint_opt) 已删除, 改用 nlohmann/json(见 jsonc.h)。
@@ -84,16 +149,17 @@ int semver_compare(const std::string& a, const std::string& b)
 
 std::map<std::string, ModMeta> read_mods_meta(const std::filesystem::path& mods_dir)
 {
+    namespace fs = std::filesystem;
     std::map<std::string, ModMeta> result;
-    // 用 <filesystem> 遍历
+    // 用 <filesystem> 遍历(全程 error_code + 宽字符转 UTF-8, 绝不因非 CP_ACP 路径抛异常)
     std::error_code ec;
-    for (auto& entry : std::filesystem::directory_iterator(mods_dir, ec))
+    for (fs::directory_iterator it(mods_dir, ec), end; !ec && it != end; it.increment(ec))
     {
-        if (ec) break;
-        if (!entry.is_regular_file()) continue;
-        auto p = entry.path();
-        if (p.extension() != ".json") continue;
-        std::string stem = p.stem().string();
+        std::error_code ec2;
+        if (!it->is_regular_file(ec2) || ec2) continue;
+        const auto& p = it->path();
+        if (!has_ext_icase_w(p, L".json")) continue;
+        std::string stem = utf8_from_wstring(p.stem().wstring());
         ModMeta m = parse_sidecar(read_sidecar_text(p));
         if (m.hasSidecar && !m.id.empty()) result[stem] = m;
     }
@@ -108,39 +174,42 @@ std::vector<ModLoc> scan_mods_dir(const std::filesystem::path& mods_dir)
     if (!fs::exists(mods_dir, ec) || ec) return result;
 
     auto add = [&](const std::string& id, const fs::path& dll, const fs::path& sidecar) {
-        if (id.empty() || !fs::exists(dll)) return;
+        std::error_code ec2;
+        if (id.empty() || !fs::exists(dll, ec2) || ec2) return;
         for (auto& m : result)
             if (m.id == id) return;   // 去重(新布局优先, 平铺同名跳过)
         ModLoc loc;
         loc.id = id;
         loc.dll = dll;
-        if (!sidecar.empty() && fs::exists(sidecar)) loc.sidecar = sidecar;
+        std::error_code ec3;
+        if (!sidecar.empty() && fs::exists(sidecar, ec3) && !ec3) loc.sidecar = sidecar;
         result.push_back(std::move(loc));
     };
 
     // 新布局: 遍历 mods 下的子目录, 找 {目录名}.dll (+ 可选 {目录名}.json)
-    for (auto& entry : fs::directory_iterator(mods_dir, ec))
+    for (fs::directory_iterator it(mods_dir, ec), end; !ec && it != end; it.increment(ec))
     {
-        if (ec) break;
-        if (!entry.is_directory()) continue;
-        const auto& p = entry.path();
+        std::error_code ec2;
+        if (!it->is_directory(ec2) || ec2) continue;
+        const auto& p = it->path();
         std::wstring id_w = p.filename().wstring();
         fs::path dll = p / (id_w + L".dll");
-        if (!fs::exists(dll)) continue;   // 文件夹里没有同名 dll, 不是 mod 文件夹
+        if (!fs::exists(dll, ec2) || ec2) continue;   // 文件夹里没有同名 dll, 不是 mod 文件夹
         fs::path sc = p / (id_w + L".json");
-        std::string id = p.filename().string();
+        std::string id = utf8_from_wstring(id_w);
         add(id, dll, sc);
     }
     // 旧布局兼容: mods 根下平铺的 .dll (sidecar 在同目录 {id}.json)
-    for (auto& entry : fs::directory_iterator(mods_dir, ec))
+    ec.clear();
+    for (fs::directory_iterator it(mods_dir, ec), end; !ec && it != end; it.increment(ec))
     {
-        if (ec) break;
-        if (!entry.is_regular_file()) continue;
-        auto p = entry.path();
-        if (p.extension() != ".dll") continue;
+        std::error_code ec2;
+        if (!it->is_regular_file(ec2) || ec2) continue;
+        const auto& p = it->path();
+        if (!has_ext_icase_w(p, L".dll")) continue;
         std::wstring id_w = p.stem().wstring();
         fs::path sc = p.parent_path() / (id_w + L".json");
-        std::string id = p.stem().string();
+        std::string id = utf8_from_wstring(id_w);
         add(id, p, sc);
     }
 

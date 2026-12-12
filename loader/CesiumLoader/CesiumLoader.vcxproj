@@ -198,6 +198,7 @@
     <ClInclude Include="steam\steam_diagnostics.h" />
     <ClInclude Include="steam\steamhack_internal.h" />
     <ClInclude Include="taptap\taptaphack.h" />
+    <ClInclude Include="taptap\taptap_path.h" />
     <ClInclude Include="update\update.h" />
   </ItemGroup>
   <ItemGroup>

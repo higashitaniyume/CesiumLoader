@@ -23,6 +23,7 @@
 
 #include <cstdio>
 #include <cstring>
+#include <exception>
 #include <string>
 #include <wchar.h>
 
@@ -43,6 +44,50 @@ char g_env[kEnvBytes] = {};
 volatile LONG g_env_len = 0;             // 只有 0 或完整长度, 见 publish_environment
 volatile LONG g_dumping = 0;
 bool g_veh = false;                      // 致命异常处理器是否已装(按需转储不需要它)
+bool g_terminate_installed = false;
+std::terminate_handler g_prev_terminate = nullptr;
+
+// CesiumLoader.dll 静态链接 CRT(/MT): 这里的 std::set_terminate 只作用于本 DLL 内部
+// 触发的 std::terminate(如 noexcept 违例、未 join 的 std::thread 或后台 std::thread 未捕获异常),
+// 不会影响宿主 Unity / GameAssembly。用无锁 write_detach_raw 把异常原因留进会话日志, 避免无声退出。
+void on_cesium_terminate() noexcept
+{
+    char msg[512] = {};
+    const char* what = nullptr;
+    try
+    {
+        if (auto ep = std::current_exception())
+        {
+            std::rethrow_exception(ep);
+        }
+    }
+    catch (const std::exception& ex)
+    {
+        what = ex.what();
+    }
+    catch (...)
+    {
+        what = "(non-std::exception)";
+    }
+
+    if (what != nullptr && *what != '\0')
+    {
+        sprintf_s(msg, "[crash] std::terminate invoked in CesiumLoader (tid=%lu): %.380s",
+                  (unsigned long)GetCurrentThreadId(), what);
+    }
+    else
+    {
+        sprintf_s(msg, "[crash] std::terminate invoked in CesiumLoader (tid=%lu, no active exception)",
+                  (unsigned long)GetCurrentThreadId());
+    }
+    cesium::log::write_detach_raw(msg);
+
+    if (g_prev_terminate != nullptr)
+    {
+        g_prev_terminate();
+    }
+    std::abort();
+}
 
 // ---------- 文本小工具(只在正常运行时调用, 可以用堆/标准库) ----------
 
@@ -593,6 +638,12 @@ namespace cesium::crashdump
 
 void install(const LoaderConfig& cfg, bool enabled, bool full_memory)
 {
+    if (!g_terminate_installed)
+    {
+        g_prev_terminate = std::set_terminate(on_cesium_terminate);
+        g_terminate_installed = true;
+    }
+
     // 即使 fatal 转储被关掉也要把目录/dbghelp 准备好 —— 看门狗的按需转储共用这套设施。
     if (!ensure_ready(cfg, full_memory))
     {

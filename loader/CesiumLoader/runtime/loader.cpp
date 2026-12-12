@@ -49,7 +49,10 @@
 #include <fstream>
 #include <cstring>
 #include <cstdio>
+#include <cwchar>
+#include <exception>
 #include <string>
+#include <system_error>
 #include <map>
 
 namespace fs = std::filesystem;
@@ -203,7 +206,31 @@ static void retire_legacy_configs_dir()
              std::to_string(GetLastError()) + "); 它不会被读取, 可手动删除");
 }
 
-static DWORD WINAPI boot_thread(LPVOID)
+// 可选阶段异常隔离: 任何独立绕过/插件阶段抛出 C++ 异常都不应阻断后续引导或带崩游戏进程。
+template <typename Fn>
+static void run_optional_stage(const char* stage_name, Fn&& fn)
+{
+    try
+    {
+        fn();
+    }
+    catch (const std::exception& ex)
+    {
+        console_set_color(LOG_RED);
+        log_line(std::string("[loader] optional stage '") + stage_name +
+                 "' threw C++ exception: " + ex.what() + " (continuing boot)");
+        console_set_color(LOG_DEFAULT);
+    }
+    catch (...)
+    {
+        console_set_color(LOG_RED);
+        log_line(std::string("[loader] optional stage '") + stage_name +
+                 "' threw unknown C++ exception (continuing boot)");
+        console_set_color(LOG_DEFAULT);
+    }
+}
+
+static DWORD boot_thread_impl()
 {
     // 若由 DllMain(DLL_PROCESS_ATTACH) 启动, 先等 loader lock 释放:
     // 进程初始化期间所有 DLL 的 DllMain 通常在几百 ms 内完成, 睡 1500ms 足够避开。
@@ -303,7 +330,7 @@ static DWORD WINAPI boot_thread(LPVOID)
     //     时机: 必须早于游戏自身的文件访问 —— 实测那批访问都在 il2cpp 就绪之后
     //     (≥5s), 这里刚过 loader lock 的 1.5s, 只有进程启动瞬间的 Player.log 会漏。
     //     失败只记日志: profile 配错不应该挡住玩家进游戏。
-    {
+    run_optional_stage("profile", [&] {
         cesium::profile::ProfilePaths paths;
         if (cesium::profile::prepare(cfg.profile, paths) && paths.active)
         {
@@ -320,7 +347,7 @@ static DWORD WINAPI boot_thread(LPVOID)
             else
                 log_line("[profile] profileWindowTitle=false, game window title left unchanged");
         }
-    }
+    });
 
     // 3.5 变速引擎: 在 loader lock 释放后安装 hook(不在 DllMain 里做, 避免
     // ERROR_DLL_INIT_FAILED / 内存竞态)。游戏进程已初始化, hook 生效后
@@ -450,11 +477,13 @@ static DWORD WINAPI boot_thread(LPVOID)
     //     **失败只记日志, 绝不阻止游戏启动** —— 绕过没装上时游戏行为与原版一致。
     if (cfg.steamBypassEnabled || cfg.steamBypassMatchmaking || cfg.steamBypassLobbyQuery)
     {
-        steamhack_install(boot::safe_il2cpp(), cfg.steamBypassEnabled,
-                          cfg.steamBypassRestartCheck, cfg.steamBypassMatchmaking,
-                          cfg.steamBypassLobbyHasValue,
-                          cfg.steamBypassTaskCtorMode, cfg.steamBypassLobbyMethods,
-                          cfg.steamBypassLobbyQuery);
+        run_optional_stage("steamhack", [&] {
+            steamhack_install(boot::safe_il2cpp(), cfg.steamBypassEnabled,
+                              cfg.steamBypassRestartCheck, cfg.steamBypassMatchmaking,
+                              cfg.steamBypassLobbyHasValue,
+                              cfg.steamBypassTaskCtorMode, cfg.steamBypassLobbyMethods,
+                              cfg.steamBypassLobbyQuery);
+        });
     }
     else
     {
@@ -462,15 +491,17 @@ static DWORD WINAPI boot_thread(LPVOID)
     }
 
     // 3.9 TapTap 版绕过(见 taptaphack.h)。与 Steam 版平行插入同一时机点:
-    //     tapTapBypassEnabled = IsLaunchedFromTapTapPC 恒通过(当前只枚举不真正 hook,
-    //                          签名/返回类型未钉死, 避免硬套把 async 状态机打崩, 只记日志);
+    //     tapTapBypassEnabled = 拦截 TapClientStandalone / TapCoreStandalone 的
+    //                           IsLaunchedFromTapTapPC 并返回已完成的 Task<bool>(true);
     //     tapTapBypassRestartCheck = taptap_api.dll 的 TapSDK_RestartAppIfNecessary 恒返回 0;
-    //     tapTapBypassLogin = 登录链 stub(未钉死签名, 目前只记日志/枚举)。
+    //     tapTapBypassLogin = 登录链 stub(预留开关, 目前只记日志)。
     //     **失败只记日志, 绝不阻止游戏启动**。
     if (cfg.tapTapBypassEnabled || cfg.tapTapBypassRestartCheck || cfg.tapTapBypassLogin)
     {
-        taptaphack_install(boot::safe_il2cpp(), cfg.tapTapBypassEnabled,
-                           cfg.tapTapBypassRestartCheck, cfg.tapTapBypassLogin);
+        run_optional_stage("taptaphack", [&] {
+            taptaphack_install(boot::safe_il2cpp(), cfg.tapTapBypassEnabled,
+                               cfg.tapTapBypassRestartCheck, cfg.tapTapBypassLogin);
+        });
     }
     else
     {
@@ -550,8 +581,9 @@ static DWORD WINAPI boot_thread(LPVOID)
     //     默认 false: 走下面 6b 的原生编排(可靠路径)。
     if (cfg.useManagedBootstrap)
     {
-        fs::path bootstrap_path = fs::path(boot) / fs::path(cfg.bootstrapAssembly);
-        if (!fs::exists(bootstrap_path))
+        fs::path bootstrap_path = fs::path(boot) / fs::path(wide_from_utf8(cfg.bootstrapAssembly));
+        std::error_code boot_ec;
+        if (!fs::exists(bootstrap_path, boot_ec) || boot_ec)
         {
             log_line("[loader] bootstrap assembly not found: " + cfg.bootstrapAssembly);
             return 0;
@@ -585,13 +617,16 @@ static DWORD WINAPI boot_thread(LPVOID)
     // (实测: "Serilog.Sinks.File.dll" 按文件名排在 "Serilog.dll" 之前 → 前者必然加载失败)。
     // 这里改成"多轮重试, 直到某一轮没有任何进展": 每轮把能加载的加载掉, 剩下的留到下一轮,
     // 这样任意命名与依赖深度的闭包都能正确加载, 同时失败项会被逐条报告出来。
-    if (fs::exists(sdk))
+    std::error_code sdk_ec;
+    if (fs::exists(sdk, sdk_ec) && !sdk_ec)
     {
         std::vector<fs::path> pending;
-        for (auto& entry : fs::directory_iterator(sdk))
+        for (fs::directory_iterator it(sdk, sdk_ec), end; !sdk_ec && it != end; it.increment(sdk_ec))
         {
-            if (entry.is_regular_file() && _stricmp(entry.path().extension().string().c_str(), ".dll") == 0)
-                pending.push_back(entry.path());
+            std::error_code entry_ec;
+            if (!it->is_regular_file(entry_ec) || entry_ec) continue;
+            if (_wcsicmp(it->path().extension().wstring().c_str(), L".dll") == 0)
+                pending.push_back(it->path());
         }
         std::sort(pending.begin(), pending.end());   // 仅用于保证每轮的顺序确定
 
@@ -603,7 +638,7 @@ static DWORD WINAPI boot_thread(LPVOID)
             std::vector<fs::path> next;
             for (auto& dll : pending)
             {
-                std::string name = dll.stem().string();
+                std::string name = utf8_from_wide(dll.stem().wstring().c_str());
                 std::ifstream in(dll, std::ios::binary);
                 if (!in) { log_line("[loader] SDK " + name + " read failed"); continue; }
                 std::vector<uint8_t> bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
@@ -624,7 +659,7 @@ static DWORD WINAPI boot_thread(LPVOID)
         }
         for (auto& dll : pending)
         {
-            std::string name = dll.stem().string();
+            std::string name = utf8_from_wide(dll.stem().wstring().c_str());
             auto it = last_error.find(name);
             log_line("[loader] SDK " + name + " load failed: " + (it == last_error.end() ? std::string("unknown") : it->second));
         }
@@ -632,9 +667,12 @@ static DWORD WINAPI boot_thread(LPVOID)
 
     // 安装 Windows 原生 AOT 资源拦截钩子(必须在 SDK 加载完成后、mods 入口前安装)。
     // 失败或游戏未含对应模块时只记日志, 绝不阻断后续 mod 加载。
-    cesium::assets::install(boot::safe_il2cpp());
+    run_optional_stage("assets", [&] {
+        cesium::assets::install(boot::safe_il2cpp());
+    });
 
-    if (!fs::exists(mods))
+    std::error_code mods_ec;
+    if (!fs::exists(mods, mods_ec) || mods_ec)
     {
         log_line(L"[loader] mods dir missing/unreadable: " + short_path(mods));
         return 0;
@@ -820,6 +858,33 @@ static DWORD WINAPI boot_thread(LPVOID)
     log_line("[loader] boot thread finished");
     console_set_color(LOG_DEFAULT);
     return 0;
+}
+
+// 引导线程顶层异常边界: Win32 CreateThread 入口绝不能让未捕获 C++ 异常逃逸到
+// RtlUserThreadStart / UnhandledExceptionFilter(否则会被进程内旧 CRT 如 xinput1_3
+// 接管并弹 abort MessageBox 杀死整个游戏进程)。
+static DWORD WINAPI boot_thread(LPVOID)
+{
+    try
+    {
+        return boot_thread_impl();
+    }
+    catch (const std::exception& ex)
+    {
+        console_set_color(LOG_RED);
+        log_line(std::string("[loader] FATAL uncaught C++ exception in boot thread: ") + ex.what());
+        console_set_color(LOG_DEFAULT);
+        cesium::log::flush();
+        return 1;
+    }
+    catch (...)
+    {
+        console_set_color(LOG_RED);
+        log_line("[loader] FATAL uncaught unknown C++ exception in boot thread");
+        console_set_color(LOG_DEFAULT);
+        cesium::log::flush();
+        return 1;
+    }
 }
 
 // ---------- 启动入口(由 exports.cpp 的 maybe_start_boot 调用) ----------

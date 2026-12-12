@@ -223,6 +223,9 @@
     <ClInclude Include="taptap\taptaphack.h">
       <Filter>taptap</Filter>
     </ClInclude>
+    <ClInclude Include="taptap\taptap_path.h">
+      <Filter>taptap</Filter>
+    </ClInclude>
   </ItemGroup>
   <ItemGroup>
     <None Include="platform\version.def">

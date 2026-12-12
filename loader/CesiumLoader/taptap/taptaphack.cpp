@@ -14,12 +14,15 @@
 // 绝不阻止游戏启动。
 
 #include "taptap/taptaphack.h"
+#include "taptap/taptap_path.h"
 
 #include "platform/loader.h"
 
 #include <atomic>
 #include <cstdint>
+#include <cstdio>
 #include <cstring>
+#include <exception>
 #include <string>
 #include <vector>
 #include <filesystem>
@@ -147,6 +150,69 @@ void* find_task_bool_ctor(const cesium_safe::il2cpp_tbl& t, void* cls, void* boo
     return nullptr;
 }
 
+// POD + SEH 安全边界: 把 IL2CPP 构造 Task<bool>(true) 的所有调用隔离在无 C++ 析构对象的
+// 函数里, 防止任何 ABI/布局异常直接带走整个游戏进程。
+struct PodTaskBoolResult
+{
+    void* obj;
+    void* exc;
+    uint32_t gchandle;
+    unsigned long seh_code;
+    int step; // 0=ok, 1=box_failed, 2=alloc_failed, 3=managed_exc
+};
+
+void pod_create_task_bool(const cesium_safe::il2cpp_tbl* t,
+                          void* task_cls,
+                          void* bool_cls,
+                          void* ctor,
+                          PodTaskBoolResult* out)
+{
+    out->obj = nullptr;
+    out->exc = nullptr;
+    out->gchandle = 0;
+    out->seh_code = 0;
+    out->step = 0;
+
+    __try
+    {
+        unsigned char one = 1;
+        void* boxed_true = t->value_box ? t->value_box(bool_cls, &one) : nullptr;
+        if (!boxed_true)
+        {
+            out->step = 1;
+            return;
+        }
+
+        void* obj = t->object_new(task_cls);
+        if (!obj)
+        {
+            out->step = 2;
+            return;
+        }
+
+        void* args[1] = { boxed_true };
+        void* exc = nullptr;
+        t->runtime_invoke(ctor, obj, args, &exc);
+        if (exc)
+        {
+            out->exc = exc;
+            out->step = 3;
+            return;
+        }
+
+        if (t->gchandle_new)
+        {
+            out->gchandle = t->gchandle_new(obj, /*pinned=*/false);
+        }
+        out->obj = obj;
+    }
+    __except (EXCEPTION_EXECUTE_HANDLER)
+    {
+        out->seh_code = GetExceptionCode();
+        out->obj = nullptr;
+    }
+}
+
 // 构造常驻的已完成 Task<bool>(true)。从目标方法的返回类型推导 Task<bool> 的 Il2CppClass,
 // Task<bool> 与 Task<Lobby[]> 共用同一套语义: ctor(Boolean) 之后 await 立刻返回 true。
 // 失败只记日志、返回 false, 由调用方 fail-safe。
@@ -171,48 +237,70 @@ bool ensure_task_true(const cesium_safe::il2cpp_tbl& t, void* sample_method)
     };
     std::string missing;
     for (auto& n : need) if (!n.p) { if (!missing.empty()) missing += ", "; missing += n.n; }
-    if (!missing.empty()) return false;
+    if (!missing.empty())
+    {
+        log_line("[taptaphack] IL2CPP function table missing: " + missing + "; skipping IsLaunchedFromTapTapPC hook");
+        return false;
+    }
 
     void* ret = t.method_get_return_type(sample_method);
-    if (!ret) return false;
+    if (!ret)
+    {
+        log_line("[taptaphack] method_get_return_type returned null; skipping hook");
+        return false;
+    }
     void* tobj = t.type_get_object(ret);
     void* task_cls = tobj ? t.class_from_system_type(tobj) : nullptr;
     const std::string ret_name = t.type_get_name ? cstr_or(t.type_get_name(ret), "(null)") : std::string("(null)");
-    if (!task_cls || ret_name.find("Task") == std::string::npos) return false;
+    if (!task_cls || ret_name.find("Task") == std::string::npos)
+    {
+        log_line("[taptaphack] unexpected return type \"" + ret_name + "\"; skipping hook");
+        return false;
+    }
 
     void* corlib = t.get_corlib();
     void* bool_cls = corlib ? t.class_from_name(corlib, "System", "Boolean") : nullptr;
-    if (!bool_cls) return false;
+    if (!bool_cls)
+    {
+        log_line("[taptaphack] System.Boolean not found in corlib; skipping hook");
+        return false;
+    }
 
     void* ctor = find_task_bool_ctor(t, task_cls, bool_cls);
-    if (!ctor) return false;
+    if (!ctor)
+    {
+        log_line("[taptaphack] Task<bool>::.ctor(Boolean) not found; skipping hook");
+        return false;
+    }
     void* ctor_ptr = method_pointer_of(ctor);
-    if (!ctor_ptr) return false;
+    if (!ctor_ptr)
+    {
+        log_line("[taptaphack] Task<bool>::.ctor(Boolean) methodPointer is null; skipping hook");
+        return false;
+    }
 
-    // box(true)
-    unsigned char one = 1;
-    void* boxed_true = t.value_box ? t.value_box(bool_cls, &one) : nullptr;
-    if (!boxed_true) return false;
-
-    // void* obj = il2cpp_object_new(task_cls); ctor(obj, boxed);
-    void* obj = t.object_new(task_cls);
-    if (!obj) return false;
-    void* args[1] = { boxed_true };
-    void* exc = nullptr;
-    t.runtime_invoke(ctor, obj, args, &exc);
-    if (exc)
+    PodTaskBoolResult res{};
+    pod_create_task_bool(&t, task_cls, bool_cls, ctor, &res);
+    if (res.seh_code != 0)
+    {
+        char buf[32] = {};
+        std::snprintf(buf, sizeof buf, "0x%08lX", res.seh_code);
+        log_line(std::string("[taptaphack] Task<bool> construction raised SEH exception ") + buf + "; skipping hook");
+        return false;
+    }
+    if (res.step == 3 || res.exc != nullptr)
     {
         log_line("[taptaphack] Task<bool> construction raised a managed exception");
         return false;
     }
-
-    if (t.gchandle_new)
+    if (!res.obj)
     {
-        uint32_t gh = t.gchandle_new(obj, /*pinned=*/false);
-        if (gh != 0) g_task_true_gchandle = gh;
+        log_line("[taptaphack] Task<bool> construction failed (step=" + std::to_string(res.step) + ")");
+        return false;
     }
 
-    g_task_true = obj;
+    if (res.gchandle != 0) g_task_true_gchandle = res.gchandle;
+    g_task_true = res.obj;
     g_task_true_class = task_cls;
     g_task_ready = true;
     return true;
@@ -237,18 +325,7 @@ std::wstring taptap_api_path()
     std::wstring exe(buf, n);
     size_t pos = exe.find_last_of(L"\\/");
     std::wstring dir = (pos == std::wstring::npos) ? L"." : exe.substr(0, pos);
-
-    std::error_code ec;
-    for (fs::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec))
-    {
-        std::error_code ec2;
-        if (!it->is_directory(ec2) || ec2) continue;
-        const std::string name = it->path().filename().string();
-        if (name.size() < 5 || name.compare(name.size() - 5, 5, "_Data") != 0) continue;
-        std::wstring cand = it->path().wstring() + L"\\Plugins\\x86_64\\taptap_api.dll";
-        if (fs::exists(cand, ec2)) return cand;
-    }
-    return std::wstring();
+    return cesium::taptap::find_taptap_api_in_dir(dir);
 }
 
 bool install_restart_check()
@@ -256,27 +333,47 @@ bool install_restart_check()
     std::wstring path = taptap_api_path();
     if (path.empty())
     {
-        log_line("[taptaphack] cannot derive the TapTap SDK directory, skipping TapSDK_RestartAppIfNecessary");
+        log_line("[taptaphack] taptap_api.dll not found under *_Data\\Plugins\\x86_64, skipping TapSDK_RestartAppIfNecessary");
         return false;
     }
 
     HMODULE mod = LoadLibraryExW(path.c_str(), nullptr, LOAD_WITH_ALTERED_SEARCH_PATH);
+    DWORD load_err = mod ? 0 : GetLastError();
     if (!mod) mod = GetModuleHandleW(L"taptap_api.dll");
-    if (!mod) return false;
+    if (!mod)
+    {
+        log_line(L"[taptaphack] failed to load taptap_api.dll (" + std::to_wstring(load_err) +
+                 L"), skipping TapSDK_RestartAppIfNecessary: " + path);
+        return false;
+    }
+    log_line(L"[taptaphack] taptap_api.dll loaded: " + path);
 
     void* target = reinterpret_cast<void*>(GetProcAddress(mod, "TapSDK_RestartAppIfNecessary"));
-    if (!target) return false;
+    if (!target)
+    {
+        log_line("[taptaphack] taptap_api.dll does not export TapSDK_RestartAppIfNecessary, skipping");
+        return false;
+    }
 
     if (!ensure_minhook()) return false;
 
-    MH_STATUS st = MH_CreateHookApi(L"taptap_api.dll", "TapSDK_RestartAppIfNecessary",
-                                    (LPVOID)&Hook_RestartApp, (LPVOID*)&g_real_restart);
-    if (st != MH_OK) return false;
+    MH_STATUS st = MH_CreateHook(target, (LPVOID)&Hook_RestartApp, (LPVOID*)&g_real_restart);
+    if (st != MH_OK)
+    {
+        log_line("[taptaphack] MH_CreateHook(TapSDK_RestartAppIfNecessary) failed: " + std::to_string((int)st));
+        return false;
+    }
     st = MH_EnableHook(target);
-    if (st != MH_OK) { MH_RemoveHook(target); return false; }
+    if (st != MH_OK)
+    {
+        log_line("[taptaphack] MH_EnableHook(TapSDK_RestartAppIfNecessary) failed: " + std::to_string((int)st));
+        MH_RemoveHook(target);
+        return false;
+    }
 
     g_restart_target = target;
     g_restart_hooked = true;
+    log_line("[taptaphack] TapSDK_RestartAppIfNecessary hook enabled (always returns 0)");
     return true;
 }
 
@@ -325,65 +422,83 @@ bool taptaphack_install(const cesium_safe::il2cpp_tbl& t,
     log_line("[taptaphack] installing TapTap bypass ...");
     int hooks = 0;
 
-    const std::vector<std::string> kCandidates = {
-        "", "TapTap", "TapSDK", "TapSDK.Core", "TapSDK.Core.Standalone",
-        "TapSDK.Core.Runtime", "TapSDK.Login", "TapSDK.Login.Standalone",
-        "TapSDK.Login.Runtime", "BnSdk", "Platform", "Game", "Client"
-    };
-
-    // 阶段1: IsLaunchedFromTapTapPC 恒通过(两个同名同签名实现都要挂)
-    if (bypass_launched)
+    try
     {
-        MethodHit a = find_method_anywhere(t, "TapClientStandalone", "IsLaunchedFromTapTapPC", kCandidates);
-        MethodHit b = find_method_anywhere(t, "TapCoreStandalone", "IsLaunchedFromTapTapPC", kCandidates);
+        const std::vector<std::string> kCandidates = {
+            "", "TapTap", "TapSDK", "TapSDK.Core", "TapSDK.Core.Standalone",
+            "TapSDK.Core.Runtime", "TapSDK.Login", "TapSDK.Login.Standalone",
+            "TapSDK.Login.Runtime", "BnSdk", "Platform", "Game", "Client"
+        };
 
-        if (a.method)
+        // 阶段1: IsLaunchedFromTapTapPC 恒通过(两个同名同签名实现都要挂)
+        if (bypass_launched)
         {
-            if (install_launched_hook(t, a, 1, &g_launched_task_target_1, &g_launched_method_1))
+            MethodHit a = find_method_anywhere(t, "TapClientStandalone", "IsLaunchedFromTapTapPC", kCandidates);
+            MethodHit b = find_method_anywhere(t, "TapCoreStandalone", "IsLaunchedFromTapTapPC", kCandidates);
+
+            if (a.method)
             {
-                g_launched_hooked_1 = true;
-                hooks++;
-                log_line("[taptaphack] IsLaunchedFromTapTapPC hooked (class=TapClientStandalone, image=" + a.image + ", ns=\"" + a.ns + "\")");
+                if (install_launched_hook(t, a, 1, &g_launched_task_target_1, &g_launched_method_1))
+                {
+                    g_launched_hooked_1 = true;
+                    hooks++;
+                    log_line("[taptaphack] IsLaunchedFromTapTapPC hooked (class=TapClientStandalone, image=" + a.image + ", ns=\"" + a.ns + "\")");
+                }
+            }
+            else
+            {
+                log_line("[taptaphack] IsLaunchedFromTapTapPC not found in TapClientStandalone");
+            }
+
+            if (b.method)
+            {
+                if (install_launched_hook(t, b, 2, &g_launched_task_target_2, &g_launched_method_2))
+                {
+                    g_launched_hooked_2 = true;
+                    hooks++;
+                    log_line("[taptaphack] IsLaunchedFromTapTapPC hooked (class=TapCoreStandalone, image=" + b.image + ", ns=\"" + b.ns + "\")");
+                }
+            }
+            else
+            {
+                log_line("[taptaphack] IsLaunchedFromTapTapPC not found in TapCoreStandalone");
             }
         }
         else
         {
-            log_line("[taptaphack] IsLaunchedFromTapTapPC not found in TapClientStandalone");
+            log_line("[taptaphack] tapTapBypassEnabled=false, skipping IsLaunchedFromTapTapPC (game behaves as vanilla)");
         }
 
-        if (b.method)
+        // 阶段2: TapSDK_RestartAppIfNecessary 恒 0
+        if (bypass_restart_check)
         {
-            if (install_launched_hook(t, b, 2, &g_launched_task_target_2, &g_launched_method_2))
-            {
-                g_launched_hooked_2 = true;
-                hooks++;
-                log_line("[taptaphack] IsLaunchedFromTapTapPC hooked (class=TapCoreStandalone, image=" + b.image + ", ns=\"" + b.ns + "\")");
-            }
+            if (install_restart_check()) hooks++;
         }
-        else
+
+        // login stubs: 签名未钉死, 仅留开关与日志(实证后实现)。
+        if (bypass_login)
         {
-            log_line("[taptaphack] IsLaunchedFromTapTapPC not found in TapCoreStandalone");
+            log_line("[taptaphack] tapTapBypassLogin=true but login stubs are not implemented yet; logged only");
         }
     }
-    else
+    catch (const std::exception& ex)
     {
-        log_line("[taptaphack] tapTapBypassEnabled=false, skipping IsLaunchedFromTapTapPC (game behaves as vanilla)");
+        log_line(std::string("[taptaphack] unexpected C++ exception while installing TapTap bypass: ") + ex.what());
     }
-
-    // 阶段2: TapSDK_RestartAppIfNecessary 恒 0
-    if (bypass_restart_check)
+    catch (...)
     {
-        if (install_restart_check()) hooks++;
-    }
-
-    // login stubs: 签名未钉死, 仅留开关与日志(实证后实现)。
-    if (bypass_login)
-    {
-        log_line("[taptaphack] tapTapBypassLogin=true but login stubs are not implemented yet; logged only");
+        log_line("[taptaphack] unexpected unknown C++ exception while installing TapTap bypass");
     }
 
     g_hook_count = hooks;
-    log_line("[taptaphack] done: enabled " + std::to_string(hooks) + " hook(s)");
+    if (hooks == 0)
+    {
+        log_line("[taptaphack] done: enabled 0 hook(s) (no TapTap SDK detected in this client)");
+    }
+    else
+    {
+        log_line("[taptaphack] done: enabled " + std::to_string(hooks) + " hook(s)");
+    }
     return hooks > 0;
 }
 
