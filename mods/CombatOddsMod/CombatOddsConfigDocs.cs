@@ -219,6 +219,11 @@ namespace CombatOddsMod
                 "在棋盤怪物資訊條與戰鬥面板顯示擊敗該怪物可獲得的星幣數（含小偷/大盜 Buff 額外星幣）。",
                 "Show the Star Coins earned from defeating each monster on its board bar and in the battle panel (including Thief/Bandit bonus coins).",
                 "盤面のモンスター情報バーと戦闘パネルに撃破時の獲得スターコイン数を表示します（泥棒／大泥棒のバフ追加分も含む）。"));
+            changed |= config.Describe("ShowOfflineTeammate", D(
+                "队友掉线时将左侧头像显示为黑白、压暗名字并在头像下缘显示「离线」标记，重连后自动恢复。",
+                "隊友斷線時將左側頭像顯示為黑白、壓暗名字並在頭像下緣顯示「離線」標記，重連後自動恢復。",
+                "When a teammate disconnects, show their side portrait in grayscale, dim their name, and display an OFFLINE badge at the bottom of the portrait; restores automatically on reconnect.",
+                "味方が切断した時、左側アイコンをモノクロ化して名前を暗くし、アイコン下端に「オフライン」バッジを表示します（再接続で自動復帰）。"));
             return changed;
         }
 

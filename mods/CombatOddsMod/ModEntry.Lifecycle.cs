@@ -40,6 +40,7 @@ namespace CombatOddsMod
             try { _monsterCooldown?.Dispose(); } catch { }
             try { _monsterKillGold?.Dispose(); } catch { }
             try { _handCount?.Dispose(); } catch { }
+            try { _offlineTeammate?.Dispose(); } catch { }
             try { _handOdds?.Dispose(); } catch { }
             try { _megasDamage?.Dispose(); } catch { }
             try { _zhaoPursuit?.Dispose(); } catch { }
@@ -50,6 +51,7 @@ namespace CombatOddsMod
             _monsterCooldown = null;
             _monsterKillGold = null;
             _handCount = null;
+            _offlineTeammate = null;
             _handOdds = null;
             _megasDamage = null;
             _zhaoPursuit = null;

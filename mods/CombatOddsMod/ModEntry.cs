@@ -70,6 +70,7 @@ namespace CombatOddsMod
         private static MonsterCooldownOverlay _monsterCooldown;
         private static MonsterKillGoldOverlay _monsterKillGold;
         private static HandCountOverlay _handCount;
+        private static OfflineTeammateOverlay _offlineTeammate;
         private static MegasBombardmentOverlay _megasDamage;
         private static ZhaoPursuitOverlay _zhaoPursuit;
         private static PlayerAttrOverlay _playerAttrOverlay;
@@ -158,6 +159,7 @@ namespace CombatOddsMod
                     _cfg.MonsterCdOffsetX      = c.GetDouble("MonsterCdOffsetX", d.MonsterCdOffsetX);
                     _cfg.MonsterCdOffsetY      = c.GetDouble("MonsterCdOffsetY", d.MonsterCdOffsetY);
                     _cfg.ShowMonsterKillGold   = c.GetBool("ShowMonsterKillGold", d.ShowMonsterKillGold);
+                    _cfg.ShowOfflineTeammate   = c.GetBool("ShowOfflineTeammate", d.ShowOfflineTeammate);
                     // Debug 构建(deploy-combatodds.ps1 部署的那份)默认打开 CD 明细日志, 免去改配置。
 #if COMBATODDS_DEBUG_PROBES
                     _cfg.LogCdDetail       = c.GetBool("LogCdDetail", true);
@@ -171,6 +173,7 @@ namespace CombatOddsMod
                         !c.Has("ShowMegasDamage") || !c.Has("MegasDamageOffsetX") || !c.Has("PlayerAttrOffsetX") ||
                         !c.Has("ShowMonsterSkillCooldown") || !c.Has("ShowMonsterCdForAllMonsters") ||
                         !c.Has("ShowMonsterKillGold") ||
+                        !c.Has("ShowOfflineTeammate") ||
                         !c.Has("ShowZhaoPursuit") || !c.Has("ZhaoPursuitOffsetX")))
                     {
                         c.Set("Enabled", _cfg.Enabled);
@@ -211,6 +214,7 @@ namespace CombatOddsMod
                         c.Set("MonsterCdOffsetX", _cfg.MonsterCdOffsetX);
                         c.Set("MonsterCdOffsetY", _cfg.MonsterCdOffsetY);
                         c.Set("ShowMonsterKillGold", _cfg.ShowMonsterKillGold);
+                        c.Set("ShowOfflineTeammate", _cfg.ShowOfflineTeammate);
                         c.Set("LogCdDetail", _cfg.LogCdDetail);
                         if (!c.SaveIfDirty()) SdkLog.Warn("CombatOdds", "配置未能保存，请检查 mod 目录写入权限。");
                     }
@@ -262,6 +266,10 @@ namespace CombatOddsMod
             {
                 _handCount.SetEnabled(_cfg.ShowHandCount);
                 _handCount.SetLogDetail(_cfg.LogHandDetail);
+            }
+            if (_offlineTeammate != null)
+            {
+                _offlineTeammate.SetEnabled(_cfg.ShowOfflineTeammate);
             }
             if (_megasDamage != null)
             {
@@ -359,6 +367,15 @@ namespace CombatOddsMod
                 _handCount.Start();
             }
             catch (Exception e) { SdkLog.Warn("CombatOdds", "手牌计数覆盖层初始化失败: " + e.Message); }
+
+            // 左侧 HUD 队友掉线提示(头像黑白 + 头像下缘「离线」小条 + 名字压暗, 重连自动恢复)。
+            try
+            {
+                _offlineTeammate = new OfflineTeammateOverlay();
+                _offlineTeammate.SetEnabled(_cfg.ShowOfflineTeammate);
+                _offlineTeammate.Start();
+            }
+            catch (Exception e) { SdkLog.Warn("CombatOdds", "离线队友头像提示初始化失败: " + e.Message); }
 
             // 主 HUD 攻击力加成(星币锤/手电筒/美工刀): 在左下角攻击力右侧显示, 可悬浮看明细。
             try

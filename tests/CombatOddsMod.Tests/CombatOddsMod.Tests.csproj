@@ -37,6 +37,8 @@
     <Compile Include="..\..\mods\CombatOddsMod\SkillCooldownText.cs" Link="SkillCooldownText.cs" />
     <!-- 玩家头像侧边原生胶囊的布局与状态分色纯逻辑。 -->
     <Compile Include="..\..\mods\CombatOddsMod\PlayerSideHudStyle.cs" Link="PlayerSideHudStyle.cs" />
+    <!-- 队友离线头像提示的阵营判定、多语言文案与小条布局纯逻辑。 -->
+    <Compile Include="..\..\mods\CombatOddsMod\OfflineTeammateRules.cs" Link="OfflineTeammateRules.cs" />
     <!-- 回调链包装策略(纯逻辑: 只装一次、包装捕获原始委托, 零游戏依赖)。 -->
     <Compile Include="..\..\mods\CombatOddsMod\HookChain.cs" Link="HookChain.cs" />
     <!-- 剩余手牌数的取值口径与图标地址解析(纯逻辑, 零游戏依赖)。 -->

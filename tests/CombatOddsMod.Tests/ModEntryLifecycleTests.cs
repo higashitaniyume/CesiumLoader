@@ -52,7 +52,7 @@ namespace CombatOddsMod
         private static CombatOddsConfig _cfg;
         private static LifecycleContext _ctx;
         private static LifecycleOwner _overlay, _hudBonus, _skillCooldown, _monsterCooldown,
-            _monsterKillGold, _handCount, _megasDamage, _zhaoPursuit, _playerAttrOverlay, _handOdds;
+            _monsterKillGold, _handCount, _offlineTeammate, _megasDamage, _zhaoPursuit, _playerAttrOverlay, _handOdds;
         private static object _lastBattle;
         private static long _abyssBattleId, _foxBattleId;
         private static int _abyssBaselineLayers, _foxBaselineLayers;
@@ -82,7 +82,7 @@ namespace CombatOddsMod
             _overlay = new LifecycleOwner(); _hudBonus = new LifecycleOwner();
             _skillCooldown = new LifecycleOwner(); _monsterCooldown = new LifecycleOwner();
             _monsterKillGold = new LifecycleOwner();
-            _handCount = new LifecycleOwner(); _megasDamage = new LifecycleOwner();
+            _handCount = new LifecycleOwner(); _offlineTeammate = new LifecycleOwner(); _megasDamage = new LifecycleOwner();
             _zhaoPursuit = new LifecycleOwner();
             _playerAttrOverlay = new LifecycleOwner();
             _handOdds = new LifecycleOwner();
@@ -95,7 +95,7 @@ namespace CombatOddsMod
             _lastAshDiagnostic[1] = "test";
             _lastDamagePruneTime = 1f;
             return new[] { _overlay, _hudBonus, _skillCooldown, _monsterCooldown,
-                _monsterKillGold, _handCount, _megasDamage, _zhaoPursuit, _playerAttrOverlay, _handOdds };
+                _monsterKillGold, _handCount, _offlineTeammate, _megasDamage, _zhaoPursuit, _playerAttrOverlay, _handOdds };
         }
 
         private static void UnbindAtk() => _atkBound = false;
@@ -111,7 +111,7 @@ namespace CombatOddsMod
         internal static bool ConfigApplyPending => _configApplyPending;
         internal static void EndLifecycleTest() => Cleanup();
         internal static bool LifecycleReferencesCleared => _ctx == null && _overlay == null && _hudBonus == null &&
-            _skillCooldown == null && _monsterCooldown == null && _monsterKillGold == null && _handCount == null && _megasDamage == null &&
+            _skillCooldown == null && _monsterCooldown == null && _monsterKillGold == null && _handCount == null && _offlineTeammate == null && _megasDamage == null &&
             _zhaoPursuit == null && _playerAttrOverlay == null && _handOdds == null && _lastBattle == null &&
             _abyssBattleId == -1 && _abyssBaselineLayers == -1 && _foxBattleId == -1 && _foxBaselineLayers == -1 &&
             _hud == null && _lastLogged == null && _lastAtkBonusLog == null &&
