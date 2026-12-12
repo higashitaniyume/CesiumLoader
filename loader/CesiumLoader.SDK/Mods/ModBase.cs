@@ -49,6 +49,8 @@ namespace CesiumLoader.SDK.Mods
         /// <param name="tag">日志来源标签。</param>
         public static void Run(Action init, Action tick = null, int delayMs = 30000, string tag = "MOD")
         {
+            if (ModHost.IsQuitting) return;
+            ModHost.EnsureQuitHookInstalled();
             ModContext ctx = null;
             try { ctx = RegisterLegacyCallbacks(init, tick); } catch { }
             string bootId = ctx != null ? ctx.ModId : (string.IsNullOrEmpty(tag) ? "MOD" : tag);
@@ -79,6 +81,11 @@ namespace CesiumLoader.SDK.Mods
                 else
                 {
                     BootCoordinator.NotifyModsInitializing();
+                }
+                if (ModHost.IsQuitting)
+                {
+                    BootCoordinator.MarkModInitialized(bootId);
+                    return;
                 }
                 SdkLog.Write(tag, "启动门结束, 开始初始化");
 
@@ -116,11 +123,11 @@ namespace CesiumLoader.SDK.Mods
                 // 事件驱动: 无 tick = init 完成后结束, 不空转
                 if (tick == null) return;
 
-                while (true)
+                while (!ModHost.IsQuitting)
                 {
                     try { tick(); }
                     catch (Exception e) { SdkLog.Write(tag, "tick 异常: " + e.Message); }
-                    await UniTask.Delay(1000);
+                    await UniTask.Delay(1000, ignoreTimeScale: true);
                 }
             }
             catch (Exception e)

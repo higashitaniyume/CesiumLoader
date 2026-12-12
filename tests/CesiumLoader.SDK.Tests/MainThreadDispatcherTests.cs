@@ -206,5 +206,28 @@ namespace CesiumLoader.SDK.Tests
             Assert.Equal(1000, dispatcher.Drain());
             Assert.Equal(1000, executed);
         }
+
+        [Fact]
+        public void Drain_RecursivePost_DoesNotLoopInfinitelyInSingleFrame()
+        {
+            var dispatcher = new MainThreadDispatcher(() => true);
+            int calls = 0;
+
+            void Recursive()
+            {
+                calls++;
+                if (calls < 10) dispatcher.Post(Recursive);
+            }
+
+            dispatcher.Post(Recursive);
+
+            // 单次 Drain 只处理本帧起始时已在队列中的项，递归新 Post 的项留到下一帧
+            Assert.Equal(1, dispatcher.Drain());
+            Assert.Equal(1, calls);
+            Assert.Equal(1, dispatcher.PendingCount);
+
+            Assert.Equal(1, dispatcher.Drain());
+            Assert.Equal(2, calls);
+        }
     }
 }

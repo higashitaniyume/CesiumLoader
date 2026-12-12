@@ -51,8 +51,8 @@ namespace CesiumLoader.SDK.Assets
         [ThreadStatic] private static int _audioDispatchDepth;
         [ThreadStatic] private static bool _inTextureDispatch;
 
-        private static bool _runtimeHooksAttached;
-        private static bool _nativeHooksActive;
+        private static volatile bool _runtimeHooksAttached;
+        private static volatile bool _nativeHooksActive;
 
         // 反射缓存
         private static bool _texMethodsResolved;
@@ -61,7 +61,7 @@ namespace CesiumLoader.SDK.Assets
         private static FieldInfo _cachedTextureDictField;
         private static MethodInfo _loaderExternalSuccess;
 
-        private static bool _audioMapBuilt;
+        private static volatile bool _audioMapBuilt;
         private static Dictionary<uint, int> _wwiseIdToConfigId;
         private static HashSet<uint> _bgmWwiseEventIds;
 
@@ -89,6 +89,7 @@ namespace CesiumLoader.SDK.Assets
             public GameObject Host;
             public MeshRenderer Renderer;
             public Component Controller;
+            public Material OwnedMaterial;
         }
 
         private static GameObject _customUsmBridgeRoot;
@@ -164,23 +165,27 @@ namespace CesiumLoader.SDK.Assets
         public static void EnsureRuntimeHooks()
         {
             if (_runtimeHooksAttached) return;
-            try
+            lock (_gate)
             {
-                Type hooks = RuntimeAssemblyService.FindType("__CesiumAssetHooks");
-                if (hooks == null) return;
+                if (_runtimeHooksAttached) return;
+                try
+                {
+                    Type hooks = RuntimeAssemblyService.FindType("__CesiumAssetHooks");
+                    if (hooks == null) return;
 
-                BindField(hooks, "OnTextureLoad", (Func<string, object, object, bool>)DispatchTextureLoad);
-                BindField(hooks, "OnTextureLoaded", (Func<string, object, object>)DispatchTextureLoaded);
-                BindField(hooks, "OnAudioSendEvent", (Func<int, object, uint, Action<int, int>, bool>)DispatchAudioSendEvent);
-                BindField(hooks, "OnVideoSetAsset", (Func<object, object, int, bool>)DispatchVideoSetAsset);
-                BindField(hooks, "OnCardRendered", (Action<object, object>)DispatchCardRendered);
+                    BindField(hooks, "OnTextureLoad", (Func<string, object, object, bool>)DispatchTextureLoad);
+                    BindField(hooks, "OnTextureLoaded", (Func<string, object, object>)DispatchTextureLoaded);
+                    BindField(hooks, "OnAudioSendEvent", (Func<int, object, uint, Action<int, int>, bool>)DispatchAudioSendEvent);
+                    BindField(hooks, "OnVideoSetAsset", (Func<object, object, int, bool>)DispatchVideoSetAsset);
+                    BindField(hooks, "OnCardRendered", (Action<object, object>)DispatchCardRendered);
 
-                _runtimeHooksAttached = true;
-                SdkLog.Info(Tag, "已绑定 __CesiumAssetHooks 运行时 IL 桩点");
-            }
-            catch (Exception ex)
-            {
-                SdkLog.Debug(Tag, "绑定 __CesiumAssetHooks 时发生异常: " + ex.Message);
+                    _runtimeHooksAttached = true;
+                    SdkLog.Info(Tag, "已绑定 __CesiumAssetHooks 运行时 IL 桩点");
+                }
+                catch (Exception ex)
+                {
+                    SdkLog.Debug(Tag, "绑定 __CesiumAssetHooks 时发生异常: " + ex.Message);
+                }
             }
         }
 
@@ -893,15 +898,19 @@ namespace CesiumLoader.SDK.Assets
         private static void EnsureAudioEventMap()
         {
             if (_audioMapBuilt) return;
-            try
+            lock (_gate)
             {
-                var staticCfg = RuntimeAssemblyService.FindType("StaticConfigure");
-                var audioProp = staticCfg?.GetProperty("Audio", BindingFlags.Public | BindingFlags.Static);
-                var audioCfg = audioProp?.GetValue(null, null);
-                if (audioCfg == null) return;
-                LoadAudioEventMapFromConfig(audioCfg);
+                if (_audioMapBuilt) return;
+                try
+                {
+                    var staticCfg = RuntimeAssemblyService.FindType("StaticConfigure");
+                    var audioProp = staticCfg?.GetProperty("Audio", BindingFlags.Public | BindingFlags.Static);
+                    var audioCfg = audioProp?.GetValue(null, null);
+                    if (audioCfg == null) return;
+                    LoadAudioEventMapFromConfig(audioCfg);
+                }
+                catch { }
             }
-            catch { }
         }
 
         internal static bool TryBuildAudioEventMap(object audioCfg, out Dictionary<uint, int> wwiseToConfig, out HashSet<uint> bgmEvents)
@@ -1139,6 +1148,12 @@ namespace CesiumLoader.SDK.Assets
                 catch { }
                 try
                 {
+                    if (b.OwnedMaterial != null)
+                        UnityEngine.Object.Destroy(b.OwnedMaterial);
+                }
+                catch { }
+                try
+                {
                     if (b.Host != null)
                         UnityEngine.Object.Destroy(b.Host);
                 }
@@ -1198,7 +1213,8 @@ namespace CesiumLoader.SDK.Assets
                 UsmPath = usmPath,
                 Host = host,
                 Renderer = renderer,
-                Controller = controller
+                Controller = controller,
+                OwnedMaterial = ctrlMat
             };
             _customUsmBridges[usmPath] = bridge;
             SdkLog.Info(Tag, $"已创建常驻 USM 解码桥: {usmPath}");
@@ -1271,9 +1287,18 @@ namespace CesiumLoader.SDK.Assets
 
                 if (needNewMat)
                 {
+                    bool prevWasCustom = !string.IsNullOrEmpty(targetGraph.VideoKey)
+                        && targetGraph.VideoKey.StartsWith("CP_USM:", StringComparison.Ordinal);
+                    Material oldMat = prevWasCustom ? cardMat : null;
+
                     cardMat = new Material(bridgeMat);
                     targetGraph.shape.graphics.material = cardMat;
                     targetGraph.VideoKey = trackingKey;
+
+                    if (oldMat != null && !ReferenceEquals(oldMat, cardMat))
+                    {
+                        try { UnityEngine.Object.Destroy(oldMat); } catch { }
+                    }
                 }
                 else
                 {
@@ -1339,7 +1364,12 @@ namespace CesiumLoader.SDK.Assets
                 graph.VideoKey = null;
                 if (graph.shape?.graphics != null)
                 {
+                    Material oldMat = graph.shape.graphics.material;
                     graph.shape.graphics.material = null;
+                    if (oldMat != null)
+                    {
+                        try { UnityEngine.Object.Destroy(oldMat); } catch { }
+                    }
                     if (graph.shape.graphics.meshRenderer != null)
                         graph.shape.graphics.meshRenderer.enabled = false;
                 }

@@ -36,6 +36,7 @@ namespace CesiumLoader.SDK.Configuration
         private static readonly object _cacheLock = new object();
 
         private readonly object _lock = new object();
+        private readonly object _ioLock = new object();
         private Dictionary<string, object> _data = new Dictionary<string, object>(StringComparer.Ordinal);
         private bool _dirty;
         private string _lastLoadedText;
@@ -260,13 +261,17 @@ namespace CesiumLoader.SDK.Configuration
             catch { return false; }
         }
 
-        /// <summary>读值, 失败返回 false。</summary>
+        /// <summary>读值, 键不存在或类型转换失败均返回 false。</summary>
         public bool TryGet<T>(string key, out T value)
         {
             value = default(T);
-            if (string.IsNullOrEmpty(key) || !Has(key)) return false;
-            value = Get<T>(key, default(T));
-            return true;
+            if (string.IsNullOrEmpty(key)) return false;
+            object raw;
+            lock (_lock)
+            {
+                if (!_data.TryGetValue(key, out raw)) return false;
+            }
+            return TryConvert(raw, out value);
         }
 
         /// <summary>读 int。</summary>
@@ -422,9 +427,21 @@ namespace CesiumLoader.SDK.Configuration
             bool ok = Load();
             if (ok)
             {
-                try { Changed?.Invoke(this); } catch { }
+                InvokeChanged();
             }
             return ok;
+        }
+
+        private void InvokeChanged()
+        {
+            var handler = Changed;
+            if (handler == null) return;
+            var list = handler.GetInvocationList();
+            for (int i = 0; i < list.Length; i++)
+            {
+                try { ((Action<ModConfig>)list[i])(this); }
+                catch (Exception e) { SdkLog.Error(ModId, "配置变更事件异常: " + e.Message); }
+            }
         }
 
         /// <summary>从磁盘加载; 文件不存在时返回 false 且保持为空(不报错)。</summary>
@@ -552,8 +569,7 @@ namespace CesiumLoader.SDK.Configuration
                 }
 
                 SdkLog.Info(ModId, "已热重载配置: " + Path + " (版本 " + _revision + ", " + map.Count + " 项)");
-                try { Changed?.Invoke(this); }
-                catch (Exception e) { SdkLog.Error(ModId, "配置变更事件异常: " + e.Message); }
+                InvokeChanged();
                 return true;
             }
             catch (Exception e)
@@ -612,14 +628,17 @@ namespace CesiumLoader.SDK.Configuration
 
                 string json = ExportJson();
 
-                string dir = System.IO.Path.GetDirectoryName(Path);
-                if (!string.IsNullOrEmpty(dir)) System.IO.Directory.CreateDirectory(dir);
+                // 串行化落盘并使用线程唯一临时文件名，避免并发 Save 撞同一个 .tmp 文件
+                lock (_ioLock)
+                {
+                    string dir = System.IO.Path.GetDirectoryName(Path);
+                    if (!string.IsNullOrEmpty(dir)) System.IO.Directory.CreateDirectory(dir);
 
-                // 先写临时文件再替换, 避免断电/崩溃写坏配置
-                string tmp = Path + ".tmp";
-                File.WriteAllText(tmp, json);
-                if (File.Exists(Path)) File.Delete(Path);
-                File.Move(tmp, Path);
+                    string tmp = Path + ".tmp." + System.Threading.Thread.CurrentThread.ManagedThreadId;
+                    File.WriteAllText(tmp, json);
+                    if (File.Exists(Path)) File.Delete(Path);
+                    File.Move(tmp, Path);
+                }
 
                 lock (_lock)
                 {

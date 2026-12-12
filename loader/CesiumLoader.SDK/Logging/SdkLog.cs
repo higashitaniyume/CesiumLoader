@@ -19,8 +19,8 @@ namespace CesiumLoader.SDK.Logging
     /// </summary>
     public static class SdkLog
     {
-        private static string _logFile;
-        private static string _errorFile;
+        private static volatile string _logFile;
+        private static volatile string _errorFile;
         private static readonly object _lock = new object();
         private static SdkLogLevel _minLevel = ReadMinLevel();
 
@@ -63,21 +63,29 @@ namespace CesiumLoader.SDK.Logging
         public static void Init()
         {
             if (_logFile != null) return;
-            try
+            lock (_lock)
             {
-                string dir = Environment.GetEnvironmentVariable("CESIUM_LOG_DIR");
-                if (string.IsNullOrEmpty(dir))
+                if (_logFile != null) return;
+                try
                 {
-                    dir = Path.Combine(
-                        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                        "AstralParty_ModLoader", "logs");
+                    string dir = Environment.GetEnvironmentVariable("CESIUM_LOG_DIR");
+                    if (string.IsNullOrEmpty(dir))
+                    {
+                        dir = Path.Combine(
+                            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                            "AstralParty_ModLoader", "logs");
+                    }
+                    Directory.CreateDirectory(dir);
+                    // 先赋值 _errorFile 再发布 _logFile，确保快速路径看到 _logFile != null 时两者均已就绪。
+                    _errorFile = EnvOr("CESIUM_ERROR_LOG_FILE", Path.Combine(dir, "mod-errors.log"));
+                    _logFile = EnvOr("CESIUM_ACTIVITY_LOG_FILE", Path.Combine(dir, "activity-mod.log"));
                 }
-                Directory.CreateDirectory(dir);
-                // 加载器给了"本次启动的文件"就用它(每次启动一套); 没给(旧版加载器/脱离加载器)才回退固定名。
-                _logFile = EnvOr("CESIUM_ACTIVITY_LOG_FILE", Path.Combine(dir, "activity-mod.log"));
-                _errorFile = EnvOr("CESIUM_ERROR_LOG_FILE", Path.Combine(dir, "mod-errors.log"));
+                catch
+                {
+                    if (_errorFile == null) _errorFile = "mod-errors.log";
+                    _logFile = "activity-mod.log";
+                }
             }
-            catch { _logFile = "activity-mod.log"; }
         }
 
         private static string EnvOr(string name, string fallback)

@@ -17,7 +17,7 @@ namespace CesiumLoader.SDK.Audio
     public sealed class UnityAudioBackend : IAudioBackend, ISuspendableBgmBackend
     {
         private readonly object _lock = new object();
-        private bool _initialized;
+        private volatile bool _initialized;
         private bool _available;
         private bool _canCreateClip;
         private bool _canPlay;
@@ -94,7 +94,6 @@ namespace CesiumLoader.SDK.Audio
             lock (_lock)
             {
                 if (_initialized) return;
-                _initialized = true;
 
                 try
                 {
@@ -192,6 +191,10 @@ namespace CesiumLoader.SDK.Audio
                 {
                     SdkLog.Error("AUDIO", "解析 Unity 音频反射类型失败: " + e.Message);
                     _available = false;
+                }
+                finally
+                {
+                    _initialized = true;
                 }
             }
         }

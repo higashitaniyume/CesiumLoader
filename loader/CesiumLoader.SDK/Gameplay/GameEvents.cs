@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Reflection;
+using System.Threading;
 using Core.Net;
 using Cysharp.Threading.Tasks;
 using GameLogic;
@@ -31,7 +32,8 @@ namespace CesiumLoader.SDK.Gameplay
     {
         // ---------- 自动挂钩循环 ----------
 
-        private static bool _autoHookStarted;
+        private static int _autoHookStarted;
+        private static string _snMatchKey;
 
         /// <summary>
         /// 启动内部挂钩循环(每 1 秒检查战斗状态并重新包装 RPC 回调)。
@@ -41,22 +43,31 @@ namespace CesiumLoader.SDK.Gameplay
         /// </summary>
         public static void StartAutoHook()
         {
-            if (_autoHookStarted) return;
-            _autoHookStarted = true;
+            if (Interlocked.CompareExchange(ref _autoHookStarted, 1, 0) != 0) return;
             try
             {
                 AutoHookLoopAsync().Forget();
             }
-            catch { }
+            catch
+            {
+                Interlocked.Exchange(ref _autoHookStarted, 0);
+            }
         }
 
         private static async UniTaskVoid AutoHookLoopAsync()
         {
-            while (true)
+            try
             {
-                try { EnsureHooked(); }
-                catch { }
-                try { await UniTask.Delay(1000); } catch { return; }
+                while (!ModHost.IsQuitting)
+                {
+                    try { EnsureHooked(); }
+                    catch { }
+                    try { await UniTask.Delay(1000, ignoreTimeScale: true); } catch { return; }
+                }
+            }
+            finally
+            {
+                Interlocked.Exchange(ref _autoHookStarted, 0);
             }
         }
 
@@ -466,6 +477,18 @@ namespace CesiumLoader.SDK.Gameplay
                 if (!MonoSingletonProvider<NetManager>.hasInstance) return;
                 var net = MonoSingletonProvider<NetManager>.inst?.RPC;
                 if (net == null) return;
+
+                // 新对局开始时清理商店/筹码 Sn 去重集合，防止跨局无限增长或 Sn 碰撞导致漏报。
+                if (Players.TryGetMatch(out var matchInfo))
+                {
+                    string matchKey = matchInfo.RoomId + "/" + matchInfo.StartTime;
+                    if (!string.Equals(_snMatchKey, matchKey, StringComparison.Ordinal))
+                    {
+                        _snMatchKey = matchKey;
+                        _reportedShopSn.Clear();
+                        _reportedRelicSn.Clear();
+                    }
+                }
 
                 HookPredict(net);
                 HookBattleUseCard(net);
@@ -1668,6 +1691,7 @@ namespace CesiumLoader.SDK.Gameplay
 
         internal static void ResetForTesting()
         {
+            _snMatchKey = null;
             _reportedShopSn.Clear();
             _reportedRelicSn.Clear();
             _seenBattles.Clear();

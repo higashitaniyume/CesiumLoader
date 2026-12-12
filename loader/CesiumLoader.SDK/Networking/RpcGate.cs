@@ -229,19 +229,29 @@ namespace CesiumLoader.SDK.Networking
         private static RPCAsyncResult CreateResult()
         {
             if (_resultProbeFailed) return null;
-            if (_ctor == null)
+            if (_ctor == null || _finish == null)
             {
                 Type type = typeof(RPCAsyncResult);
-                ConstructorInfo[] ctors = type.GetConstructors(
-                    BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
-                for (int i = 0; i < ctors.Length; i++)
-                {
-                    if (ctors[i] != null && ctors[i].GetParameters().Length == 0) { _ctor = ctors[i]; break; }
-                }
                 if (_ctor == null)
                 {
+                    ConstructorInfo[] ctors = type.GetConstructors(
+                        BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+                    for (int i = 0; i < ctors.Length; i++)
+                    {
+                        if (ctors[i] != null && ctors[i].GetParameters().Length == 0) { _ctor = ctors[i]; break; }
+                    }
+                }
+                if (_finish == null)
+                {
+                    _finish = type.GetMethod(
+                        "Finish", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+                }
+                if (_ctor == null || _finish == null)
+                {
                     _resultProbeFailed = true;
-                    SdkLog.Warn(Tag, "RPCAsyncResult 没有可用的无参构造（游戏更新?）；RpcGate 将一直放行");
+                    SdkLog.Warn(Tag, _ctor == null
+                        ? "RPCAsyncResult 没有可用的无参构造（游戏更新?）；RpcGate 将一直放行"
+                        : "RPCAsyncResult.Finish 不存在（游戏更新?）；RpcGate 将一直放行以避免调用永久挂起");
                     return null;
                 }
             }
@@ -301,23 +311,35 @@ namespace CesiumLoader.SDK.Networking
         /// </summary>
         private static async UniTaskVoid ReapplyLoopAsync()
         {
-            while (true)
+            try
             {
-                try { await UniTask.Delay(ReapplyIntervalMs); }
-                catch { break; }
+                while (!ModHost.IsQuitting)
+                {
+                    try { await UniTask.Delay(ReapplyIntervalMs, ignoreTimeScale: true); }
+                    catch { break; }
 
-                bool any;
-                lock (Gate) any = Bindings.Count > 0;
-                if (!any) break;
+                    if (ModHost.IsQuitting) break;
 
-                try { RpcGateCore.DrainDeferred(); } catch { }
+                    Binding[] snapshot;
+                    lock (Gate)
+                    {
+                        if (Bindings.Count == 0)
+                        {
+                            _loopStarted = false;
+                            return;
+                        }
+                        snapshot = Bindings.ToArray();
+                    }
 
-                Binding[] snapshot;
-                lock (Gate) snapshot = Bindings.ToArray();
-                for (int i = 0; i < snapshot.Length; i++) ApplyBinding(snapshot[i]);
+                    try { RpcGateCore.DrainDeferred(); } catch { }
+
+                    for (int i = 0; i < snapshot.Length; i++) ApplyBinding(snapshot[i]);
+                }
             }
-
-            lock (Gate) _loopStarted = false;
+            finally
+            {
+                lock (Gate) _loopStarted = false;
+            }
         }
 
         private static void ApplyBinding(Binding binding)

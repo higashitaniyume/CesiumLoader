@@ -47,6 +47,7 @@ namespace CesiumLoader.SDK.UserInterface
         private static int _resolving;
         private static int _awaitingRuntimeFallback;
         private static int _warnedResolveFailure;
+        private static volatile string _cachedPersistentDataPath;
 
         /// <summary>当前池子(可能为空, 也可能仍在后台解析)。</summary>
         internal static List<Candidate> Current
@@ -189,6 +190,13 @@ namespace CesiumLoader.SDK.UserInterface
             {
                 lock (_sync) { _pool = cached; _resolving = 0; }
                 return;
+            }
+
+            // 在启动后台线程前于调用线程（主线程）预先捕获 persistentDataPath，避免后台线程跨线程调用 Unity ECall。
+            if (string.IsNullOrEmpty(_cachedPersistentDataPath))
+            {
+                try { _cachedPersistentDataPath = UnityCall.PersistentDataPath(); }
+                catch { }
             }
 
             try
@@ -502,6 +510,11 @@ namespace CesiumLoader.SDK.UserInterface
 
         private static void ResolveInBackground()
         {
+            if (CesiumLoader.SDK.Mods.ModHost.IsQuitting)
+            {
+                lock (_sync) { _resolving = 0; }
+                return;
+            }
             try
             {
                 string catalogPath = ResolveCatalogPath();
@@ -603,7 +616,7 @@ namespace CesiumLoader.SDK.UserInterface
 
             try
             {
-                string dataPath = UnityCall.PersistentDataPath();
+                string dataPath = _cachedPersistentDataPath;
                 if (!string.IsNullOrEmpty(dataPath))
                 {
                     CollectCatalogCandidates(dataPath, roots);

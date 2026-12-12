@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Concurrent;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
 using Cysharp.Threading.Tasks;
@@ -168,10 +169,20 @@ namespace CesiumLoader.SDK.Runtime
             StartWatchdog();
         }
 
-        /// <summary>停止主线程泵(队列保留)。用于测试/放弃。</summary>
+        /// <summary>停止主线程泵并释放看门狗定时器(队列保留)。用于退出/测试。</summary>
         public static void Shutdown()
         {
             _running = 0;
+            DisposeWatchdog();
+        }
+
+        private static void DisposeWatchdog()
+        {
+            var timer = Interlocked.Exchange(ref _watchdog, null);
+            if (timer != null)
+            {
+                try { timer.Dispose(); } catch { }
+            }
         }
 
         /// <summary>确保泵已启动。</summary>
@@ -212,7 +223,14 @@ namespace CesiumLoader.SDK.Runtime
             // UpdateService 的每帧回调一帧都不会执行(安卓数据版实测: 泵运行=False 帧数=0)。
             EnsureStarted();
             if (IsMainThread) { _dispatcher.PostAndWait(action, 0); return; }
-            if (!Send(action)) SdkLog.Error("MAINTHREAD", "Run 超时: 主线程未在 " + SendTimeoutMs + "ms 内执行回调");
+            Exception inner = null;
+            bool ok = Send(() =>
+            {
+                try { action(); }
+                catch (Exception e) { inner = e; }
+            });
+            if (inner != null) SdkLog.Error("MAINTHREAD", "Run 异常: " + inner);
+            else if (!ok) SdkLog.Error("MAINTHREAD", "Run 超时: 主线程未在 " + SendTimeoutMs + "ms 内执行回调");
         }
 
         /// <summary>在主线程执行并返回结果。超时/异常时返回 default(T)。</summary>
@@ -223,8 +241,14 @@ namespace CesiumLoader.SDK.Runtime
             if (IsMainThread) { try { return func(); } catch (Exception e) { SdkLog.Error("MAINTHREAD", "Run<T> 异常: " + e); return default(T); } }
 
             T result = default(T);
-            bool ok = Send(() => { result = func(); });
-            if (!ok) SdkLog.Error("MAINTHREAD", "Run<T> 超时: 主线程未在 " + SendTimeoutMs + "ms 内执行回调");
+            Exception inner = null;
+            bool ok = Send(() =>
+            {
+                try { result = func(); }
+                catch (Exception e) { inner = e; }
+            });
+            if (inner != null) SdkLog.Error("MAINTHREAD", "Run<T> 异常: " + inner);
+            else if (!ok) SdkLog.Error("MAINTHREAD", "Run<T> 超时: 主线程未在 " + SendTimeoutMs + "ms 内执行回调");
             return result;
         }
 
@@ -301,7 +325,10 @@ namespace CesiumLoader.SDK.Runtime
                     _mainThreadId = currentId;
                 }
 
-                Interlocked.Increment(ref _frameCount);
+                if (Interlocked.Increment(ref _frameCount) == 1)
+                {
+                    DisposeWatchdog();
+                }
 
                 _dispatcher.Drain();
             }
@@ -388,6 +415,7 @@ namespace CesiumLoader.SDK.Runtime
             catch { return "(不可用)"; }
         }
 
+        [MethodImpl(MethodImplOptions.NoInlining)]
         private static string BuildStackTrace()
         {
             return new System.Diagnostics.StackTrace(1, false).ToString();

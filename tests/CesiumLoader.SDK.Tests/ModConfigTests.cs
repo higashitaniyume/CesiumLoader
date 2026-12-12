@@ -346,5 +346,38 @@ namespace CesiumLoader.SDK.Tests
             Assert.False(File.Exists(cfg.Path + ".bak"), "热重载不应把正在编辑的文件备份为 .bak");
             Assert.True(File.Exists(cfg.Path), "原损坏文件应完整保留供用户修正");
         }
+
+        [Fact]
+        public void TryGet_TypeMismatch_ReturnsFalse()
+        {
+            string dir;
+            var cfg = NewConfig(out dir, "TryGetTypeMismatchMod");
+            cfg.Set("count", "not-an-int");
+
+            int parsed;
+            Assert.False(cfg.TryGet("count", out parsed));
+            Assert.Equal(0, parsed);
+
+            cfg.Set("count", "42");
+            Assert.True(cfg.TryGet("count", out parsed));
+            Assert.Equal(42, parsed);
+        }
+
+        [Fact]
+        public void ReloadIfChanged_IsolatesThrowingSubscriber()
+        {
+            string dir;
+            var cfg = NewConfig(out dir, "SubscriberIsolationMod");
+            cfg.Set("speed", 1.0f);
+            cfg.Save();
+
+            int secondCalled = 0;
+            cfg.Changed += _ => throw new InvalidOperationException("boom");
+            cfg.Changed += _ => secondCalled++;
+
+            File.WriteAllText(cfg.Path, "{\n  \"speed\": 2.0\n}");
+            Assert.True(cfg.ReloadIfChanged());
+            Assert.Equal(1, secondCalled);
+        }
     }
 }

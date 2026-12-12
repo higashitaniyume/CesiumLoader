@@ -20,7 +20,7 @@ namespace CesiumLoader.SDK.Audio
         private const int SfxPoolSize = 6;
 
         private readonly object _lock = new object();
-        private bool _initialized;
+        private volatile bool _initialized;
         private bool _available;
 
         private Type _javaObjectType;
@@ -60,16 +60,15 @@ namespace CesiumLoader.SDK.Audio
             lock (_lock)
             {
                 if (_initialized) return;
-                _initialized = true;
-
-                if (!MobilePlatform.IsAndroid)
-                {
-                    _available = false;
-                    return;
-                }
 
                 try
                 {
+                    if (!MobilePlatform.IsAndroid)
+                    {
+                        _available = false;
+                        return;
+                    }
+
                     _javaObjectType = RuntimeAssemblyService.FindType("UnityEngine.AndroidJavaObject");
                     if (_javaObjectType == null)
                     {
@@ -110,6 +109,10 @@ namespace CesiumLoader.SDK.Audio
                 {
                     SdkLog.Warn(Tag, "AndroidAudioBackend 初始化失败: " + ex.Message);
                     _available = false;
+                }
+                finally
+                {
+                    _initialized = true;
                 }
             }
         }

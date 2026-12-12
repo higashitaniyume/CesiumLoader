@@ -71,23 +71,21 @@ namespace CesiumLoader.SDK.Runtime
 
             if (timeoutMs <= 0) { Post(action); return false; }
 
-            // 用轮询等结果, 不要用 ManualResetEventSlim:
-            // IL2CPP/HybridCLR 裁剪掉了 ManualResetEventSlim.Wait(int), 游戏内调用抛
-            //     MissingMethodException: MethodNotFind System.Threading.ManualResetEventSlim::Wait
-            // Thread.Sleep / Environment.TickCount 属于一定存在的基础 BCL 子集。
+            // 用轮询等结果, 不要用 ManualResetEventSlim / Volatile.Read(HybridCLR 会裁剪):
+            // Interlocked 与 DateTime.UtcNow 属于稳定基础 BCL 子集，且 DateTime.UtcNow 不受变速缩放影响。
             int completed = 0;
             Exception captured = null;
             Post(() =>
             {
                 try { action(); }
                 catch (Exception e) { captured = e; }
-                finally { completed = 1; }
+                finally { Interlocked.Exchange(ref completed, 1); }
             });
 
-            int startTicks = Environment.TickCount;
-            while (completed == 0)
+            long startMs = DateTime.UtcNow.Ticks / TimeSpan.TicksPerMillisecond;
+            while (Interlocked.CompareExchange(ref completed, 0, 0) == 0)
             {
-                int elapsed = unchecked(Environment.TickCount - startTicks);
+                long elapsed = (DateTime.UtcNow.Ticks / TimeSpan.TicksPerMillisecond) - startMs;
                 if (elapsed >= timeoutMs) return false;
 
                 // 防自等待死锁: 若当前线程其实是主线程, 无法由帧泵排空自己排队的项, 超过 100ms 立即放弃并报错
@@ -104,12 +102,15 @@ namespace CesiumLoader.SDK.Runtime
             return true;
         }
 
-        /// <summary>取出并执行当前队列中的全部回调, 返回执行个数。</summary>
+        /// <summary>取出并执行当前队列中的回调（以本帧起始快照数量为上限，防止递归 Post 拖死单帧），返回执行个数。</summary>
         public int Drain()
         {
+            int budget = _queue.Count;
+            if (budget <= 0) return 0;
+
             int count = 0;
             Action action;
-            while (_queue.TryDequeue(out action))
+            while (count < budget && _queue.TryDequeue(out action))
             {
                 count++;
                 try { action(); Interlocked.Increment(ref _executed); }

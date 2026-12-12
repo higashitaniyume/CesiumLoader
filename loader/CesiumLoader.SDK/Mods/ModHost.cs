@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Reflection;
 using System.Threading;
 using Cysharp.Threading.Tasks;
+using UnityEngine.SceneManagement;
 using CesiumLoader.SDK.Configuration;
 using CesiumLoader.SDK.Internals;
 using CesiumLoader.SDK.Logging;
@@ -143,7 +144,7 @@ namespace CesiumLoader.SDK.Mods
             SdkLog.Info("ModHost", "全部模组卸载完成: " + unloaded + " 个已调用 OnUnload, 共 " + contexts.Count + " 个上下文 (" + elapsedMs + " ms)");
         }
 
-        private static void EnsureQuitHookInstalled()
+        internal static void EnsureQuitHookInstalled()
         {
             if (Interlocked.CompareExchange(ref _quitHookInstalled, 1, 0) != 0) return;
 
@@ -168,7 +169,13 @@ namespace CesiumLoader.SDK.Mods
         private static async UniTaskVoid RunLifecycleAsync(IMod mod, ModContext ctx, int delayMs, string label, string bootId)
         {
             // ---- OnLoad: 主线程, 立即执行(不等待启动门) ----
-            if (ctx != null) ctx.State = ModLifecycleState.Loaded;
+            // 提前绑定 ctx.Mod，确保若在启动门等待期间退出，StopAll() 仍能调用 OnUnload()；
+            // NotifyConfigChanged 仅在 ctx.State == Initialized 时派发，不会提前触发 OnConfigChanged。
+            if (ctx != null)
+            {
+                ctx.Mod = mod;
+                ctx.State = ModLifecycleState.Loaded;
+            }
             SafeOnMain(label, "OnLoad", mod.OnLoad);
 
             // ---- 启动门: 游戏就绪即初始化; 最坏等到 delayMs(旧实现是固定等满 delayMs) ----
@@ -224,8 +231,8 @@ namespace CesiumLoader.SDK.Mods
                 if (Overrides(type, "OnLateUpdate"))
                     UpdateService.SubscribeLateUpdate(mod.OnLateUpdate, ctx, label + ".OnLateUpdate");
 
-                bool wantSceneLoaded = Overrides(type, "OnSceneLoaded");
-                bool wantSceneUnloaded = Overrides(type, "OnSceneUnloaded");
+                bool wantSceneLoaded = Overrides(type, "OnSceneLoaded", typeof(Scene), typeof(LoadSceneMode));
+                bool wantSceneUnloaded = Overrides(type, "OnSceneUnloaded", typeof(Scene));
                 if (wantSceneLoaded)
                     SceneService.SubscribeSceneLoaded(mod.OnSceneLoaded, ctx);
                 if (wantSceneUnloaded)
@@ -262,12 +269,13 @@ namespace CesiumLoader.SDK.Mods
         /// 判断子类是否覆写了某个生命周期方法(避免给空实现装每帧回调)。
         /// 非 ModBase 的 IMod 实现一律视为已覆写。
         /// </summary>
-        private static bool Overrides(Type type, string methodName)
+        internal static bool Overrides(Type type, string methodName, params Type[] parameterTypes)
         {
             try
             {
+                var sig = parameterTypes ?? Type.EmptyTypes;
                 var method = type.GetMethod(methodName, BindingFlags.Public | BindingFlags.Instance,
-                    null, Type.EmptyTypes, null);
+                    null, sig, null);
                 if (method == null) return false;
                 return method.DeclaringType != typeof(ModBase);
             }

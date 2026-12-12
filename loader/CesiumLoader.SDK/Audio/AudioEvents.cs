@@ -1,6 +1,8 @@
 using System;
+using System.Threading;
 using Cysharp.Threading.Tasks;
 using CesiumLoader.SDK.Logging;
+using CesiumLoader.SDK.Mods;
 
 namespace CesiumLoader.SDK.Audio
 {
@@ -54,7 +56,7 @@ namespace CesiumLoader.SDK.Audio
         internal static bool IsInOriginalPlaySoundInvoke => _inOriginalPlaySoundInvoke;
         internal static bool HasSoundListeners => _beforeSoundPlay != null || _afterSoundPlay != null || _beforeBgmPlay != null;
         [ThreadStatic] private static int _soundCallbackDepth;
-        private static bool _autoHookStarted;
+        private static int _autoHookStarted;
         private static int _interceptedCount;
         private static int _replacedCount;
         private static int _mutedCount;
@@ -163,37 +165,45 @@ namespace CesiumLoader.SDK.Audio
         /// </summary>
         public static void StartAutoHook()
         {
-            if (_autoHookStarted) return;
-            _autoHookStarted = true;
+            if (Interlocked.CompareExchange(ref _autoHookStarted, 1, 0) != 0) return;
             try
             {
                 AutoHookLoopAsync().Forget();
             }
-            catch { }
+            catch
+            {
+                Interlocked.Exchange(ref _autoHookStarted, 0);
+            }
         }
 
         private static async UniTaskVoid AutoHookLoopAsync()
         {
             int tick = 0;
-            while (true)
+            try
             {
-                try
+                while (!ModHost.IsQuitting)
                 {
-                    if (tick % StageHookEveryTicks == 0) { try { EnsureHooked(); } catch { } }
-                    try { ProcessBgmWatch(); } catch { }
-                    // 覆盖生效期间把原版 BGM 音量持续压回静音（玩家可能刚在设置里改过音量）。
-                    try { AudioService.RefreshBgmMute(); } catch { }
-                }
-                catch { }
+                    try
+                    {
+                        if (tick % StageHookEveryTicks == 0) { try { EnsureHooked(); } catch { } }
+                        try { ProcessBgmWatch(); } catch { }
+                        // 覆盖生效期间把原版 BGM 音量持续压回静音（玩家可能刚在设置里改过音量）。
+                        try { AudioService.RefreshBgmMute(); } catch { }
+                    }
+                    catch { }
 
-                tick++;
-                try { await UniTask.Delay(BgmWatchIntervalMs); }
-                catch
-                {
-                    // 循环退出后允许后续再次 StartAutoHook 重启, 否则 BGM 监视会永久失效。
-                    _autoHookStarted = false;
-                    return;
+                    tick++;
+                    try { await UniTask.Delay(BgmWatchIntervalMs, ignoreTimeScale: true); }
+                    catch
+                    {
+                        return;
+                    }
                 }
+            }
+            finally
+            {
+                // 循环退出后允许后续再次 StartAutoHook 重启, 否则 BGM 监视会永久失效。
+                Interlocked.Exchange(ref _autoHookStarted, 0);
             }
         }
 

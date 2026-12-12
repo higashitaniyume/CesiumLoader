@@ -20,7 +20,7 @@ namespace CesiumLoader.SDK.Audio
     public sealed class NativeAudioBackend : IAudioBackend, ISuspendableBgmBackend
     {
         private readonly object _lock = new object();
-        private bool _initialized;
+        private volatile bool _initialized;
         private bool _isAvailable;
         private bool _supportsBgmStack;
         private Socket _socket;
@@ -56,7 +56,6 @@ namespace CesiumLoader.SDK.Audio
             lock (_lock)
             {
                 if (_initialized) return;
-                _initialized = true;
 
                 try
                 {
@@ -109,6 +108,10 @@ namespace CesiumLoader.SDK.Audio
                 {
                     SdkLog.Error("AUDIO", "初始化 NativeAudioBackend 失败: " + e.Message);
                     _isAvailable = false;
+                }
+                finally
+                {
+                    _initialized = true;
                 }
             }
         }

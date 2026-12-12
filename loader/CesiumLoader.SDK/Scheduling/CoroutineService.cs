@@ -78,26 +78,27 @@ namespace CesiumLoader.SDK.Scheduling
             EnsureInstalled();
             var resolvedOwner = owner ?? SafeCurrentContext();
 
+            long id = Interlocked.Increment(ref _nextId);
             var entry = new Routine
             {
-                Name = name ?? ("Routine" + (_nextId + 1)),
+                Id = id,
+                Name = name ?? ("Routine" + id),
                 Owner = resolvedOwner
             };
+            // 先完成栈与句柄初始化，再发布到 _routines / _snapshot，避免主线程帧泵看到半初始化条目。
+            entry.Stack.Push(routine);
+            entry.Handle = new CoroutineHandle(id, entry.Name, () => StopById(id));
 
             lock (_lock)
             {
-                entry.Id = ++_nextId;
                 _routines.Add(entry);
                 RebuildSnapshotLocked();
             }
 
-            entry.Stack.Push(routine);
-            entry.Handle = new CoroutineHandle(entry.Id, entry.Name, () => StopById(entry.Id));
-
             Interlocked.Increment(ref _started);
 
             if (resolvedOwner != null)
-                resolvedOwner.RegisterCleanup(() => StopById(entry.Id));
+                resolvedOwner.RegisterCleanup(() => StopById(id));
 
             return entry.Handle;
         }
