@@ -12,11 +12,11 @@ namespace LanguageUnlockMod
     /// <summary>
     /// 接管「设置 → 屏幕 → 语言」下拉框。
     ///
-    /// 国服 <c>GameSettings.Update_LanguagesType</c> 是空函数，游戏自己的 onChanged 回调会弹确认框、
+    /// 国服（PC / 安卓国服）与安卓日服的 <c>GameSettings.Update_LanguagesType</c> 是空函数，游戏自己的 onChanged 回调会弹确认框、
     /// 调一次空函数、然后重登，语言纹丝不动。这里在窗口显示时把游戏的监听清掉，换成自己的：
     /// 确认后切换语言并重登。FairyGUI 的 <c>EventListener.Clear()</c> 足够用，不需要 Harmony。
     ///
-    /// 另外游戏每次刷新界面都会把下拉框刷回简中（国服 <c>GetLanguagesType()</c> 恒返简中），
+    /// 另外游戏每次刷新界面都会把下拉框刷回原生语言（国服 <c>GetLanguagesType()</c> 恒返简中，安卓日服恒返日文），
     /// 所以每帧把选中项校正回当前语言。
     /// </summary>
     internal sealed class SettingsUi
@@ -30,6 +30,7 @@ namespace LanguageUnlockMod
         private SettingWindow _window;
         private GComboBox _combo;
         private bool _hooked;
+        private GGroup _originalGroup;
         private int _suppress;
         private int _framesSinceHook;
         private DateTime _dialogUntil = DateTime.MinValue;
@@ -56,11 +57,6 @@ namespace LanguageUnlockMod
 
         internal void Release()
         {
-            try
-            {
-                if (_combo != null) _combo.onChanged.Remove(new EventCallback1(OnChanged));
-            }
-            catch { }
             Reset();
         }
 
@@ -86,6 +82,7 @@ namespace LanguageUnlockMod
 
             if (!_hooked || !ReferenceEquals(_window, window) || !ReferenceEquals(_combo, combo))
             {
+                Reset();
                 Hook(combo);
                 _window = window;
                 _combo = combo;
@@ -107,6 +104,8 @@ namespace LanguageUnlockMod
             }
 
             if (!combo.visible) combo.visible = true;
+            if (!combo.touchable) combo.touchable = true;
+            if (combo.alpha < 1f) combo.alpha = 1f;
             KeepRowVisible();
             Sync(combo);
         }
@@ -223,7 +222,7 @@ namespace LanguageUnlockMod
                 GGroup group = combo.group;
                 if (parent != null && group != null)
                 {
-                    // 语言这一行(标题底板 + 下拉框)被编在同一个 GGroup 里, 国服的 country 控制器
+                    // 语言这一行(标题底板 + 下拉框)被编在同一个 GGroup 里, 国服和安卓日服的 country 控制器
                     // 把整组隐藏。只把下拉框露出来会出现"有框没标题", 所以把同组的兄弟对象一起
                     // 从组里移出来, 并逐个恢复 visible/alpha。
                     var siblings = new System.Collections.Generic.List<GObject>();
@@ -236,12 +235,12 @@ namespace LanguageUnlockMod
                     for (int i = 0; i < siblings.Count; i++)
                     {
                         GObject child = siblings[i];
-                        parent.RemoveChild(child);
-                        parent.AddChild(child);
+                        child.group = null;
                         child.visible = true;
                         child.alpha = 1f;
                     }
 
+                    _originalGroup = group;
                     _rowObjects.Clear();
                     _rowObjects.AddRange(siblings);
                     _log.Info("语言行已从隐藏分组 " + (group.name ?? "(null)") + " 移出, 对象数 " + siblings.Count);
@@ -274,6 +273,15 @@ namespace LanguageUnlockMod
 
         private void Reset()
         {
+            if (!_hooked) return;
+            if (_combo != null && !_combo.isDisposed) _combo.onChanged.Remove(new EventCallback1(OnChanged));
+            if (_originalGroup != null && !_originalGroup.isDisposed)
+            {
+                foreach (GObject child in _rowObjects)
+                    if (!child.isDisposed && child.group == null) child.group = _originalGroup;
+            }
+            _originalGroup = null;
+            _dialogUntil = DateTime.MinValue;
             _hooked = false;
             _window = null;
             _combo = null;
@@ -287,7 +295,7 @@ namespace LanguageUnlockMod
             {
                 var text = new System.Text.StringBuilder();
                 text.Append("画面页布局: languages=").Append(StaticConfigure.Settings == null ? -1 : StaticConfigure.Settings.Languages.Count);
-                text.Append(", current=").Append(Core.GameSettings.GetLanguagesType());
+                text.Append(", current=").Append(_owner.Selected);
                 text.Append(", screen=").Append(screen.width).Append('x').Append(screen.height).Append(" children=").Append(screen.numChildren);
                 Controller country = screen.country;
                 if (country != null) text.Append(", country=").Append(country.selectedIndex).Append('/').Append(country.pageCount);
@@ -325,12 +333,3 @@ namespace LanguageUnlockMod
         }
     }
 }
-
-
-
-
-
-
-
-
-

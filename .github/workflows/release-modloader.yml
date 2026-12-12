@@ -175,7 +175,7 @@ jobs:
             "ChatDurationMod" = "消息停留时间, 战斗消息与表情按真实时间停留, 不受变速影响"
             "HomeBottomBarMod" = "主页底栏调整, 隐藏公告 / 设置左移 / 右侧增加退出按钮"
             "UnlockFrameRateMod" = "帧率解锁, 帧率列表追加 144/165/240/360/不限帧"
-            "LanguageUnlockMod" = "多语言支持, 国服启用英文/日文/繁中语言选项"
+            "LanguageUnlockMod" = "多语言支持, 国服（PC / 安卓国服）和安卓日服启用简中/英文/日文/繁中语言选项"
             "UpdateNoticeMod" = "加载器更新提示, 发现新版本时在游戏内弹面板"
             "ContentPatcherMod" = "Content Patcher 资源补丁引擎, 统一替换卡面贴图、角色皮肤动作、音效/BGM 与动态视频"
             "GameStallDetectorMod" = "游戏卡死监测, 监测推送队列阻塞/上行RPC超时/局内状态停滞与未捕获异常, 按进程隔离落盘(默认 F9 手动抓拍)"
@@ -215,7 +215,7 @@ jobs:
             "ChatDurationMod 默认启用: 战斗中的快捷消息与表情按真实时间停留 15 秒(可在 config.json 调整)，变速不会缩短停留时间。",
             "HomeBottomBarMod 默认启用: 主页底栏隐藏公告，设置左移一位，最右侧增加退出按钮（沿用游戏原生退出确认）。",
             "UnlockFrameRateMod 默认启用: 在游戏「设置→屏幕→帧率」列表追加 144/165/240/360/不限帧 选项，选中后由游戏自己应用。",
-            "LanguageUnlockMod 默认启用: 国服在游戏「设置→屏幕→语言」里启用英文 / 日文 / 繁中；国际服原生支持，模组自动不介入。",
+            "LanguageUnlockMod 默认启用: 国服（PC / 安卓国服）和安卓日服默认保留原生语言，可在「设置→屏幕→语言」里切换简中 / 英文 / 日文 / 繁中。Steam 国际服原生支持，模组不介入。",
             "- AstralParty_ModLoader\logs\          → 日志目录",
             "- CesiumLoader-NOTICE.txt / CesiumLoader-LICENSE.txt → 版权声明与 AGPL-3.0 全文",
             "  (游戏 exe 目录与 AstralParty_ModLoader 各一份; 安装即表示同意该协议)",

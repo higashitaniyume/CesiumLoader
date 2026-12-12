@@ -10,13 +10,15 @@ namespace LanguageUnlockMod
     internal static class LanguageCodes
     {
         internal const string ConfigKey = "language";
+        internal const string CodeAuto = "auto";
         internal const string CodeSimplified = "zh";
 
-        /// <summary>数据文件名（data\{code}.pack / data\{code}.xml）；简中由游戏自带，返回 null。</summary>
+        /// <summary>数据文件名（data\{code}.pack / data\{code}.xml）。</summary>
         internal static string DataCode(LanguageType language)
         {
             switch (language)
             {
+                case LanguageType.SimplifiedChinese: return CodeSimplified;
                 case LanguageType.English: return "en";
                 case LanguageType.Japanese: return "ja";
                 case LanguageType.TraditionalChinese: return "tc";
@@ -29,6 +31,7 @@ namespace LanguageUnlockMod
         {
             switch (language)
             {
+                case LanguageType.SimplifiedChinese: return "Simplified";
                 case LanguageType.English: return "English";
                 case LanguageType.Japanese: return "Japanese";
                 case LanguageType.TraditionalChinese: return "Traditional";
@@ -41,6 +44,7 @@ namespace LanguageUnlockMod
         {
             switch (language)
             {
+                case LanguageType.SimplifiedChinese: return "LoadedKeyCN";
                 case LanguageType.English: return "LoadedKeyEN";
                 case LanguageType.Japanese: return "LoadedKeyJP";
                 case LanguageType.TraditionalChinese: return "LoadedKeyCHT";
@@ -56,11 +60,17 @@ namespace LanguageUnlockMod
 
         internal static bool TryParseConfig(string value, out LanguageType language)
         {
-            language = LanguageType.SimplifiedChinese;
-            if (string.IsNullOrEmpty(value)) return true;
+            return TryParseConfig(value, LanguageType.SimplifiedChinese, out language);
+        }
 
-            switch (value.Trim().ToLowerInvariant())
+        internal static bool TryParseConfig(string value, LanguageType defaultLanguage, out LanguageType language)
+        {
+            language = defaultLanguage;
+            switch ((value ?? string.Empty).Trim().ToLowerInvariant())
             {
+                case "":
+                case CodeAuto:
+                    return true;
                 case CodeSimplified:
                 case "sc":
                 case "zh-cn":
@@ -81,6 +91,13 @@ namespace LanguageUnlockMod
                 default:
                     return false;
             }
+        }
+
+        internal static LanguageType NativeLanguage(int country, string version)
+        {
+            if (country == 2 || (version != null && version.IndexOf("[CN]", StringComparison.Ordinal) >= 0))
+                return LanguageType.SimplifiedChinese;
+            return country == 1 ? LanguageType.Japanese : LanguageType.None;
         }
 
         internal static bool IsSupported(LanguageType language)

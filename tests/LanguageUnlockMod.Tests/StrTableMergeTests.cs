@@ -59,6 +59,31 @@ namespace LanguageUnlockMod.Tests
         }
 
         [Fact]
+        public void CoverageRequiresMoreThanHalfAcrossTables()
+        {
+            var tables = new Dictionary<string, System.Collections.IEnumerable>();
+            Assert.False(StrTableMerge.HasPopulatedColumn(LanguageType.SimplifiedChinese, tables));
+            tables["STRSkill"] = Map(Entry(1, "打击"), Entry(2, " "));
+            Assert.False(StrTableMerge.HasPopulatedColumn(LanguageType.SimplifiedChinese, tables));
+            tables["STRCard"] = Map(Entry(3, "防御"));
+            Assert.True(StrTableMerge.HasPopulatedColumn(LanguageType.SimplifiedChinese, tables));
+            Assert.False(StrTableMerge.HasPopulatedColumn(LanguageType.English, tables));
+        }
+
+        [Fact]
+        public void FallbackCacheDistinguishesNativeLanguages()
+        {
+            var map = Map(Entry(1, "打击", japanese: "攻撃"));
+            Assert.Equal(1, StrTableMerge.ApplyMap(map, null, "English"));
+            Assert.Equal("打击", map[1].English);
+            Assert.Equal(1, StrTableMerge.ApplyMap(map, null, "English", "Japanese"));
+            Assert.Equal("攻撃", map[1].English);
+            Assert.Equal(1, StrTableMerge.ApplyMap(map, null, "Simplified", "Japanese"));
+            Assert.Equal("攻撃", map[1].Simplified);
+            Assert.Equal("攻撃", map[1].Japanese);
+        }
+
+        [Fact]
         public void ApplyMap_IsIdempotent()
         {
             var map = Map(Entry(101, "打击"));

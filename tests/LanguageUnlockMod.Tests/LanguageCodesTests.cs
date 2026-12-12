@@ -5,6 +5,29 @@ namespace LanguageUnlockMod.Tests
     public class LanguageCodesTests
     {
         [Theory]
+        [InlineData(0, "[INT]", LanguageType.None)]
+        [InlineData(1, "[INT]", LanguageType.Japanese)]
+        [InlineData(2, null, LanguageType.SimplifiedChinese)]
+        [InlineData(-1, "3.3.0 [CN]", LanguageType.SimplifiedChinese)]
+        public void DetectsLockedClients(int country, string version, LanguageType expected)
+        {
+            Assert.Equal(expected, LanguageCodes.NativeLanguage(country, version));
+        }
+
+        [Theory]
+        [InlineData(" Auto ", LanguageType.Japanese)]
+        [InlineData("", LanguageType.Japanese)]
+        [InlineData("  ", LanguageType.Japanese)]
+        [InlineData(null, LanguageType.Japanese)]
+        [InlineData("zh", LanguageType.SimplifiedChinese)]
+        public void AutoUsesNativeLanguage(string value, LanguageType expected)
+        {
+            Assert.True(LanguageCodes.TryParseConfig(value, LanguageType.Japanese, out var language));
+            Assert.Equal(expected, language);
+        }
+
+        [Theory]
+        [InlineData("auto")]
         [InlineData("zh")]
         [InlineData("")]
         [InlineData(null)]
@@ -37,7 +60,7 @@ namespace LanguageUnlockMod.Tests
         [Fact]
         public void DataCode_OnlyCoversShippedLanguages()
         {
-            Assert.Null(LanguageCodes.DataCode(LanguageType.SimplifiedChinese));
+            Assert.Equal("zh", LanguageCodes.DataCode(LanguageType.SimplifiedChinese));
             Assert.Equal("en", LanguageCodes.DataCode(LanguageType.English));
             Assert.Equal("ja", LanguageCodes.DataCode(LanguageType.Japanese));
             Assert.Equal("tc", LanguageCodes.DataCode(LanguageType.TraditionalChinese));
@@ -50,7 +73,9 @@ namespace LanguageUnlockMod.Tests
             Assert.Equal("English", LanguageCodes.StrColumn(LanguageType.English));
             Assert.Equal("Japanese", LanguageCodes.StrColumn(LanguageType.Japanese));
             Assert.Equal("Traditional", LanguageCodes.StrColumn(LanguageType.TraditionalChinese));
-            Assert.Null(LanguageCodes.StrColumn(LanguageType.SimplifiedChinese));
+            Assert.Equal("Simplified", LanguageCodes.StrColumn(LanguageType.SimplifiedChinese));
+            Assert.Equal("LoadedKeyCN", LanguageCodes.FontKeyProperty(LanguageType.SimplifiedChinese));
+            Assert.Equal("简体中文", LanguageCodes.DisplayName(LanguageType.SimplifiedChinese));
 
             Assert.Equal("LoadedKeyEN", LanguageCodes.FontKeyProperty(LanguageType.English));
             Assert.Equal("LoadedKeyJP", LanguageCodes.FontKeyProperty(LanguageType.Japanese));
