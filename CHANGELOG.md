@@ -2,6 +2,33 @@
 
 欢迎您使用 **CesiumLoader** 模组加载器，衷心感谢您的信任与支持！如果您在游戏或模组加载过程中遇到任何异常、兼容问题或有改进建议，非常欢迎前往 [GitHub Issues](https://github.com/higashitaniyume/CesiumLoader/issues) 反馈，也可以加入企鹅群 **1078464597**（[点击加群](https://qm.qq.com/cgi-bin/qm/qr?k=tYrqev4U2Xr2PPAA4EkILA0NKmP3zgeU&jump_from=webapi&authKey=jHiIqsg0jEV53dBtQ9V3qXohKKHwLDGmfWprcrg7gueM9pU9iz+ST/QHR6d1j3wa)）或 [Discord 频道](https://discord.gg/SZaYSwGX94) 与我们联系交流，我们会认真倾听并尽力协助处理。
 
+## [4.3.0] - 2026-12-12
+
+### 原生加载器与架构精简
+
+- 移除桌面端实验性托管引导（`CesiumLoader.Bootstrap` 及 `useManagedBootstrap` 分支），桌面端统一由原生编排路径加载 SDK 与模组；旧 `doorstop_config.json` 中残留的相关字段会自动忽略，保持向下兼容。
+- 全面加固 Unicode / 中文路径处理：移除原生路径转换中的系统 ANSI 代码页（`CP_ACP`）依赖，解决非简体中文系统下启用 TapTap 绕过或中文游戏目录（如 `吉星派对_Data`）触发异常退出的问题；MCI 音频播放新增 8.3 短路径回退。
+- 补全引导线程与后台线程异常防线及 `std::set_terminate` 崩溃落盘，单个可选阶段异常不再中断游戏启动。
+- 修复多项原生并发、ABI 与生命周期问题：
+  - 保留模组依赖拓扑加载顺序，确保存在前置依赖的模组严格按拓扑序加载；补齐引导线程 `il2cpp_thread_detach` 与加载期真实时钟超时计时。
+  - `version.dll` 代理修正 `GetFileVersionInfoByHandle` 4 参 Win32 签名并改用 `InitOnceExecuteOnce` + `GetSystemDirectoryW` 线程安全加载系统 DLL。
+  - 变速引擎改用无锁 Seqlock 保证多时间源快照一致性并改为精确队列启用 MinHook；文件系统重定向、音频与视频钩子补齐 `GetLastError` 与重入深度 RAII 保护，跨卷多开 profile 自动跳过无效硬链接播种。
+  - 修正 TapTap 与 Steam 绕过中 `il2cpp_runtime_invoke` 值类型未装箱参数传递与 ABI 校验，默认关闭高风险 `bypass_lobby_hasvalue`。
+- 加固本地 IPC 与更新检查安全：
+  - Debug Shell Named Pipe 限制为当前登录用户 SID 访问控制列表（DACL）并启用 `OVERLAPPED` 超时与请求大小上限；配置改写区分缺失与瞬时占用，防止覆盖现有 `doorstop_config.json`，修复带尾随注释的 JSONC 补丁写入。
+  - 音频与置前 UDP 通道强制校验回环来源与本地盘符绝对路径，拒绝 UNC/设备路径与控制字符，窗口操作改用异步 API 防跨线程阻塞。
+  - 更新检查改用 System32 安全加载 `winhttp.dll`、禁止 HTTPS→HTTP 降级重定向，支持 TLS 1.3→1.2 自动回退并防并发检查线程耗尽。
+
+### 托管 SDK 与编译期分析器
+
+- 修复 `ModHost` 场景生命周期回调签名匹配问题，使覆写 `OnSceneLoaded(Scene, LoadSceneMode)` 与 `OnSceneUnloaded(Scene)` 的模组正常接收事件，并确保启动门等待期间退出也会触发 `OnUnload()`。
+- 修复 `NativeAudioBackend` / `AndroidAudioBackend` / `UnityAudioBackend` 双重检查锁竞态、`MainThreadDispatcher` 真实时钟超时与单帧递归 `Post` 预算上限、`CoroutineService` 半初始化发布、`RpcGate` 轮询竞态、`ModConfig.TryGet<T>` 类型失配误判、`GameEvents` 跨局 Sn 缓存清理、`BootMascotPool` 跨线程 ECall 调用以及 `AssetGateway` 动态卡面自定义 `Material` 释放。
+- 升级 `CesiumLoader.Analyzers`（`CESIUM001`–`CESIUM005`）：新增禁止 `[DllImport]`、`ReflectionTypeLoadException.Types`、`ManualResetEventSlim.Wait`、`Volatile.Read/Write`、`Monitor.TryEnter`、`EventInfo.Add/RemoveEventHandler` 与流式 `System.IO.File` 工厂方法，扩展 `CESIUM003` 复合赋值与 `CESIUM004` 对象创建/`catch`/`finally` 检查，并将其正式接入 `CesiumLoader.SDK` 作为编译期闸门。
+
+### 内置模组
+
+- `CombatOddsMod`（`3.0.1`）新增局内队友掉线状态 HUD 指示器，在玩家侧边栏实时标注断线/托管队友状态并支持配置开关。
+
 ## [4.2.8] - 2026-12-11
 
 ### 内置模组
