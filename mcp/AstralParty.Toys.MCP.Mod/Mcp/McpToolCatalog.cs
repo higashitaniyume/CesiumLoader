@@ -107,7 +107,7 @@ namespace AstralParty.Toys.MCP.Mod.Mcp
     internal static class McpToolCatalog
     {
         public const string ServerName = "astralparty-toys-mcp";
-        public const string ServerVersion = "4.3.0";
+        public const string ServerVersion = "4.3.1";
 
         public const string ServerInstructions =
             "《吉星派对 / Astral Party》游戏内直出 Streamable HTTP MCP 服务(派对模式, 服务器权威)。\n" +

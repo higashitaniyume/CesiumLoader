@@ -2,6 +2,20 @@
 
 欢迎您使用 **CesiumLoader** 模组加载器，衷心感谢您的信任与支持！如果您在游戏或模组加载过程中遇到任何异常、兼容问题或有改进建议，非常欢迎前往 [GitHub Issues](https://github.com/higashitaniyume/CesiumLoader/issues) 反馈，也可以加入企鹅群 **1078464597**（[点击加群](https://qm.qq.com/cgi-bin/qm/qr?k=tYrqev4U2Xr2PPAA4EkILA0NKmP3zgeU&jump_from=webapi&authKey=jHiIqsg0jEV53dBtQ9V3qXohKKHwLDGmfWprcrg7gueM9pU9iz+ST/QHR6d1j3wa)）或 [Discord 频道](https://discord.gg/SZaYSwGX94) 与我们联系交流，我们会认真倾听并尽力协助处理。
 
+## [4.3.1] - 2026-12-13
+
+### MCP 本地 Streamable HTTP 直连服务
+
+- `McpBridgeMod`（`2.0.0`）升级为游戏进程内直出本机 **Streamable HTTP** MCP 服务端（默认端点 `http://127.0.0.1:24810/mcp` 与健康检查 `/health`），主流 MCP 客户端无需额外启动外部 stdio 进程即可直接连接使用；同时保留可选的 `AstralParty.Toys.MCP.exe` 与 `enableLegacyFileBridge` 开关以兼容旧版 stdio 客户端。
+- 基于非阻塞 `Socket` TCP 在游戏主线程每帧驱动（零后台线程），按需采集局面快照并内置内存环形缓冲（默认关闭周期性文件刷写）；`aptmcp_pending(waitMs)` 支持事件驱动长轮询，新增游戏内只读日志工具 `aptmcp_dev_logs`。
+- 仅监听 `127.0.0.1` 回环地址，内置 `Host` 与 `Origin` 安全校验及可选 `authToken` Bearer 鉴权；多开端口占用时自动顺延探测，并在 `%LocalAppData%\AstralParty_ModLoader\agent\endpoints\<pid>.json` 写入轻量端点发现文件。
+
+### 内置模组
+
+- `LanguageUnlockMod`（`1.1.0`）适配安卓国服与安卓日服多语言切换（含中文文本表补齐、横幅对齐与多端语言运行期兼容）。
+- `CombatOddsMod`（`3.0.2`）对齐掉线状态 HUD 指示器在实机对局、回放与观战模式下的原生断线状态口径（回放/观战不再排除己方槽位），并支持回退读取 `UICom_PlayerInfo.isOnline`。
+- `AutoThanksMod`（`1.4.0`）新增 `skipOfflinePlayers` 配置项（默认 `true`），自动跳过对局结算前仍处于掉线状态的玩家点赞，重连后自动恢复，并在 Esc 与英雄面板中同步展示掉线状态。
+
 ## [4.3.0] - 2026-12-12
 
 ### 原生加载器与架构精简

@@ -5,7 +5,7 @@
   "author": "CesiumLoader",
   "description": "在游戏进程内直接提供本机 Streamable HTTP MCP 服务(http://127.0.0.1:24810/mcp)，无需外部 MCP 进程即可让 AI agent 观测/接管对局与执行开发诊断（默认只读，enableActions=false）",
   "permissions": 271,
-  "sdkVersion": "4.3.0",
+  "sdkVersion": "4.3.1",
   "platforms": [
     "windows"
   ],
