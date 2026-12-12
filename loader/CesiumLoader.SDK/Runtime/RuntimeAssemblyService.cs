@@ -239,6 +239,7 @@ namespace CesiumLoader.SDK.Runtime
         /// <c>Assembly.GetTypes()</c> 单独成一个方法: 它在热更环境里可能被裁剪, 一旦被裁剪
         /// 调用它的方法根本编译不出来, 异常在**调用点**抛出 —— 只有调用方的 try/catch 接得住。
         /// </summary>
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
         private static Type[] ReadTypes(Assembly assembly)
         {
             return assembly.GetTypes();

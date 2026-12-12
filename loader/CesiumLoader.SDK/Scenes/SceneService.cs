@@ -225,7 +225,7 @@ namespace CesiumLoader.SDK.Scenes
                 {
                     var root = roots[i];
                     if (root == null) continue;
-                    var found = root.GetComponentsInChildren(typeof(T), true);
+                    var found = UnityCall.GetComponentsInChildren(root, typeof(T), true);
                     if (found == null) continue;
                     for (int j = 0; j < found.Length; j++)
                     {
@@ -690,11 +690,12 @@ namespace CesiumLoader.SDK.Scenes
             try
             {
                 if (string.Equals(UnityCall.Name(go), name, StringComparison.Ordinal)) return go;
-                var t = go.transform;
-                int count = t.childCount;
+                var t = UnityCall.TransformOf(go);
+                if (t == null) return null;
+                int count = UnityCall.ChildCount(t);
                 for (int i = 0; i < count; i++)
                 {
-                    var child = t.GetChild(i);
+                    var child = UnityCall.GetChild(t, i);
                     if (child == null) continue;
                     var found = FindRecursive(child.gameObject, name);
                     if (found != null) return found;

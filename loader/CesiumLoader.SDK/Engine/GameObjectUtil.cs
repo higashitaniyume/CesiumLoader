@@ -41,18 +41,15 @@ namespace CesiumLoader.SDK.Engine
         public static GameObject Create(string name, params Type[] components)
         {
             Guard("Create");
-            try
+            string safeName = string.IsNullOrEmpty(name) ? "CesiumObject" : name;
+            var go = components != null && components.Length > 0
+                ? UnityCall.CreateGameObject(safeName, components)
+                : UnityCall.CreateGameObject(safeName);
+            if (go == null)
             {
-                var go = components != null && components.Length > 0
-                    ? new GameObject(name, components)
-                    : new GameObject(string.IsNullOrEmpty(name) ? "CesiumObject" : name);
-                return go;
+                SdkLog.Error("UNITY", "创建 GameObject 失败: " + safeName);
             }
-            catch (Exception e)
-            {
-                SdkLog.Error("UNITY", "创建 GameObject 失败: " + e.Message);
-                return null;
-            }
+            return go;
         }
 
         /// <summary>创建带父节点的 GameObject(局部坐标归零)。</summary>

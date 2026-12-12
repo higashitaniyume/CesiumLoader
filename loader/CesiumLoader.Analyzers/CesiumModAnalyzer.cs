@@ -74,6 +74,17 @@ namespace CesiumLoader.Analyzers
             "System.IO.DirectoryInfo"
         };
 
+        private static readonly HashSet<string> StrippedFileStreamMethods = new HashSet<string>(StringComparer.Ordinal)
+        {
+            "Open",
+            "OpenRead",
+            "OpenWrite",
+            "Create",
+            "OpenText",
+            "CreateText",
+            "AppendText"
+        };
+
         private static readonly HashSet<string> SdkManagedRpcMembers = new HashSet<string>(StringComparer.Ordinal)
         {
             "OnPredictActionS2CServerCallBackAsync",
@@ -141,6 +152,7 @@ namespace CesiumLoader.Analyzers
 
                 bool isSdkAssembly = string.Equals(asmName, "CesiumLoader.SDK", StringComparison.OrdinalIgnoreCase);
 
+                compilationStart.RegisterSymbolAction(ctx => AnalyzeMethodSymbol(ctx), SymbolKind.Method);
                 compilationStart.RegisterOperationAction(ctx => AnalyzeInvocation(ctx), OperationKind.Invocation);
                 compilationStart.RegisterOperationAction(ctx => AnalyzeMemberReference(ctx),
                     OperationKind.PropertyReference, OperationKind.FieldReference, OperationKind.MethodReference);
@@ -148,7 +160,8 @@ namespace CesiumLoader.Analyzers
 
                 if (!isSdkAssembly)
                 {
-                    compilationStart.RegisterOperationAction(ctx => AnalyzeSimpleAssignment(ctx), OperationKind.SimpleAssignment);
+                    compilationStart.RegisterOperationAction(ctx => AnalyzeAssignment(ctx),
+                        OperationKind.SimpleAssignment, OperationKind.CompoundAssignment);
                 }
             });
         }
@@ -158,10 +171,31 @@ namespace CesiumLoader.Analyzers
             if (string.IsNullOrEmpty(assemblyName)) return false;
             if (assemblyName.EndsWith(".Tests", StringComparison.OrdinalIgnoreCase)) return true;
             if (assemblyName.EndsWith("SmokeTest", StringComparison.OrdinalIgnoreCase)) return true;
-            return string.Equals(assemblyName, "CesiumLoader.Bootstrap", StringComparison.OrdinalIgnoreCase)
-                || string.Equals(assemblyName, "apcsm", StringComparison.OrdinalIgnoreCase)
+            return string.Equals(assemblyName, "apcsm", StringComparison.OrdinalIgnoreCase)
                 || string.Equals(assemblyName, "AstralParty.Toys.MCP", StringComparison.OrdinalIgnoreCase)
                 || string.Equals(assemblyName, "AstralParty.Toys.MCP.Core", StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static void AnalyzeMethodSymbol(SymbolAnalysisContext context)
+        {
+            var method = (IMethodSymbol)context.Symbol;
+            if (method == null || !method.IsExtern) return;
+
+            var attrs = method.GetAttributes();
+            for (int i = 0; i < attrs.Length; i++)
+            {
+                var attrClass = attrs[i].AttributeClass;
+                if (attrClass != null && string.Equals(GetFullTypeName(attrClass), "System.Runtime.InteropServices.DllImportAttribute", StringComparison.Ordinal))
+                {
+                    Location loc = method.Locations.Length > 0 ? method.Locations[0] : Location.None;
+                    context.ReportDiagnostic(Diagnostic.Create(
+                        StrippedBclRule,
+                        loc,
+                        "[DllImport] " + method.Name,
+                        "HybridCLR 热更程序集缺乏 Managed2Native thunk，无法任意 P/Invoke；请通过原生加载器通道或 SDK 封装"));
+                    return;
+                }
+            }
         }
 
         private static void AnalyzeObjectCreation(OperationAnalysisContext context)
@@ -176,6 +210,17 @@ namespace CesiumLoader.Analyzers
                     StrippedIoRule,
                     creation.Syntax.GetLocation(),
                     fullType));
+                return;
+            }
+
+            if (UnityECallTypesAllMembers.Contains(fullType)
+                && !IsInsideUnityCallClass(context.ContainingSymbol)
+                && IsInsideSameMethodTryStatement(creation.Syntax))
+            {
+                context.ReportDiagnostic(Diagnostic.Create(
+                    UnityECallInTryRule,
+                    creation.Syntax.GetLocation(),
+                    "new " + fullType + "(...)"));
             }
         }
 
@@ -200,8 +245,9 @@ namespace CesiumLoader.Analyzers
                 return;
             }
 
-            // 2. CESIUM002: Stripped IO types
-            if (StrippedIoTypes.Contains(fullType))
+            // 2. CESIUM002: Stripped IO types & System.IO.File stream-returning factory methods
+            if (StrippedIoTypes.Contains(fullType)
+                || (string.Equals(fullType, "System.IO.File", StringComparison.Ordinal) && StrippedFileStreamMethods.Contains(memberName)))
             {
                 context.ReportDiagnostic(Diagnostic.Create(
                     StrippedIoRule,
@@ -210,8 +256,8 @@ namespace CesiumLoader.Analyzers
                 return;
             }
 
-            // 3. CESIUM004: Unity ECall inside try block
-            if (IsUnityECall(fullType, memberName) && !IsInsideUnityCallClass(context.ContainingSymbol) && IsInsideSameMethodTryBlock(invocation.Syntax))
+            // 3. CESIUM004: Unity ECall inside try/catch/finally block
+            if (IsUnityECall(fullType, memberName) && !IsInsideUnityCallClass(context.ContainingSymbol) && IsInsideSameMethodTryStatement(invocation.Syntax))
             {
                 context.ReportDiagnostic(Diagnostic.Create(
                     UnityECallInTryRule,
@@ -259,8 +305,8 @@ namespace CesiumLoader.Analyzers
                 return;
             }
 
-            // 3. CESIUM004: Unity ECall property inside try block
-            if (IsUnityECall(fullType, memberName) && !IsInsideUnityCallClass(context.ContainingSymbol) && IsInsideSameMethodTryBlock(memberRef.Syntax))
+            // 3. CESIUM004: Unity ECall property inside try/catch/finally block
+            if (IsUnityECall(fullType, memberName) && !IsInsideUnityCallClass(context.ContainingSymbol) && IsInsideSameMethodTryStatement(memberRef.Syntax))
             {
                 context.ReportDiagnostic(Diagnostic.Create(
                     UnityECallInTryRule,
@@ -269,19 +315,25 @@ namespace CesiumLoader.Analyzers
             }
         }
 
-        private static void AnalyzeSimpleAssignment(OperationAnalysisContext context)
+        private static void AnalyzeAssignment(OperationAnalysisContext context)
         {
-            var assignment = (ISimpleAssignmentOperation)context.Operation;
+            var assignment = (IAssignmentOperation)context.Operation;
             if (assignment.Target is IMemberReferenceOperation targetMember && targetMember.Member != null)
             {
                 string memberName = targetMember.Member.Name;
-                if (SdkManagedRpcMembers.Contains(memberName))
+                if (!SdkManagedRpcMembers.Contains(memberName)) return;
+
+                var ns = targetMember.Member.ContainingType?.ContainingNamespace;
+                if (ns != null && !ns.IsGlobalNamespace)
                 {
-                    context.ReportDiagnostic(Diagnostic.Create(
-                        ManagedRpcRule,
-                        assignment.Syntax.GetLocation(),
-                        memberName));
+                    string nsText = ns.ToDisplayString();
+                    if (!nsText.StartsWith("Core.Net", StringComparison.Ordinal)) return;
                 }
+
+                context.ReportDiagnostic(Diagnostic.Create(
+                    ManagedRpcRule,
+                    assignment.Syntax.GetLocation(),
+                    memberName));
             }
         }
 
@@ -298,7 +350,8 @@ namespace CesiumLoader.Analyzers
 
             bool looksLikeHotkey = false;
             IOperation secondArg = invocation.Arguments[1].Value;
-            if (secondArg?.Type != null && string.Equals(GetFullTypeName(secondArg.Type), "UnityEngine.KeyCode", StringComparison.Ordinal))
+            ITypeSymbol valType = secondArg?.Type;
+            if (valType != null && string.Equals(GetFullTypeName(valType), "UnityEngine.KeyCode", StringComparison.Ordinal))
             {
                 looksLikeHotkey = true;
             }
@@ -306,7 +359,12 @@ namespace CesiumLoader.Analyzers
                 || keyName.EndsWith("Shortcut", StringComparison.OrdinalIgnoreCase)
                 || keyName.EndsWith("Keybind", StringComparison.OrdinalIgnoreCase))
             {
-                looksLikeHotkey = true;
+                // 排除 bool/数值开关（例如 enableHotkey = true），仅对 string 默认值或 Describe 调用触发提示。
+                if (valType == null || valType.SpecialType == SpecialType.System_String
+                    || string.Equals(invocation.TargetMethod.Name, "Describe", StringComparison.Ordinal))
+                {
+                    looksLikeHotkey = true;
+                }
             }
 
             if (looksLikeHotkey)
@@ -323,7 +381,7 @@ namespace CesiumLoader.Analyzers
             if (string.Equals(fullType, "System.Reflection.Assembly", StringComparison.Ordinal))
             {
                 if (string.Equals(methodName, "GetExportedTypes", StringComparison.Ordinal))
-                    return "请改用 Assembly.GetTypes() 并捕获 ReflectionTypeLoadException";
+                    return "请改用 CesiumLoader.SDK.Runtime.RuntimeAssemblyService.FindType / GetTypes（避免直接调用 GetExportedTypes 或读取 ReflectionTypeLoadException.Types）";
                 if (string.Equals(methodName, "ReflectionOnlyLoad", StringComparison.Ordinal)
                     || string.Equals(methodName, "ReflectionOnlyLoadFrom", StringComparison.Ordinal))
                     return "反射专用加载 API 在热更环境不存在";
@@ -342,6 +400,31 @@ namespace CesiumLoader.Analyzers
                 if (string.Equals(methodName, "ToUnixTimeMilliseconds", StringComparison.Ordinal)
                     || string.Equals(methodName, "ToUnixTimeSeconds", StringComparison.Ordinal))
                     return "请改用 DateTime.UtcNow.Ticks 自行换算";
+            }
+
+            if (string.Equals(fullType, "System.Threading.ManualResetEventSlim", StringComparison.Ordinal)
+                && string.Equals(methodName, "Wait", StringComparison.Ordinal))
+            {
+                return "请改用 Interlocked + Thread.Sleep 轮询或 UniTask";
+            }
+
+            if (string.Equals(fullType, "System.Threading.Volatile", StringComparison.Ordinal)
+                && (string.Equals(methodName, "Read", StringComparison.Ordinal) || string.Equals(methodName, "Write", StringComparison.Ordinal)))
+            {
+                return "请改用 volatile 字段或 Interlocked";
+            }
+
+            if (string.Equals(fullType, "System.Threading.Monitor", StringComparison.Ordinal)
+                && string.Equals(methodName, "TryEnter", StringComparison.Ordinal))
+            {
+                return "请改用标准 lock 语句";
+            }
+
+            if (string.Equals(fullType, "System.Reflection.EventInfo", StringComparison.Ordinal)
+                && (string.Equals(methodName, "AddEventHandler", StringComparison.Ordinal)
+                    || string.Equals(methodName, "RemoveEventHandler", StringComparison.Ordinal)))
+            {
+                return "请改用 GetMethod(\"add_.../remove_...\").Invoke";
             }
 
             return null;
@@ -364,10 +447,10 @@ namespace CesiumLoader.Analyzers
                 }
             }
 
-            if (string.Equals(fullType, "System.Type", StringComparison.Ordinal)
-                && string.Equals(memberName, "DefinedTypes", StringComparison.Ordinal))
+            if (string.Equals(fullType, "System.Reflection.ReflectionTypeLoadException", StringComparison.Ordinal)
+                && string.Equals(memberName, "Types", StringComparison.Ordinal))
             {
-                return "避免在热更侧访问 Type.DefinedTypes";
+                return "ReflectionTypeLoadException.Types 在 HybridCLR 中被裁剪；请直接捕获异常并跳过该程序集";
             }
 
             if ((string.Equals(fullType, "System.AppDomain", StringComparison.Ordinal)
@@ -406,7 +489,7 @@ namespace CesiumLoader.Analyzers
             return false;
         }
 
-        private static bool IsInsideSameMethodTryBlock(SyntaxNode node)
+        private static bool IsInsideSameMethodTryStatement(SyntaxNode node)
         {
             SyntaxNode current = node;
             while (current != null)
@@ -419,7 +502,7 @@ namespace CesiumLoader.Analyzers
                     return false;
                 }
 
-                if (current is BlockSyntax block && block.Parent is TryStatementSyntax tryStmt && tryStmt.Block == block)
+                if (current is TryStatementSyntax)
                 {
                     return true;
                 }
@@ -432,6 +515,8 @@ namespace CesiumLoader.Analyzers
         private static string GetFullTypeName(ITypeSymbol type)
         {
             if (type == null) return string.Empty;
+            if (type.ContainingType != null)
+                return GetFullTypeName(type.ContainingType) + "+" + type.Name;
             var ns = type.ContainingNamespace;
             if (ns == null || ns.IsGlobalNamespace)
                 return type.Name;

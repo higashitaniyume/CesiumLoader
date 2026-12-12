@@ -455,7 +455,7 @@ namespace CesiumLoader.SDK.Cameras
                 SetPriority(vcam, priority);
 
                 Interlocked.Increment(ref _createCount);
-                SdkLog.Info("CINEMACHINE", "已创建 VirtualCamera: " + go.name + " (priority=" + priority + ")");
+                SdkLog.Info("CINEMACHINE", "已创建 VirtualCamera: " + UnityCall.Name(go) + " (priority=" + priority + ")");
                 return vcam;
             }
             catch (Exception e)

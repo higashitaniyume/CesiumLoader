@@ -593,7 +593,7 @@ namespace CesiumLoader.SDK.IO
             try
             {
                 // Unity 运行时在 Windows 上 dataPath 为 <游戏目录>\AstralParty_CN_Data
-                string dataPath = UnityEngine.Application.dataPath;
+                string dataPath = CesiumLoader.SDK.Internals.UnityCall.DataPath();
                 if (!string.IsNullOrEmpty(dataPath))
                 {
                     string parent = System.IO.Path.GetDirectoryName(dataPath.TrimEnd('\\', '/'));

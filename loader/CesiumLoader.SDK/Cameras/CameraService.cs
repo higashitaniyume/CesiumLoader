@@ -410,8 +410,10 @@ namespace CesiumLoader.SDK.Cameras
             if (!UnityObject.IsAlive(camera)) return false;
             try
             {
-                origin = camera.transform.position;
-                direction = camera.transform.forward;
+                var t = UnityCall.TransformOf(camera);
+                if (t == null) return false;
+                origin = UnityCall.Position(t);
+                direction = UnityCall.Forward(t);
                 return true;
             }
             catch { return false; }
@@ -509,12 +511,13 @@ namespace CesiumLoader.SDK.Cameras
             if (!UnityObject.IsAlive(camera)) return "(相机无效/已销毁)";
             try
             {
+                var t = UnityCall.TransformOf(camera);
                 return UnityObject.GetHierarchyPath(camera) +
                        " enabled=" + camera.enabled +
-                       " depth=" + camera.depth +
-                       " fov=" + camera.fieldOfView.ToString("F1", System.Globalization.CultureInfo.InvariantCulture) +
-                       " ortho=" + camera.orthographic +
-                       " pos=" + camera.transform.position;
+                       " depth=" + UnityCall.CameraDepth(camera) +
+                       " fov=" + UnityCall.FieldOfView(camera).ToString("F1", System.Globalization.CultureInfo.InvariantCulture) +
+                       " ortho=" + UnityCall.CameraOrthographic(camera) +
+                       " pos=" + (t != null ? UnityCall.Position(t) : Vector3.zero);
             }
             catch (Exception e) { return "(读取失败: " + e.Message + ")"; }
         }
@@ -610,7 +613,7 @@ namespace CesiumLoader.SDK.Cameras
 
         private static string SafeSceneName(UnityEngine.SceneManagement.Scene scene)
         {
-            try { return scene.IsValid() ? scene.name : "?"; } catch { return "?"; }
+            try { return UnityCall.SceneIsValid(scene) ? (UnityCall.SceneName(scene) ?? "?") : "?"; } catch { return "?"; }
         }
 
         private static ModContext SafeCurrentContext()

@@ -42,25 +42,12 @@ namespace CardSkinMod
             return result;
         }
 
-        // 只通过 Stream 读取。平台缺少读取 API 时，卡图仍会走原来的加载路径。
         [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
         private static byte[] ReadWithinBudget(string file, int budget)
         {
-            using (Stream stream = File.OpenRead(file))
-            {
-                long length = stream.Length;
-                if (length <= 0 || length > budget) return null;
-
-                byte[] bytes = new byte[(int)length];
-                int offset = 0;
-                while (offset < bytes.Length)
-                {
-                    int count = stream.Read(bytes, offset, bytes.Length - offset);
-                    if (count == 0) return null;
-                    offset += count;
-                }
-                return bytes;
-            }
+            byte[] bytes = File.ReadAllBytes(file);
+            if (bytes == null || bytes.Length <= 0 || bytes.Length > budget) return null;
+            return bytes;
         }
 
         internal byte[] Take(string file)

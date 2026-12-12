@@ -1206,5 +1206,15 @@ namespace CesiumLoader.SDK.Internals
             try { RawHookApplicationQuitting(onQuitting); return true; }
             catch { return false; }
         }
+
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        internal static void RawApplicationQuit() { Application.Quit(); }
+
+        /// <summary>请求退出 Unity 进程; 不可用时忽略。</summary>
+        internal static bool ApplicationQuit()
+        {
+            try { RawApplicationQuit(); return true; }
+            catch { return false; }
+        }
     }
 }

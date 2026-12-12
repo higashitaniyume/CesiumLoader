@@ -5,6 +5,7 @@ using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Threading;
 using CesiumLoader.SDK.Audio;
+using CesiumLoader.SDK.Internals;
 using CesiumLoader.SDK.Logging;
 using CesiumLoader.SDK.Runtime;
 using FairyGUI;
@@ -415,7 +416,7 @@ namespace CesiumLoader.SDK.Assets
             try
             {
                 int objId = 0;
-                if (attached is GameObject go) objId = go.GetInstanceID();
+                if (attached is GameObject go) objId = UnityCall.InstanceId(go);
                 finishedCallback(objId, configId);
             }
             catch { }
@@ -436,8 +437,8 @@ namespace CesiumLoader.SDK.Assets
                         var gameObjField = ps[2].ParameterType.GetField("gameObjID");
                         if (gameObjField != null)
                         {
-                            if (gameObjField.FieldType == typeof(ulong)) gameObjField.SetValue(akInfo, (ulong)(uint)go.GetInstanceID());
-                            else if (gameObjField.FieldType == typeof(int)) gameObjField.SetValue(akInfo, go.GetInstanceID());
+                            if (gameObjField.FieldType == typeof(ulong)) gameObjField.SetValue(akInfo, (ulong)(uint)UnityCall.InstanceId(go));
+                            else if (gameObjField.FieldType == typeof(int)) gameObjField.SetValue(akInfo, UnityCall.InstanceId(go));
                         }
                     }
                     del.DynamicInvoke(cookie, akType, akInfo);
@@ -465,11 +466,7 @@ namespace CesiumLoader.SDK.Assets
             }
 
             string key = null;
-            try
-            {
-                if (criManaUsmAsset is UnityEngine.Object uo) key = uo.name;
-            }
-            catch { }
+            if (criManaUsmAsset is UnityEngine.Object uo) key = UnityCall.Name(uo);
 
             if (string.IsNullOrEmpty(key)) return false;
 
@@ -594,7 +591,7 @@ namespace CesiumLoader.SDK.Assets
             if (cache == null) return false;
             try
             {
-                if (nTex.nativeTexture != null) nTex.nativeTexture.name = url;
+                if (nTex.nativeTexture != null) UnityCall.SetName(nTex.nativeTexture, url);
                 nTex.destroyMethod = DestroyMethod.None;
                 cache[url] = nTex;
                 return true;
@@ -687,17 +684,17 @@ namespace CesiumLoader.SDK.Assets
                 bool ok = (bool)_loadImageMethod.Invoke(null, args);
                 if (!ok)
                 {
-                    UnityEngine.Object.Destroy(tex);
+                    UnityCall.DestroyObject(tex);
                     return null;
                 }
-                tex.name = assetKey ?? string.Empty;
+                UnityCall.SetName(tex, assetKey ?? string.Empty);
                 var nTex = new NTexture(tex);
                 nTex.destroyMethod = DestroyMethod.None;
                 return nTex;
             }
             catch
             {
-                UnityEngine.Object.Destroy(tex);
+                UnityCall.DestroyObject(tex);
                 return null;
             }
         }
@@ -809,14 +806,14 @@ namespace CesiumLoader.SDK.Assets
                     }
 
                     var output = new Texture2D(w, h, TextureFormat.RGBA32, false);
-                    output.name = resultName ?? baseTexture.name ?? string.Empty;
+                    UnityCall.SetName(output, resultName ?? UnityCall.Name(baseTexture) ?? string.Empty);
                     output.SetPixels32(basePixels);
                     output.Apply(false, false);
                     return output;
                 }
                 finally
                 {
-                    if (createdTempOverlay) UnityEngine.Object.Destroy(readableOverlay);
+                    if (createdTempOverlay) UnityCall.DestroyObject(readableOverlay);
                 }
             }
             catch (Exception ex)
@@ -826,7 +823,7 @@ namespace CesiumLoader.SDK.Assets
             }
             finally
             {
-                if (createdTempBase) UnityEngine.Object.Destroy(readableBase);
+                if (createdTempBase) UnityCall.DestroyObject(readableBase);
             }
         }
 
@@ -1146,18 +1143,10 @@ namespace CesiumLoader.SDK.Assets
                         _criControllerFinalizeMethod?.Invoke(b.Controller, null);
                 }
                 catch { }
-                try
-                {
-                    if (b.OwnedMaterial != null)
-                        UnityEngine.Object.Destroy(b.OwnedMaterial);
-                }
-                catch { }
-                try
-                {
-                    if (b.Host != null)
-                        UnityEngine.Object.Destroy(b.Host);
-                }
-                catch { }
+                if (b.OwnedMaterial != null)
+                    UnityCall.DestroyObject(b.OwnedMaterial);
+                if (b.Host != null)
+                    UnityCall.DestroyObject(b.Host);
             }
             _customUsmBridges.Clear();
         }
@@ -1297,7 +1286,7 @@ namespace CesiumLoader.SDK.Assets
 
                     if (oldMat != null && !ReferenceEquals(oldMat, cardMat))
                     {
-                        try { UnityEngine.Object.Destroy(oldMat); } catch { }
+                        UnityCall.DestroyObject(oldMat);
                     }
                 }
                 else
@@ -1368,7 +1357,7 @@ namespace CesiumLoader.SDK.Assets
                     graph.shape.graphics.material = null;
                     if (oldMat != null)
                     {
-                        try { UnityEngine.Object.Destroy(oldMat); } catch { }
+                        UnityCall.DestroyObject(oldMat);
                     }
                     if (graph.shape.graphics.meshRenderer != null)
                         graph.shape.graphics.meshRenderer.enabled = false;

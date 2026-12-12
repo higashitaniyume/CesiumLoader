@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 using UnityEngine;
+using CesiumLoader.SDK.Internals;
 using CesiumLoader.SDK.Logging;
 using CesiumLoader.SDK.Runtime;
 
@@ -209,12 +210,13 @@ namespace CesiumLoader.SDK.Audio
             {
                 try
                 {
-                    _hostObject = new GameObject("[CesiumAudioHost]");
-                    UnityEngine.Object.DontDestroyOnLoad(_hostObject);
+                    _hostObject = UnityCall.CreateGameObject("[CesiumAudioHost]");
+                    if (_hostObject == null) return;
+                    UnityCall.DontDestroyOnLoad(_hostObject);
 
-                    _bgmSource = _hostObject.AddComponent(_audioSourceType);
-                    _sfxSource = _hostObject.AddComponent(_audioSourceType);
-                    _voiceSource = _hostObject.AddComponent(_audioSourceType);
+                    _bgmSource = UnityCall.AddComponent(_hostObject, _audioSourceType);
+                    _sfxSource = UnityCall.AddComponent(_hostObject, _audioSourceType);
+                    _voiceSource = UnityCall.AddComponent(_hostObject, _audioSourceType);
 
                     if (_sourceSpatialBlendProp != null)
                     {
@@ -302,7 +304,7 @@ namespace CesiumLoader.SDK.Audio
             {
                 try
                 {
-                    var comp = _hostObject.AddComponent(_audioSourceType);
+                    var comp = UnityCall.AddComponent(_hostObject, _audioSourceType);
                     if (comp != null)
                     {
                         _sourceSpatialBlendProp?.SetValue(comp, 0f, null);
@@ -740,7 +742,7 @@ namespace CesiumLoader.SDK.Audio
                     var existing = UnityEngine.Object.FindObjectOfType(_audioListenerType);
                     if (existing == null && _hostObject != null)
                     {
-                        _hostObject.AddComponent(_audioListenerType);
+                        UnityCall.AddComponent(_hostObject, _audioListenerType);
                         SdkLog.Info("AUDIO", "未检测到活跃的 AudioListener，已在 CesiumAudioHost 上自动添加。");
                     }
                 }

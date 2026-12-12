@@ -4,6 +4,7 @@ using System.Runtime.CompilerServices;
 using System.Threading;
 using CesiumLoader.SDK.Engine;
 using CesiumLoader.SDK.Inputs;
+using CesiumLoader.SDK.Internals;
 using CesiumLoader.SDK.Logging;
 using CesiumLoader.SDK.Manifests;
 using CesiumLoader.SDK.Mods;
@@ -350,7 +351,7 @@ namespace CesiumLoader.SDK.UserInterface
             }
             if (!ReferenceEquals(_buttonRoot, null))
             {
-                try { _buttonRoot.localScale = new Vector3(easedScale, easedScale, 1f); } catch { }
+                UnityCall.SetLocalScale(_buttonRoot, new Vector3(easedScale, easedScale, 1f));
             }
         }
 
@@ -384,11 +385,11 @@ namespace CesiumLoader.SDK.UserInterface
 
             if (_quitButton != null && !ReferenceEquals(_quitButton.Rect, null))
             {
-                try { _quitButton.Rect.localScale = new Vector3(_quitScale, _quitScale, 1f); } catch { }
+                UnityCall.SetLocalScale(_quitButton.Rect, new Vector3(_quitScale, _quitScale, 1f));
             }
             if (_enterButton != null && !ReferenceEquals(_enterButton.Rect, null))
             {
-                try { _enterButton.Rect.localScale = new Vector3(_enterScale, _enterScale, 1f); } catch { }
+                UnityCall.SetLocalScale(_enterButton.Rect, new Vector3(_enterScale, _enterScale, 1f));
             }
         }
 
@@ -702,7 +703,7 @@ namespace CesiumLoader.SDK.UserInterface
                 float cycle = (_animTime * 0.85f) % 1f;
                 float ringScale = 0.65f + 0.95f * BootOverlayVisuals.EaseOutCubic(cycle);
                 float ringAlpha = (1f - cycle) * 0.72f;
-                try { _pulseRingRect.localScale = new Vector3(ringScale, ringScale, 1f); } catch { }
+                UnityCall.SetLocalScale(_pulseRingRect, new Vector3(ringScale, ringScale, 1f));
                 BootOverlayVisuals.SetRawColor(_pulseRingRaw, new Color(LineRose.r, LineRose.g, LineRose.b, ringAlpha));
             }
 
@@ -1131,7 +1132,7 @@ namespace CesiumLoader.SDK.UserInterface
 
         private static void QuitGameSafely()
         {
-            try { Application.Quit(); } catch { }
+            UnityCall.ApplicationQuit();
         }
 
         private static bool IsEnterShortcutPressedSafely()
@@ -1181,8 +1182,8 @@ namespace CesiumLoader.SDK.UserInterface
             try
             {
                 if (!InputService.TryGetMousePosition(out pos)) return false;
-                sw = Screen.width;
-                sh = Screen.height;
+                sw = UnityCall.ScreenWidth();
+                sh = UnityCall.ScreenHeight();
                 return sw > 0f && sh > 0f;
             }
             catch { return false; }
@@ -1194,6 +1195,7 @@ namespace CesiumLoader.SDK.UserInterface
             catch { return 0.016f; }
         }
 
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
         private static float ReadUnscaledDeltaTimeCore()
         {
             float dt = Time.unscaledDeltaTime;

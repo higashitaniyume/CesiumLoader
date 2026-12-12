@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Reflection;
 using CesiumLoader.SDK.Engine;
+using CesiumLoader.SDK.Internals;
 using CesiumLoader.SDK.Logging;
 using CesiumLoader.SDK.Runtime;
 using UnityEngine;
@@ -723,7 +724,7 @@ namespace CesiumLoader.SDK.UserInterface
                 var go = rect.gameObject;
                 if (go == null) return false;
 
-                var button = go.GetComponent(_buttonType);
+                var button = UnityCall.GetComponent(go, _buttonType);
                 if (button == null) return false;
 
                 var property = _buttonType.GetProperty("onClick", BindingFlags.Public | BindingFlags.Instance);

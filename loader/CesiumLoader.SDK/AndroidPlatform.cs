@@ -39,6 +39,7 @@ namespace CesiumLoader.SDK
             }
         }
 
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
         private static bool ProbeAndroid()
         {
             return Application.platform == RuntimePlatform.Android;

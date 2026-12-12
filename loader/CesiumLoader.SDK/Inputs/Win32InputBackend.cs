@@ -18,11 +18,13 @@ namespace CesiumLoader.SDK.Inputs
     /// </summary>
     public sealed class Win32InputBackend : IInputBackend
     {
+#pragma warning disable CESIUM001 // 桌面端兜底输入后端，仅在 IsAvailable 探测通过的 Windows 桌面路径触发
         [DllImport("user32.dll")]
         private static extern short GetAsyncKeyState(int vKey);
 
         [DllImport("user32.dll")]
         private static extern bool GetCursorPos(out POINT point);
+#pragma warning restore CESIUM001
 
         [StructLayout(LayoutKind.Sequential)]
         private struct POINT

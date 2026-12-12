@@ -51,6 +51,7 @@ namespace CesiumLoader.SDK
             }
         }
 
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
         private static bool ProbeIOS()
         {
             return Application.platform == RuntimePlatform.IPhonePlayer;

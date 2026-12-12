@@ -41,11 +41,13 @@ namespace CesiumLoader.SDK.Runtime
 
         private static class Native
         {
+#pragma warning disable CESIUM001 // 桌面端诊断/底层互操作服务，调用点已做平台与导出完整性探测
             [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
             internal static extern IntPtr GetModuleHandleW(string lpModuleName);
 
             [DllImport("kernel32.dll", CharSet = CharSet.Ansi, SetLastError = true)]
             internal static extern IntPtr GetProcAddress(IntPtr hModule, string lpProcName);
+#pragma warning restore CESIUM001
         }
 
         // =====================================================================
