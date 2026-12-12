@@ -19,7 +19,28 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\..\loader\CesiumLoader.SDK\CesiumLoader.SDK.csproj" />
     <ProjectReference Include="..\..\mcp\AstralParty.Toys.MCP.Core\AstralParty.Toys.MCP.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- 将 Mod 侧直出 Streamable HTTP MCP 纯逻辑编入测试，用于与官方 ModelContextProtocol.Client 做真实回环互操作验证 -->
+    <Compile Include="..\..\mcp\AstralParty.Toys.MCP.Mod\Bridge\AgentStateModels.cs" Link="ModMcp\AgentStateModels.cs" />
+    <Compile Include="..\..\mcp\AstralParty.Toys.MCP.Mod\Bridge\CommandParser.cs" Link="ModMcp\CommandParser.cs" />
+    <Compile Include="..\..\mcp\AstralParty.Toys.MCP.Mod\Mcp\LocalHttpServer.cs" Link="ModMcp\LocalHttpServer.cs" />
+    <Compile Include="..\..\mcp\AstralParty.Toys.MCP.Mod\Mcp\McpToolCatalog.cs" Link="ModMcp\McpToolCatalog.cs" />
+    <Compile Include="..\..\mcp\AstralParty.Toys.MCP.Mod\Mcp\McpProtocolHandler.cs" Link="ModMcp\McpProtocolHandler.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Reference Include="UnityEngine.CoreModule">
+      <HintPath>$(GameRefsDir)UnityEngine.CoreModule.dll</HintPath>
+      <Private>true</Private>
+    </Reference>
+    <Reference Include="UniTask">
+      <HintPath>$(GameRefsDir)UniTask.dll</HintPath>
+      <Private>true</Private>
+    </Reference>
   </ItemGroup>
 
 </Project>

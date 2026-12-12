@@ -39,6 +39,7 @@ namespace AstralParty.Toys.MCP.Shared
         public const string ControlFileName = "control.json";
         public const string CommandsFolderName = "commands";
         public const string ResultsFolderName = "results";
+        public const string EndpointsFolderName = "endpoints";
 
         /// <summary>命令信封字段名(两边共用, 避免拼写漂移)。</summary>
         public static class Field
@@ -223,6 +224,8 @@ namespace AstralParty.Toys.MCP.Shared
         public static string ControlPath(string root) { return Path.Combine(root, ControlFileName); }
         public static string CommandsDir(string root) { return Path.Combine(root, CommandsFolderName); }
         public static string ResultsDir(string root) { return Path.Combine(root, ResultsFolderName); }
+        public static string EndpointsDir(string root) { return Path.Combine(root, EndpointsFolderName); }
+        public static string EndpointPath(string root, int pid) { return Path.Combine(EndpointsDir(root), pid + ".json"); }
 
         /// <summary>命令文件名: <c>{seq:D8}-{id}.json</c>。零填充的 seq 保证按文件名排序 = 按下发顺序。</summary>
         public static string CommandFileName(long seq, string id)

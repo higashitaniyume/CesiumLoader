@@ -33,6 +33,10 @@
     <Compile Include="..\..\mcp\AstralParty.Toys.MCP.Mod\Bridge\PendingTracker.Builder.cs" Link="Bridge\PendingTracker.Builder.cs" />
     <Compile Include="..\..\mcp\AstralParty.Toys.MCP.Mod\Bridge\CommandParser.cs" Link="Bridge\CommandParser.cs" />
     <Compile Include="..\..\mcp\AstralParty.Toys.MCP.Mod\Bridge\BridgeSettings.cs" Link="Bridge\BridgeSettings.cs" />
+    <Compile Include="..\..\mcp\AstralParty.Toys.MCP.Mod\Bridge\BridgeJournal.cs" Link="Bridge\BridgeJournal.cs" />
+    <Compile Include="..\..\mcp\AstralParty.Toys.MCP.Mod\Mcp\LocalHttpServer.cs" Link="Mcp\LocalHttpServer.cs" />
+    <Compile Include="..\..\mcp\AstralParty.Toys.MCP.Mod\Mcp\McpToolCatalog.cs" Link="Mcp\McpToolCatalog.cs" />
+    <Compile Include="..\..\mcp\AstralParty.Toys.MCP.Mod\Mcp\McpProtocolHandler.cs" Link="Mcp\McpProtocolHandler.cs" />
   </ItemGroup>
 
   <ItemGroup>

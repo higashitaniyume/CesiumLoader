@@ -7,26 +7,32 @@ using CesiumLoader.SDK.Configuration;
 namespace AstralParty.Toys.MCP.Mod.Bridge
 {
     /// <summary>
-    /// 事件流 / 原始动作流的收集与落盘。
+    /// 事件流 / 原始动作流的收集：维护有界内存环形缓冲（供直出 HTTP MCP 零写盘读取），
+    /// 并可选在启用旧版文件通道时批量追加落盘。
     ///
-    /// 线程模型(重要): 事件回调可能在**网络线程**触发, 而写盘只允许在主线程 tick 里做,
-    /// 所以回调只把"已经序列化好的 JSON 行"塞进加锁队列, 由 <see cref="Flush"/> 统一写出。
+    /// 线程模型(重要): 事件回调可能在**网络线程**触发, 所以全部入队操作均加锁。
     /// </summary>
     internal sealed class BridgeJournal
     {
+        private const int HistoryCapacity = 500;
+
         private readonly object _lock = new object();
         private readonly Queue<string> _eventLines = new Queue<string>();
         private readonly Queue<string> _actionLines = new Queue<string>();
+        private readonly List<string> _eventHistory = new List<string>(64);
+        private readonly List<string> _actionHistory = new List<string>(64);
         private readonly List<AgentActionRecord> _recentActions = new List<AgentActionRecord>();
         private readonly int _recentLimit;
+        private readonly bool _trackFileQueue;
 
         private long _eventsLogged;
         private long _actionsLogged;
         private long _droppedEvents;
 
-        public BridgeJournal(int recentLimit)
+        public BridgeJournal(int recentLimit, bool trackFileQueue = false)
         {
             _recentLimit = recentLimit < 1 ? 1 : recentLimit;
+            _trackFileQueue = trackFileQueue;
         }
 
         public long EventsLogged { get { lock (_lock) { return _eventsLogged; } } }
@@ -50,10 +56,16 @@ namespace AstralParty.Toys.MCP.Mod.Bridge
                 string line = CesiumJson.Serialize(dict);
                 lock (_lock)
                 {
-                    // 队列水位保护: 外部没人读时也不能吃光内存(理论上每 tick 都会清空)
-                    if (_eventLines.Count > 20000) { _droppedEvents++; return; }
-                    _eventLines.Enqueue(line);
                     _eventsLogged++;
+                    _eventHistory.Add(line);
+                    if (_eventHistory.Count > HistoryCapacity)
+                        _eventHistory.RemoveRange(0, _eventHistory.Count - HistoryCapacity);
+
+                    if (_trackFileQueue)
+                    {
+                        if (_eventLines.Count > 20000) { _droppedEvents++; return; }
+                        _eventLines.Enqueue(line);
+                    }
                 }
             }
             catch { }
@@ -77,9 +89,15 @@ namespace AstralParty.Toys.MCP.Mod.Bridge
 
                 lock (_lock)
                 {
-                    if (_actionLines.Count > 40000) return;
-                    _actionLines.Enqueue(line);
                     _actionsLogged++;
+                    _actionHistory.Add(line);
+                    if (_actionHistory.Count > HistoryCapacity)
+                        _actionHistory.RemoveRange(0, _actionHistory.Count - HistoryCapacity);
+
+                    if (_trackFileQueue && _actionLines.Count <= 40000)
+                    {
+                        _actionLines.Enqueue(line);
+                    }
 
                     _recentActions.Add(record);
                     if (_recentActions.Count > _recentLimit)
@@ -87,6 +105,32 @@ namespace AstralParty.Toys.MCP.Mod.Bridge
                 }
             }
             catch { }
+        }
+
+        /// <summary>读取最近 N 条事件 JSON 行（纯内存，零磁盘 I/O）。</summary>
+        public List<string> RecentEventLines(int limit)
+        {
+            if (limit < 1) limit = 1;
+            if (limit > HistoryCapacity) limit = HistoryCapacity;
+            lock (_lock)
+            {
+                int count = _eventHistory.Count;
+                int start = count > limit ? count - limit : 0;
+                return _eventHistory.GetRange(start, count - start);
+            }
+        }
+
+        /// <summary>读取最近 N 条原始动作 JSON 行（纯内存，零磁盘 I/O）。</summary>
+        public List<string> RecentActionLines(int limit)
+        {
+            if (limit < 1) limit = 1;
+            if (limit > HistoryCapacity) limit = HistoryCapacity;
+            lock (_lock)
+            {
+                int count = _actionHistory.Count;
+                int start = count > limit ? count - limit : 0;
+                return _actionHistory.GetRange(start, count - start);
+            }
         }
 
         /// <summary>最近动作的快照(拷贝, 供 state.json 用)。</summary>

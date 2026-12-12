@@ -2,8 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Text;
-using AstralParty.Toys.MCP.Shared;
 using AstralParty.Toys.MCP.Mod.Bridge;
+using AstralParty.Toys.MCP.Mod.Mcp;
+using AstralParty.Toys.MCP.Shared;
 using CesiumLoader.SDK.Configuration;
 using CesiumLoader.SDK.Gameplay;
 using CesiumLoader.SDK.Manifests;
@@ -24,20 +25,18 @@ namespace McpBridgeMod
     }
 
     /// <summary>
-    /// AI Agent 桥接 mod。
+    /// 游戏内直出 Streamable HTTP MCP 服务端模组（零外部进程、零高频写盘）。
     ///
-    /// 职责(只做搬运, 不做决策 —— 决策在外部 AI 那边):
-    ///   1. 观测: state.json(局面 + 当前待响应窗口 + 已等待时长) 每 250ms 一次;
-    ///   2. 事件: events.jsonl(SDK 的强类型事件) 与 actions.jsonl(服务器原始动作流);
-    ///   3. 执行: commands\*.json → GameActions → results\*.json(主线程, 与玩家手动操作同链路);
-    ///   4. 心跳: bridge.json(外部据此判断"游戏内桥接是否活着");
-    ///   5. 安全: control.json 的急停/演练/只读开关, 命令 TTL, 结果清理。
-    ///
-    /// 线程模型: 事件回调在网络线程只入队; 所有文件读写与游戏 API 访问都在主线程(OnUpdate)。
+    /// 默认工作模式（<c>httpEnabled=true, enableLegacyFileBridge=false</c>）：
+    ///   1. 在 <c>127.0.0.1:&lt;httpPort&gt;</c>（默认 24810，多开占用自动顺延）直接暴露标准 MCP Streamable HTTP 端点 <c>/mcp</c> 与 <c>/health</c>；
+    ///   2. 由 <see cref="OnUpdate"/> 每帧非阻塞驱动 <see cref="LocalHttpServer.Tick"/> —— 零后台线程，彻底免疫 IL2CPP 关机卡死；
+    ///   3. 状态快照按需在主线程采集；事件/原始动作走内存环形缓冲；<c>aptmcp_pending(waitMs)</c> 走事件驱动长轮询；
+    ///   4. 仅在启动时写一次轻量发现文件 <c>endpoints/&lt;pid&gt;.json</c>（卸载时清理），运行期间零周期性磁盘写入；
+    ///   5. 如需兼容旧版外部 stdio 进程，可在 <c>config.json</c> 中开启 <c>enableLegacyFileBridge=true</c>。
     /// </summary>
-    public sealed class AgentBridgeModule : ModBase
+    public sealed class AgentBridgeModule : ModBase, IMcpToolRuntime
     {
-        private const string ModVersion = "1.0.0";
+        private const string ModVersion = "2.0.0";
 
         private BridgeSettings _settings;
         private BridgeJournal _journal;
@@ -45,8 +44,11 @@ namespace McpBridgeMod
         private StateProbe _probe;
         private RawActionObserver _observer;
         private CommandRunner _runner;
+        private McpProtocolHandler _mcpHandler;
+        private LocalHttpServer _httpServer;
 
         private string _root;
+        private string _endpointFile;
         private long _startedAtMs;
         private long _stateSeq;
         private long _ticks;
@@ -65,7 +67,7 @@ namespace McpBridgeMod
         private Action<long, IReadOnlyList<party.model.CardInfo>> _onHandChanged;
         private bool _eventsSubscribed;
 
-        public override string Name { get { return "AI Agent 桥接"; } }
+        public override string Name { get { return "AstralParty MCP 服务"; } }
         public override string Version { get { return ModVersion; } }
 
         public override void OnInitialize()
@@ -76,27 +78,34 @@ namespace McpBridgeMod
 
             _startedAtMs = AgentBridgeLayout.NowMs();
             _tracker = new PendingTracker();
-            _journal = new BridgeJournal(_settings.RecentActionLimit);
+            _journal = new BridgeJournal(_settings.RecentActionLimit, _settings.EnableLegacyFileBridge);
             _probe = new StateProbe(_tracker);
             _runner = new CommandRunner(_settings, _tracker, SelfIdReader);
             _observer = new RawActionObserver(_journal, _tracker, SelfIdReader, _settings.LogActions);
 
-            try { AgentBridgeLayout.EnsureDirectories(_root); }
-            catch (Exception e) { Log.ReportCrash("AgentBridge/EnsureDirectories", e); }
-
-            _settings.ApplyControl(_root);
             _observer.Subscribe();
             SubscribeEvents();
 
-            Log.Info("AI Agent 桥接已就绪: " + _root);
+            if (_settings.HttpEnabled)
+            {
+                StartHttpServer();
+            }
+
+            if (_settings.EnableLegacyFileBridge)
+            {
+                try { AgentBridgeLayout.EnsureDirectories(_root); }
+                catch (Exception e) { Log.ReportCrash("AgentBridge/EnsureDirectories", e); }
+
+                _settings.ApplyControl(_root);
+                WriteState(true);
+                WriteHeartbeat();
+            }
+
             Log.Info("开关: enableActions=" + _settings.EnableActions +
                      ", pauseActions=" + _settings.PauseActions +
-                     ", dryRun=" + _settings.DryRun);
-            Log.Info("外部用 MCP server(mcp\\AstralParty.Toys.MCP)接管; state.json 每 " +
-                     _settings.StateIntervalMs + "ms 刷新一次");
-
-            WriteState(true);
-            WriteHeartbeat();
+                     ", dryRun=" + _settings.DryRun +
+                     ", httpEnabled=" + _settings.HttpEnabled +
+                     ", legacyFileBridge=" + _settings.EnableLegacyFileBridge);
         }
 
         public override void OnUpdate()
@@ -105,6 +114,13 @@ namespace McpBridgeMod
             {
                 long now = AgentBridgeLayout.NowMs();
                 _ticks++;
+
+                if (_httpServer != null && _httpServer.IsRunning)
+                {
+                    _httpServer.Tick(now);
+                }
+
+                if (!_settings.EnableLegacyFileBridge) return;
 
                 if (now >= _nextControlAt)
                 {
@@ -131,7 +147,6 @@ namespace McpBridgeMod
                     Maintain(now);
                 }
 
-                // 队列里没东西时 Flush 只是一次加锁判断, 很便宜
                 _journal.Flush(_root, _settings.MaxJournalBytes);
             }
             catch (Exception e)
@@ -145,11 +160,17 @@ namespace McpBridgeMod
         {
             try
             {
-                var extra = new Dictionary<string, object>();
-                string sceneName = SafeSceneName();
-                if (!string.IsNullOrEmpty(sceneName)) extra["Scene"] = sceneName;
-                _journal.AddEvent("SceneLoaded", 0, extra);
-                WriteState(false);
+                if (_settings != null && _settings.LogEvents)
+                {
+                    var extra = new Dictionary<string, object>();
+                    string sceneName = SafeSceneName();
+                    if (!string.IsNullOrEmpty(sceneName)) extra["Scene"] = sceneName;
+                    _journal.AddEvent("SceneLoaded", 0, extra);
+                }
+                if (_settings != null && _settings.EnableLegacyFileBridge)
+                {
+                    WriteState(false);
+                }
             }
             catch { }
         }
@@ -160,13 +181,41 @@ namespace McpBridgeMod
             {
                 var next = BridgeSettings.FromConfig(Config);
                 if (next == null) return;
+
+                bool httpToggleChanged = _settings == null || next.HttpEnabled != _settings.HttpEnabled;
+                bool portChanged = _settings == null || next.HttpPort != _settings.HttpPort;
+                bool legacyChanged = _settings == null || next.EnableLegacyFileBridge != _settings.EnableLegacyFileBridge;
+
                 _settings = next;
                 _root = string.IsNullOrEmpty(_settings.AgentDir) ? AgentBridgeLayout.ResolveRoot() : _settings.AgentDir;
-                _settings.ApplyControl(_root);
+                if (_settings.EnableLegacyFileBridge)
+                {
+                    try { AgentBridgeLayout.EnsureDirectories(_root); } catch { }
+                    _settings.ApplyControl(_root);
+                }
                 _runner = new CommandRunner(_settings, _tracker, SelfIdReader);
-                Log.Info("AI Agent 桥接配置已热重载: enableActions=" + _settings.EnableActions +
+
+                if (httpToggleChanged || portChanged)
+                {
+                    StopHttpServer();
+                    if (_settings.HttpEnabled) StartHttpServer();
+                }
+                else if (_httpServer != null)
+                {
+                    _httpServer.SetAuthToken(_settings.AuthToken);
+                    WriteEndpointDiscoveryFile();
+                }
+
+                if (legacyChanged && _settings.EnableLegacyFileBridge)
+                {
+                    WriteState(true);
+                    WriteHeartbeat();
+                }
+
+                Log.Info("MCP 配置已热重载: enableActions=" + _settings.EnableActions +
                          ", pauseActions=" + _settings.PauseActions +
-                         ", dryRun=" + _settings.DryRun);
+                         ", dryRun=" + _settings.DryRun +
+                         ", http=" + (_httpServer != null && _httpServer.IsRunning ? _httpServer.McpUrl : "off"));
             }
             catch (Exception e)
             {
@@ -178,23 +227,350 @@ namespace McpBridgeMod
         {
             try
             {
+                StopHttpServer();
                 UnsubscribeEvents();
-                _observer?.Unsubscribe();
-                _journal?.Flush(_root, _settings.MaxJournalBytes);
-                WriteState(true);
-                WriteHeartbeat();
-                Log.Info("AI Agent 桥接已卸载 (执行 " + _commandsExecuted + " 条命令, 拒绝 " +
+                if (_observer != null) _observer.Unsubscribe();
+                if (_settings != null && _settings.EnableLegacyFileBridge)
+                {
+                    if (_journal != null) _journal.Flush(_root, _settings.MaxJournalBytes);
+                    WriteState(true);
+                    WriteHeartbeat();
+                }
+                Log.Info("AstralParty MCP 服务已卸载 (执行 " + _commandsExecuted + " 条命令, 拒绝 " +
                          _commandsRejected + " 条)");
             }
             catch { }
         }
 
+        // ============================== 本机 Streamable HTTP 生命周期 ==============================
+
+        private void StartHttpServer()
+        {
+            try
+            {
+                _mcpHandler = new McpProtocolHandler(this, ModVersion);
+                _httpServer = new LocalHttpServer(_mcpHandler.Handle, _settings.AuthToken);
+
+                string err;
+                if (_httpServer.Start(_settings.HttpPort, out err))
+                {
+                    WriteEndpointDiscoveryFile();
+                    Log.Info("MCP Streamable HTTP 已就绪: " + _httpServer.McpUrl +
+                             " (健康检查: " + _httpServer.HealthUrl +
+                             (string.IsNullOrEmpty(_settings.AuthToken) ? "" : ", Bearer 鉴权已开启") + ")");
+                }
+                else
+                {
+                    Log.Warn("MCP Streamable HTTP 启动失败: " + err);
+                    _httpServer = null;
+                }
+            }
+            catch (Exception e)
+            {
+                Log.ReportCrash("AgentBridge/StartHttpServer", e);
+                _httpServer = null;
+            }
+        }
+
+        private void StopHttpServer()
+        {
+            try
+            {
+                if (_httpServer != null)
+                {
+                    _httpServer.Stop();
+                    _httpServer = null;
+                }
+            }
+            catch { }
+
+            DeleteEndpointDiscoveryFile();
+        }
+
+        private void WriteEndpointDiscoveryFile()
+        {
+            if (_httpServer == null || !_httpServer.IsRunning) return;
+            try
+            {
+                int pid = CurrentProcessId();
+                if (pid <= 0) return;
+
+                string path = AgentBridgeLayout.EndpointPath(_root, pid);
+                var info = new Dictionary<string, object>(StringComparer.Ordinal)
+                {
+                    { "schema", 2 },
+                    { "transport", "streamable-http" },
+                    { "pid", pid },
+                    { "port", _httpServer.BoundPort },
+                    { "url", _httpServer.McpUrl },
+                    { "healthUrl", _httpServer.HealthUrl },
+                    { "authRequired", !string.IsNullOrEmpty(_settings.AuthToken) },
+                    { "modVersion", ModVersion },
+                    { "sdkVersion", SdkVersionText() },
+                    { "startedAtMs", _startedAtMs }
+                };
+                if (AgentBridgeLayout.WriteAtomic(path, CesiumJson.SerializePretty(info)))
+                {
+                    _endpointFile = path;
+                }
+            }
+            catch { }
+        }
+
+        private void DeleteEndpointDiscoveryFile()
+        {
+            if (string.IsNullOrEmpty(_endpointFile)) return;
+            TryDelete(_endpointFile);
+            _endpointFile = null;
+        }
+
+        // ============================== IMcpToolRuntime 实现 ==============================
+
+        Dictionary<string, object> IMcpToolRuntime.BuildHealthInfo(long nowMs)
+        {
+            var st = CaptureState(nowMs);
+            return new Dictionary<string, object>(StringComparer.Ordinal)
+            {
+                { "ok", true },
+                { "transport", "streamable-http" },
+                { "url", _httpServer != null ? _httpServer.McpUrl : null },
+                { "port", _httpServer != null ? _httpServer.BoundPort : 0 },
+                { "pid", CurrentProcessId() },
+                { "modVersion", ModVersion },
+                { "sdkVersion", SdkVersionText() },
+                { "uptimeMs", Math.Max(0, nowMs - _startedAtMs) },
+                { "scene", st.Scene },
+                { "inRoom", st.InRoom },
+                { "inBattle", st.InBattle },
+                { "stateSeq", st.StateSeq },
+                { "pendingKind", st.Pending != null ? st.Pending.Kind : AgentPendingKind.None },
+                { "enableActions", _settings.EnableActions },
+                { "pauseActions", _settings.PauseActions },
+                { "dryRun", _settings.DryRun },
+                { "commandsExecuted", _commandsExecuted },
+                { "commandsRejected", _commandsRejected },
+                { "tools", McpToolCatalog.Count }
+            };
+        }
+
+        McpToolOutput IMcpToolRuntime.BuildStatusText(long nowMs)
+        {
+            var st = CaptureState(nowMs);
+            var sb = new StringBuilder();
+            sb.AppendLine("✅ 游戏内 MCP 直连服务运行中 (PID " + CurrentProcessId() +
+                          ", 运行时长 " + McpProtocolHandler.FormatAge(Math.Max(0, nowMs - _startedAtMs)) + ")");
+            if (_httpServer != null && _httpServer.IsRunning)
+                sb.AppendLine("端点: " + _httpServer.McpUrl + " (Streamable HTTP)");
+            sb.AppendLine("mod: McpBridgeMod " + ModVersion + " (SDK " + SdkVersionText() + ")");
+            sb.AppendLine("场景: " + (st.Scene ?? "?") +
+                          "   房间: " + (st.InRoom ? "是" : "否") +
+                          "   战斗: " + (st.InBattle ? "是" : "否"));
+            sb.AppendLine("状态版本: " + st.StateSeq +
+                          "   命令: 成功 " + _commandsExecuted + " / 拒绝 " + _commandsRejected);
+            sb.AppendLine("开关: 发送操作=" + (_settings.EnableActions ? "允许" : "只读") +
+                          "  急停=" + (_settings.PauseActions ? "开" : "关") +
+                          "  演练=" + (_settings.DryRun ? "开" : "关") +
+                          "  (来源 " + (_settings.ControlSource ?? "config.json") + ")");
+            sb.AppendLine(McpProtocolHandler.FormatPendingSummary(st.Pending));
+            return McpToolOutput.Ok(sb.ToString().TrimEnd());
+        }
+
+        McpToolOutput IMcpToolRuntime.CaptureStateJson(long nowMs)
+        {
+            var st = CaptureState(nowMs);
+            return McpToolOutput.Ok(CesiumJson.SerializePretty(st));
+        }
+
+        PendingSnapshotSignature IMcpToolRuntime.CapturePendingSignature(long nowMs)
+        {
+            var st = CaptureState(nowMs);
+            var p = st.Pending;
+            return new PendingSnapshotSignature(
+                p != null ? p.Kind : AgentPendingKind.None,
+                p != null ? p.Sn : 0,
+                p != null && p.Actionable);
+        }
+
+        McpToolOutput IMcpToolRuntime.BuildPendingText(long nowMs)
+        {
+            var st = CaptureState(nowMs);
+            return McpToolOutput.Ok(McpProtocolHandler.FormatPendingDetail(st.Pending, nowMs));
+        }
+
+        McpToolOutput IMcpToolRuntime.FormatEvents(int limit)
+        {
+            var lines = _journal.RecentEventLines(limit);
+            if (lines.Count == 0)
+                return McpToolOutput.Ok("事件流还没有内容(对局还没开始, 或 logEvents 已关闭)。");
+
+            var sb = new StringBuilder();
+            sb.AppendLine("事件 最后 " + lines.Count + " 条:");
+            for (int i = 0; i < lines.Count; i++) sb.AppendLine(lines[i]);
+            return McpToolOutput.Ok(sb.ToString().TrimEnd());
+        }
+
+        McpToolOutput IMcpToolRuntime.FormatActions(int limit)
+        {
+            var lines = _journal.RecentActionLines(limit);
+            if (lines.Count == 0)
+                return McpToolOutput.Ok("原始动作流还没有内容(对局还没开始, 或 logActions 已关闭)。");
+
+            var sb = new StringBuilder();
+            sb.AppendLine("原始动作 最后 " + lines.Count + " 条:");
+            for (int i = 0; i < lines.Count; i++) sb.AppendLine(lines[i]);
+            return McpToolOutput.Ok(sb.ToString().TrimEnd());
+        }
+
+        McpToolOutput IMcpToolRuntime.UpdateControl(bool? enableActions, bool? pauseActions, bool? dryRun, string reason, long nowMs)
+        {
+            _settings.ApplyRuntimeControl(enableActions, pauseActions, dryRun, reason, nowMs, "mcp-http");
+
+            var payload = new Dictionary<string, object>(StringComparer.Ordinal)
+            {
+                { AgentBridgeLayout.ControlField.EnableActions, _settings.EnableActions },
+                { AgentBridgeLayout.ControlField.PauseActions, _settings.PauseActions },
+                { AgentBridgeLayout.ControlField.DryRun, _settings.DryRun },
+                { AgentBridgeLayout.ControlField.UpdatedAtMs, nowMs },
+                { AgentBridgeLayout.ControlField.UpdatedBy, "mcp-http" },
+                { AgentBridgeLayout.ControlField.Note, reason ?? string.Empty }
+            };
+            string json = CesiumJson.Serialize(payload);
+
+            if (_settings.EnableLegacyFileBridge)
+            {
+                AgentBridgeLayout.WriteAtomic(AgentBridgeLayout.ControlPath(_root), json);
+            }
+
+            var sb = new StringBuilder();
+            sb.AppendLine("✅ 开关已即时生效:");
+            sb.AppendLine(json);
+            if (_settings.PauseActions) sb.AppendLine("⚠ 急停已开: 所有动作命令都会被拒绝, 只读工具仍可用(用 aptmcp_resume 恢复)。");
+            if (!_settings.EnableActions) sb.AppendLine("⚠ 只读模式: 桥接不会再发送任何 C2S。");
+            return McpToolOutput.Ok(sb.ToString().TrimEnd());
+        }
+
+        McpToolOutput IMcpToolRuntime.ReadLoaderLogs(string gameDir, string modFilter, bool errorsOnly, int limit)
+        {
+            string logsDir = ResolveLogsDir(gameDir);
+            if (string.IsNullOrEmpty(logsDir) || !Directory.Exists(logsDir))
+                return McpToolOutput.Error("找不到加载器日志目录（请传入 gameDir 或确认 CESIUM_LOG_DIR 已设置）");
+
+            string[] prefixes = errorsOnly
+                ? new[] { "mod-errors-", "cesium-loader-", "activity-mod-" }
+                : new[] { "cesium-loader-", "bootstrap-", "activity-mod-", "mod-errors-" };
+
+            var sb = new StringBuilder();
+            sb.AppendLine("日志目录: " + logsDir);
+            int matchedFiles = 0;
+
+            for (int p = 0; p < prefixes.Length; p++)
+            {
+                string prefix = prefixes[p];
+                string newest = null;
+                DateTime newestTime = DateTime.MinValue;
+                string[] files;
+                try { files = Directory.GetFiles(logsDir, prefix + "*.log"); }
+                catch { continue; }
+
+                for (int i = 0; i < files.Length; i++)
+                {
+                    try
+                    {
+                        DateTime t = File.GetLastWriteTimeUtc(files[i]);
+                        if (t > newestTime) { newestTime = t; newest = files[i]; }
+                    }
+                    catch { }
+                }
+
+                if (newest == null) continue;
+                matchedFiles++;
+
+                var lines = ReadLogTailSafe(newest, limit, errorsOnly && prefix != "mod-errors-", modFilter);
+                sb.AppendLine();
+                sb.AppendLine("=== " + Path.GetFileName(newest) + " (" + lines.Count + " 行) ===");
+                for (int i = 0; i < lines.Count; i++) sb.AppendLine(lines[i]);
+            }
+
+            if (matchedFiles == 0) sb.AppendLine("(目录中没有日志文件)");
+            return McpToolOutput.Ok(sb.ToString().TrimEnd());
+        }
+
+        BridgeResult IMcpToolRuntime.ExecuteCommand(BridgeCommand command)
+        {
+            var result = _runner.Execute(command);
+            if (result != null)
+            {
+                if (result.Ok) _commandsExecuted++; else _commandsRejected++;
+            }
+            return result;
+        }
+
+        private static string ResolveLogsDir(string gameDir)
+        {
+            var candidates = new List<string>();
+            if (!string.IsNullOrEmpty(gameDir)) candidates.Add(gameDir.Trim());
+            try
+            {
+                string envLog = Environment.GetEnvironmentVariable("CESIUM_LOG_DIR");
+                if (!string.IsNullOrEmpty(envLog)) candidates.Add(envLog.Trim());
+            }
+            catch { }
+            try
+            {
+                string loaderDir = CesiumLoader.SDK.IO.Path.LoaderDirectory;
+                if (!string.IsNullOrEmpty(loaderDir)) candidates.Add(Path.Combine(loaderDir, "logs"));
+            }
+            catch { }
+            try
+            {
+                string envGame = Environment.GetEnvironmentVariable("CESIUM_GAME_DIR");
+                if (!string.IsNullOrEmpty(envGame)) candidates.Add(envGame.Trim());
+            }
+            catch { }
+
+            for (int i = 0; i < candidates.Count; i++)
+            {
+                string cand = candidates[i];
+                if (string.IsNullOrEmpty(cand) || !Directory.Exists(cand)) continue;
+                if (string.Equals(Path.GetFileName(cand.TrimEnd('\\', '/')), "logs", StringComparison.OrdinalIgnoreCase))
+                    return cand;
+                string direct = Path.Combine(cand, "logs");
+                if (Directory.Exists(direct)) return direct;
+                string nested = Path.Combine(cand, AgentBridgeLayout.LoaderFolderName, "logs");
+                if (Directory.Exists(nested)) return nested;
+            }
+            return null;
+        }
+
+        /// <summary>HybridCLR 安全日志尾部读取（仅使用单参数 File.ReadAllText，不碰 FileStream/StreamReader）。</summary>
+        private static List<string> ReadLogTailSafe(string path, int limit, bool onlyErrWarn, string modFilter)
+        {
+            var lines = new List<string>();
+            string raw = AgentBridgeLayout.ReadAllTextOrNull(path, 1);
+            if (string.IsNullOrEmpty(raw)) return lines;
+
+            string[] all = raw.Split('\n');
+            for (int i = 0; i < all.Length; i++)
+            {
+                string line = all[i].TrimEnd('\r');
+                if (line.Length == 0) continue;
+                if (onlyErrWarn && line.IndexOf("[ERR]", StringComparison.OrdinalIgnoreCase) < 0
+                                && line.IndexOf("[WRN]", StringComparison.OrdinalIgnoreCase) < 0
+                                && line.IndexOf("error", StringComparison.OrdinalIgnoreCase) < 0
+                                && line.IndexOf("failed", StringComparison.OrdinalIgnoreCase) < 0)
+                    continue;
+                if (!string.IsNullOrEmpty(modFilter)
+                    && line.IndexOf(modFilter, StringComparison.OrdinalIgnoreCase) < 0)
+                    continue;
+                lines.Add(line);
+            }
+
+            if (lines.Count <= limit) return lines;
+            return lines.GetRange(lines.Count - limit, limit);
+        }
+
         // ============================== 事件订阅 ==============================
 
-        /// <summary>
-        /// 订阅 SDK 的强类型事件, 全部只做"入队"(回调可能来自网络线程),
-        /// 并显式启动 <see cref="GameEvents.StartAutoHook"/> 以确保单独加载本 mod 时也会挂钩 RPC。
-        /// </summary>
         private void SubscribeEvents()
         {
             if (_eventsSubscribed) return;
@@ -214,13 +590,12 @@ namespace McpBridgeMod
                 GameEvents.RelicSelected += OnRelicSelected;
                 GameEvents.RelicsSynced += OnRelicsSynced;
 
-                // 这两个事件的负载类型来自游戏程序集, 保存委托以便卸载时退订
-                _onBattleUpdate = b => _journal.AddEvent("BattleUpdate", 0, null);
+                _onBattleUpdate = b => RecordEvent("BattleUpdate", 0, null);
                 _onHandChanged = (pid, cards) =>
                 {
                     var extra = new Dictionary<string, object>();
                     try { extra["Count"] = cards == null ? 0 : cards.Count; } catch { }
-                    _journal.AddEvent("HandChanged", pid, extra);
+                    RecordEvent("HandChanged", pid, extra);
                 };
                 GameEvents.BattleUpdate += _onBattleUpdate;
                 GameEvents.HandChanged += _onHandChanged;
@@ -255,45 +630,49 @@ namespace McpBridgeMod
             _eventsSubscribed = false;
         }
 
-        private void OnCardUsed(long pid, int cardId, int remain) { _journal.AddEvent("CardUsed", pid, Pack("CardId", cardId, "RemainHand", remain)); }
-        private void OnNoCard(long pid) { _journal.AddEvent("NoCard", pid, null); }
-        private void OnEffectCardUsed(long pid, int cardId, int remain) { _journal.AddEvent("EffectCardUsed", pid, Pack("CardId", cardId, "RemainHand", remain)); }
-        private void OnSkillUsed(long pid, int skillId) { _journal.AddEvent("SkillUsed", pid, Pack("SkillId", skillId)); }
-        private void OnQuickCardUsed(long pid, int cardId, int origin) { _journal.AddEvent("QuickCardUsed", pid, Pack("CardId", cardId, "OriginCardId", origin)); }
-        private void OnDiceResult(long pid, int point, int max) { _journal.AddEvent("DiceResult", pid, Pack("Point", point, "MaxPoint", max)); }
+        private void RecordEvent(string type, long pid, IDictionary<string, object> extra)
+        {
+            if (_settings != null && !_settings.LogEvents) return;
+            _journal.AddEvent(type, pid, extra);
+        }
+
+        private void OnCardUsed(long pid, int cardId, int remain) { RecordEvent("CardUsed", pid, Pack("CardId", cardId, "RemainHand", remain)); }
+        private void OnNoCard(long pid) { RecordEvent("NoCard", pid, null); }
+        private void OnEffectCardUsed(long pid, int cardId, int remain) { RecordEvent("EffectCardUsed", pid, Pack("CardId", cardId, "RemainHand", remain)); }
+        private void OnSkillUsed(long pid, int skillId) { RecordEvent("SkillUsed", pid, Pack("SkillId", skillId)); }
+        private void OnQuickCardUsed(long pid, int cardId, int origin) { RecordEvent("QuickCardUsed", pid, Pack("CardId", cardId, "OriginCardId", origin)); }
+        private void OnDiceResult(long pid, int point, int max) { RecordEvent("DiceResult", pid, Pack("Point", point, "MaxPoint", max)); }
         private void OnMove(long pid, int steps, bool arrived)
         {
-            _journal.AddEvent("Move", pid, Pack("Steps", steps, "Arrived", arrived));
-            // S2C 的移动回执 = 移动窗口结束(否则残留的 move 窗口会让 agent 以为还没走)
+            RecordEvent("Move", pid, Pack("Steps", steps, "Arrived", arrived));
             _tracker.OnMoved(pid, AgentBridgeLayout.NowMs());
         }
-        private void OnBattleDice(long pid, int point) { _journal.AddEvent("BattleDice", pid, Pack("Point", point)); }
+        private void OnBattleDice(long pid, int point) { RecordEvent("BattleDice", pid, Pack("Point", point)); }
         private void OnRewardCardSelected(long pid, int cardId)
         {
-            _journal.AddEvent("RewardCardSelected", pid, Pack("CardId", cardId));
+            RecordEvent("RewardCardSelected", pid, Pack("CardId", cardId));
             _tracker.OnRewardSelected(pid, cardId, AgentBridgeLayout.NowMs());
         }
 
         private void OnShopCandidates(long pid, IReadOnlyList<int> ids)
         {
-            // 只记事件: 窗口状态统一由 RawActionObserver 填(它拿得到 sn/价格/售罄信息)
-            _journal.AddEvent("ShopCandidates", pid, Pack("Candidates", Join(ids)));
+            RecordEvent("ShopCandidates", pid, Pack("Candidates", Join(ids)));
         }
 
         private void OnRelicCandidates(long pid, IReadOnlyList<int> ids)
         {
-            _journal.AddEvent("RelicCandidates", pid, Pack("Candidates", Join(ids)));
+            RecordEvent("RelicCandidates", pid, Pack("Candidates", Join(ids)));
         }
 
         private void OnRelicSelected(long pid, int relicId)
         {
-            _journal.AddEvent("RelicSelected", pid, Pack("RelicId", relicId));
+            RecordEvent("RelicSelected", pid, Pack("RelicId", relicId));
             _tracker.OnRelicSelected(pid, relicId, AgentBridgeLayout.NowMs());
         }
 
         private void OnRelicsSynced(long pid, IReadOnlyList<int> ids)
         {
-            _journal.AddEvent("RelicsSynced", pid, Pack("Relics", Join(ids)));
+            RecordEvent("RelicsSynced", pid, Pack("Relics", Join(ids)));
         }
 
         private static Dictionary<string, object> Pack(string k1, object v1)
@@ -329,7 +708,38 @@ namespace McpBridgeMod
             catch { return 0; }
         }
 
-        // ============================== 命令处理 ==============================
+        // ============================== 状态采集（HTTP 按需 / 文件通道共用） ==============================
+
+        private AgentState CaptureState(long now)
+        {
+            _stateSeq++;
+            var st = _probe.Capture(ModVersion, _stateSeq, now);
+
+            if (_wasInRoom && st.Units.Count == 0) _tracker.Reset();
+            _wasInRoom = st.Units.Count > 0;
+            _lastInBattle = st.InBattle;
+
+            st.Counters.CommandsExecuted = _commandsExecuted;
+            st.Counters.CommandsRejected = _commandsRejected;
+            st.Counters.EventsLogged = _journal.EventsLogged;
+            st.Counters.ActionsLogged = _journal.ActionsLogged;
+            st.Counters.Ticks = _ticks;
+            st.Counters.StateWrites = _stateWrites;
+
+            st.Control = new AgentControl
+            {
+                EnableActions = _settings.EnableActions,
+                PauseActions = _settings.PauseActions,
+                DryRun = _settings.DryRun,
+                ControlReadAtMs = _settings.ControlReadAtMs,
+                ControlSource = _settings.ControlSource ?? (_settings.ControlFileApplied ? "control.json" : "config.json")
+            };
+
+            st.RecentActions = _journal.RecentSnapshot();
+            return st;
+        }
+
+        // ============================== 旧版文件通道（默认关闭，仅按需兼容） ==============================
 
         private void PollCommands(long now)
         {
@@ -343,7 +753,7 @@ namespace McpBridgeMod
             catch { return; }
             if (files == null || files.Length == 0) return;
 
-            Array.Sort(files, StringComparer.Ordinal); // 文件名带零填充 seq = 下发顺序
+            Array.Sort(files, StringComparer.Ordinal);
 
             int handled = 0;
             for (int i = 0; i < files.Length; i++)
@@ -360,7 +770,7 @@ namespace McpBridgeMod
                 }
 
                 string json = AgentBridgeLayout.ReadAllTextOrNull(file);
-                if (json == null) continue; // 读不到(极少): 下一 tick 再说
+                if (json == null) continue;
 
                 BridgeCommand cmd;
                 string error;
@@ -371,7 +781,6 @@ namespace McpBridgeMod
                 }
                 else if (cmd.IssuedAtMs > 0 && now - cmd.IssuedAtMs > _settings.CommandTtlMs)
                 {
-                    // 上次会话残留 / 已经没人等的命令: 明确拒绝, 绝不能"补发"到对局里
                     result = BridgeResult.Failure(id, cmd.Tool, AgentBridgeLayout.Code.Expired,
                         "命令已过期(" + (now - cmd.IssuedAtMs) + "ms > TTL " + _settings.CommandTtlMs + "ms), 未执行");
                 }
@@ -402,39 +811,12 @@ namespace McpBridgeMod
             try { if (File.Exists(path)) File.Delete(path); } catch { }
         }
 
-        // ============================== 状态与心跳 ==============================
-
         private void WriteState(bool force)
         {
             try
             {
-                _stateSeq++;
-                var st = _probe.Capture(ModVersion, _stateSeq, AgentBridgeLayout.NowMs());
-
-                // 离开房间(单位列表清空) → 丢掉上个对局的待响应窗口, 免得残留到下一局
-                if (_wasInRoom && st.Units.Count == 0) _tracker.Reset();
-                _wasInRoom = st.Units.Count > 0;
-                _lastInBattle = st.InBattle;
-
-                st.Counters.CommandsExecuted = _commandsExecuted;
-                st.Counters.CommandsRejected = _commandsRejected;
-                st.Counters.EventsLogged = _journal.EventsLogged;
-                st.Counters.ActionsLogged = _journal.ActionsLogged;
-                st.Counters.Ticks = _ticks;
+                var st = CaptureState(AgentBridgeLayout.NowMs());
                 st.Counters.StateWrites = _stateWrites + 1;
-
-                var control = new AgentControl
-                {
-                    EnableActions = _settings.EnableActions,
-                    PauseActions = _settings.PauseActions,
-                    DryRun = _settings.DryRun,
-                    ControlReadAtMs = _settings.ControlReadAtMs,
-                    ControlSource = _settings.ControlFileApplied ? "control.json" : "config.json"
-                };
-                st.Control = control;
-
-                st.RecentActions = _journal.RecentSnapshot();
-
                 AgentBridgeLayout.WriteAtomic(AgentBridgeLayout.StatePath(_root), CesiumJson.SerializePretty(st));
                 _stateWrites++;
             }
@@ -485,7 +867,6 @@ namespace McpBridgeMod
             try { return System.Diagnostics.Process.GetCurrentProcess().Id; } catch { return 0; }
         }
 
-        /// <summary>周期性维护: 清理过期结果文件与残留 tmp。</summary>
         private void Maintain(long now)
         {
             try
