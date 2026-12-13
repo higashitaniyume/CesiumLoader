@@ -2,6 +2,27 @@
 
 欢迎您使用 **CesiumLoader** 模组加载器，衷心感谢您的信任与支持！如果您在游戏或模组加载过程中遇到任何异常、兼容问题或有改进建议，非常欢迎前往 [GitHub Issues](https://github.com/higashitaniyume/CesiumLoader/issues) 反馈，也可以加入企鹅群 **1078464597**（[点击加群](https://qm.qq.com/cgi-bin/qm/qr?k=tYrqev4U2Xr2PPAA4EkILA0NKmP3zgeU&jump_from=webapi&authKey=jHiIqsg0jEV53dBtQ9V3qXohKKHwLDGmfWprcrg7gueM9pU9iz+ST/QHR6d1j3wa)）或 [Discord 频道](https://discord.gg/SZaYSwGX94) 与我们联系交流，我们会认真倾听并尽力协助处理。
 
+## [4.4.2] - 2026-12-13
+
+### SDK 与资源管线
+
+- `CesiumLoader.SDK.Assets.AssetGateway` 性能优化与扩展：
+  - 纹理、音频、视频与卡牌渲染拦截器派发改为无锁写时复制快照，消除高频派发路径上的锁竞争与每帧数组拷贝。
+  - `RefreshVisibleLoaders` 新增按指定 Key 集合增量刷新重载，默认不再清空未命中的游戏原版 `ui://` 资源。
+  - `CreateNTexture` 新增可选 DXT5 块压缩重载（桌面端 4 像素对齐的非可读贴图自动启用压缩），降低角色动画图集显存占用。
+  - 新增 `PauseIdleCustomUsmBridges` 及自定义 `.usm` 动态卡面解码桥的播放器/材质就绪缓存，自动暂停长期不在画面中的动态卡面解码并减少每帧重复状态脏化。
+
+### 内置模组
+
+- `ContentPatcherMod`（`1.0.2`）性能重构与 UI 小人全覆盖：
+  - 角色动作图集改为按需懒加载、同图集路径纹理去重、桌面端启用 DXT5 压缩并在切出对局时自动释放已加载纹理与精灵，同时支持多页图集（`meta.pages` 与单帧 `page` 字段）。
+  - 修复战斗界面小人动画掉帧、速率偏慢与循环末尾卡顿：`BattleActor` 与地图角色改为直读游戏容器（对局中不再全场景扫描），静态缓存反射成员并按原版 `Sprite` 实例缓存动作与帧序号；直读 `PlayableGraph` 根速率与 `DirectorWrapMode.Loop` 以精准同步房间/回放倍速、顿帧与循环态，并兼容原版动作拼写差异与变体后缀（如 `Fight-idle-defence`、`Elecitricshock`、`Fight-attack-*`、`Idle2`）。
+  - 补全进地图前加载与选人界面（`UIRoomHeroPanel`）、观战加载界面（`UIWatchPanel`）、局内弹窗（`CharacterAssetManager`）及大厅/商店/抽卡预览（`ExternalAssetManager.PlayAnimationInUI`）中的小人替换。
+  - `VideoApplier` 改为按已追踪卡牌列表同步并定时暂停闲置 `.usm` 解码桥；`TextureApplier` 仅刷新当次变更命中的可见 `GLoader`。
+- 新增内置模组 `PlayerBehaviorMod`（`1.0.0`，玩家行为统计）：
+  - 在局内 Esc 界面提供玩家行为统计面板，内置出牌记录（支持效果牌、战斗攻防牌、快速跟牌及对手战斗牌自动解析），支持按玩家筛选、正倒序排列与卡牌效果预览，兼容正常对局、观战与回放。
+  - 支持在 `mods/PlayerBehaviorMod/config.json` 中热重载配置（`enabled`、`defaultIncludeSelf`、`includeSkills`、`newestFirst`、`maxRecords`）。
+
 ## [4.4.1] - 2026-12-13
 
 ### 内置模组
