@@ -1,0 +1,39 @@
+{
+  "enabled": true,
+  "defaultIncludeSelf": false,
+  "includeSkills": false,
+  "newestFirst": true,
+  "maxRecords": 200,
+  "_comments": {
+    "enabled": {
+      "zh-Hans": "总开关：开启后在局内 Esc 菜单中显示玩家行为统计面板（出牌记录等）。",
+      "zh-Hant": "總開關：開啟後在局內 Esc 選單中顯示玩家行為統計面板（出牌紀錄等）。",
+      "en": "Master switch: show the player behavior stats panel (card play history, etc.) in the in-battle Esc menu.",
+      "ja": "全体スイッチ：オンにすると対戦中の Esc メニューにプレイヤー行動統計パネル（カード使用履歴など）を表示します。"
+    },
+    "defaultIncludeSelf": {
+      "zh-Hans": "打开出牌记录时默认是否包含自己的出牌（关闭时默认“仅他人”，面板内可随时切换）。",
+      "zh-Hant": "開啟出牌紀錄時預設是否包含自己的出牌（關閉時預設「僅他人」，面板內可隨時切換）。",
+      "en": "Include your own plays by default when opening card history (when off, defaults to Others Only; toggleable in the panel).",
+      "ja": "カード使用履歴を開いた際に自分のプレイも既定で含めるか（オフ時は既定で「他プレイヤーのみ」、パネル内で切替可能）。"
+    },
+    "includeSkills": {
+      "zh-Hans": "是否将角色主动技能释放也记录到出牌记录列表中（默认关闭）。",
+      "zh-Hant": "是否將角色主動技能施放也記錄到出牌紀錄清單中（預設關閉）。",
+      "en": "Also record active character skill casts in the card play history list (off by default).",
+      "ja": "キャラクターのアクティブスキル発動もカード使用履歴に記録します（既定オフ）。"
+    },
+    "newestFirst": {
+      "zh-Hans": "出牌记录默认按最新出牌排在最前（面板内可随时切换排序）。",
+      "zh-Hant": "出牌紀錄預設按最新出牌排在最前（面板內可隨時切換排序）。",
+      "en": "Show the newest card plays at the top by default (toggleable inside the panel).",
+      "ja": "最新のカード使用を先頭に表示します（パネル内で並び順を切替可能）。"
+    },
+    "maxRecords": {
+      "zh-Hans": "单局最多保留的出牌记录条数，范围 20–1000，默认 200。",
+      "zh-Hant": "單局最多保留的出牌紀錄條數，範圍 20–1000，預設 200。",
+      "en": "Maximum number of card play records retained per match (20–1000, default 200).",
+      "ja": "1試合あたりに保持するカード使用履歴の上限件数（20～1000、既定 200）。"
+    }
+  }
+}

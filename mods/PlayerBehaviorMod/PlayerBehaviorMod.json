@@ -1,0 +1,14 @@
+{
+  "id": "PlayerBehaviorMod",
+  "name": "玩家行为统计",
+  "version": "1.0.0",
+  "author": "CesiumLoader",
+  "description": "在局内 Esc 界面提供玩家行为统计面板，当前内置出牌记录（支持效果牌、战斗攻防牌、快速跟牌及对手战斗牌自动解析，支持按玩家筛选与卡牌效果预览），支持正常对局、观战与回放。",
+  "permissions": 1,
+  "sdkVersion": "4.4.0",
+  "platforms": [
+    "windows",
+    "android"
+  ],
+  "dependencies": []
+}
