@@ -2,6 +2,15 @@
 
 欢迎您使用 **CesiumLoader** 模组加载器，衷心感谢您的信任与支持！如果您在游戏或模组加载过程中遇到任何异常、兼容问题或有改进建议，非常欢迎前往 [GitHub Issues](https://github.com/higashitaniyume/CesiumLoader/issues) 反馈，也可以加入企鹅群 **1078464597**（[点击加群](https://qm.qq.com/cgi-bin/qm/qr?k=tYrqev4U2Xr2PPAA4EkILA0NKmP3zgeU&jump_from=webapi&authKey=jHiIqsg0jEV53dBtQ9V3qXohKKHwLDGmfWprcrg7gueM9pU9iz+ST/QHR6d1j3wa)）或 [Discord 频道](https://discord.gg/SZaYSwGX94) 与我们联系交流，我们会认真倾听并尽力协助处理。
 
+## [4.4.1] - 2026-12-13
+
+### 内置模组
+
+- `CombatOddsMod`（`3.0.4`）新增实时观战主动技能 CD 查询与胶囊显示支持：
+  - 将实时观战与本地回放及离线教学模式（`MapType` 2/10）解耦，实时观战处于对局进行态时照常通过 `GetHeroInfoC2S` 查询并在左上角头像侧边显示技能 CD 胶囊（手牌数胶囊自动紧排右侧）；本地回放与教学局仍不外发查询且保持隐藏。
+  - 通过 `RpcCallbackHub` 订阅 `WatchRefreshRoomStateS2C`（兼容进房时的 `Room.Predicts` 技能释放动作与 `RoomInfo.Players` 玩家列表回退）与 `RoundStartS2C`（按轮次去重），配合 500ms 有限次观战补查与 `UpdateHeroAttrS2C` 冷却变化刷新，使进观战初值、局内释放、被动减 CD 与回合推进均即时同步。
+  - 跟踪 `RoomInfo` 实例与 `RoomStateType.RUNNING` 切换以可靠清理离局、结算及同房间再战时的跨局状态；关闭 `ShowSkillCooldown` 开关时同步停止外发冷却查询，热重载开启后立即补查。
+
 ## [4.4.0] - 2026-12-13
 
 ### 下行 RPC 回调协调与防抢占保护
