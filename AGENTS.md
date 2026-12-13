@@ -41,7 +41,7 @@ dotnet tool update -g apcsm
 | `apcsm new <ModId> --author <名> --desc <简介>` | 生成完整模组项目（自动附带 `CesiumLoader.SDK.dll`/`.xml`、`CesiumLoader.Analyzers.dll`、`[ModConfigDefaults]` 示例与 CI 模板） |
 | `apcsm refs [dir] [--tag <tag>] [--source <本地目录>]` | 拉取或刷新 SDK、分析器及 `refs/game/*.dll` 并校验 SHA-256（默认自动镜像回退） |
 | `apcsm check [dir] [--json]` | 静态与配置一致性预检（HybridCLR 禁用 API、sidecar 版本、`config.json` `_comments` 与 `*Key` 命名）；Agent 优先带 `--json` |
-| `apcsm sync [dir] [--verify]` | 从编译后的 `.dll` 自动同步 `<ModId>.json` sidecar，并离线调用 `[ModConfigDefaults]` / `*ConfigDocs.Apply` 同步 `config.json` 四语说明 |
+| `apcsm sync [dir] [--verify]` | 从编译后的 `.dll` 自动同步 `<ModId>.json` sidecar，并离线调用 `[ModConfigDefaults]` / `*ConfigDocs.Apply` 同步 `config.json` 说明 |
 | `apcsm build [dir] [-c Release] [--deploy]` | 构建模组并自动执行 `sync`；加 `--deploy` 一键部署到本机游戏目录（默认保留玩家已有的 `config.json`） |
 | `apcsm package [dir] [-o dist] [--stable-alias]` | 按 sidecar 真实版本号打分发 zip（自动打入 `.dll`/`.pdb`/sidecar/`config.json`/`data/`/`sounds/` 并执行与 AstralParty.Toys 一致的预检） |
 | `apcsm logs [--errors] [--mod <ModId>] [--json]` | 读取最近一次游戏启动会话的引导、行为与错误日志尾部 |
@@ -87,6 +87,15 @@ Unity 的引擎原生调用（`Time.*`、`Camera.*`、`Transform.*`、`Screen.*`
   - 覆写 `ModBase.OnUnload()` 关闭套接字/句柄并置停止标志（SDK 会在 `Application.quitting` 时自动触发所有模组的 `OnUnload()`）；
   - 避免在循环中做无检查点的同步阻塞原生 I/O（如 `Socket.ReceiveFrom` / `UdpClient.Receive` 超时后直接重试），应改用非阻塞轮询或每轮经过 `Thread.Sleep`。
 
+### 3.4 启动门、游戏状态、资源与性能红线
+
+完整开发与审核清单见 [docs/MOD-REVIEW-CHECKLIST.md](docs/MOD-REVIEW-CHECKLIST.md)，编码与自检必须遵守以下核心约束：
+
+- **尊重启动门与单例就绪态**：`ModBase.Run` 的 `delayMs` 为启动上限（默认 `30000`ms，游戏就绪即提前放行），不要传入极短超时绕过 `StartupGate`；访问延迟初始化的游戏单例（如 `SimpleSingletonProvider<T>`）前先检查 `.hasInstance`，避免在启动早期或场景卸载期强行新建悬空管理器。
+- **遵守游戏对象与池化契约**：复用或借用游戏对象池、UI 节点、音频通道或渲染组件时，必须走原版标准归还/释放接口（例如 `EffectManager` 借出的对象须调 `ReleaseEffect()` 而非绕过清理直接硬 `Stop`），不得污染共享池内对象状态。
+- **显式释放所有自建资源**：动态创建的原生资源（`Material`、`Texture2D`、`Mesh`、`RenderTexture`、`AudioClip` 等）、`DontDestroyOnLoad` 常驻对象、独立 UI、协程与句柄，须遵循“谁创建、谁追踪、谁销毁”，在替换、切场及 `ModBase.OnUnload()` 时显式清理；自愈/重试逻辑须设上限。
+- **线程、性能与跨局重置**：`ModBase.OnUpdate()` 等生命周期回调已在主线程运行，勿再冗余调用 `MainThread.Post`；优先由 `OnSceneLoaded`/`OnSceneUnloaded` 和 `GameEvents` 驱动状态建立与跨局重置，避免高频全树遍历与无缓存反射。
+
 ---
 
 ## 4. SDK 核心能力与最佳实践
@@ -95,6 +104,7 @@ Unity 的引擎原生调用（`Time.*`、`Camera.*`、`Transform.*`、`Screen.*`
 
 | 主题 | 文档 | 核心类型 |
 | --- | --- | --- |
+| 开发与审核准则 | [docs/MOD-REVIEW-CHECKLIST.md](docs/MOD-REVIEW-CHECKLIST.md) | P0/P1/P2 分级审核清单、正反例与 AI 审核模板 |
 | 总览与命名空间 | [docs/SDK-Overview.md](docs/SDK-Overview.md) | `CesiumLoader.SDK.*` |
 | 生命周期与日志 | [docs/SDK-LifecycleAndLogging.md](docs/SDK-LifecycleAndLogging.md) | `ModBase`、`ModContext`、`SdkLog`、`StartupGate` |
 | 配置与元数据 | [docs/SDK-ConfigAndMetadata.md](docs/SDK-ConfigAndMetadata.md) | `ModConfig`、`ConfigDoc`、`[ModConfigDefaults]`、`[ModManifest]` |
@@ -115,9 +125,10 @@ Unity 的引擎原生调用（`Time.*`、`Camera.*`、`Transform.*`、`Screen.*`
    - 未被封装的 1002 动作可通过 `GameEvents.RawAction` 获取（注意该事件在**网络线程**触发，操作 UI/Unity 需通过 `MainThread.Run(...)` 切回主线程）。
    - **不要直接向 `GameEvents` 已接管的 20 个 `*ServerCallBackAsync` 槽位赋值**，否则会与 SDK 的自动重挂形成递归包装链导致栈溢出。若挂钩其他未接管 RPC，必须在安装时用**局部变量**捕获原委托，切勿在回调体内读取可变静态字段。
 2. **单源配置、热重载与 Toys 联动（`CESIUM005`）**：
-   - 使用 `ModConfig`（`mods/<ModId>/config.json`），SDK 会自动轮询热重载并触发 `Config.Changed` / `OnConfigChanged()`。
-   - 用 `[ModConfigDefaults]` 静态方法配合 `ConfigDoc.Of(zhHans, zhHant, en, ja)` 声明默认值与四语言说明，运行 `apcsm build` / `apcsm sync` 即可同步导出带 `_comments` 的 `config.json`，使 AstralParty.Toys 配置界面按用户语言展示说明。
+   - 使用 `ModConfig`（`mods/<ModId>/config.json`），SDK 会自动轮询热重载并触发 `Config.Changed` / `OnConfigChanged()`；配置变更时应即时作用于当前状态（关闭开关时移除已生效 UI/效果，改参数时刷新当前展示）。
+   - 用 `[ModConfigDefaults]` 静态方法配合 `ConfigDoc.Of("中文说明")` 声明默认值与配置说明（**必须包含简体中文 `zh-Hans`**，`zh-Hant`/`en`/`ja` 为可选），运行 `apcsm build` / `apcsm sync` 同步导出 `_comments`，使 AstralParty.Toys 配置界面清晰展示说明。
    - **快捷键配置项名称必须以 `Key` 结尾**（如 `toggleKey`、`focusKey`），否则 AstralParty.Toys 不会将其渲染为按键捕获控件。
+   - **元数据一致**：`[assembly: ModManifest(...)]`、`<ModId>.json` sidecar 与 `ModBase.Name/Version/Author/Description` 须保持一致。
 3. **UI 与防打字误触**：
    - 独立 HUD 覆盖层可使用 `WidgetService` + `WidgetScope`，配合 `ctx.RegisterCleanup(scope.Dispose)` 自动清理。
    - 游戏原生界面基于 **FairyGUI**（类型在 `AstralParty.Runtime.dll` 的 `FairyGUI` 命名空间内）。使用 `FairyGuiHelper`：
@@ -157,4 +168,5 @@ Unity 的引擎原生调用（`Time.*`、`Camera.*`、`Transform.*`、`Screen.*`
 - **服务器权威**：联机 PVP 与合作 PVE 均由远程服务器权威结算，模组只能做本地展示、信息聚合、资源替换或通过客户端合法路径发请求；`SinglePlayer.*` 为另一套独立本地玩法，切勿与联机对局逻辑混用。
 - **界面术语**：面向玩家的 UI 与配置文案统一使用 **`Gold` = 星币**、**`Relic` = 筹码**、**`Lv/SupLv` = 升星**（避免写成“金币”“遗物”）。
 - **手牌掩码**：`GameEvents.HandChanged` 中其他玩家的 `CardId` 可能为负数（服务端未知手牌掩码），不可直接拿负值去查卡牌配置表。
+- **座位与单位区分**：玩家座位号须取 `BattlePlayerData.player.Slot`，勿用 `PlayerDatas` 遍历下标替代（PVE 怪物或未加载角色会导致偏移）；遍历时先区分英雄与怪物（`CharacterType` / `MonsterType`）。
 - **游戏热更适配**：游戏热更后协议字段或枚举可能变动；执行 `apcsm refs --force` 刷新 `refs/game/` 并重新 `apcsm build`，确保模组与最新热更程序集二进制一致。

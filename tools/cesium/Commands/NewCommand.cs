@@ -154,18 +154,14 @@ namespace Apcsm.Commands
                         }
 
                         /// <summary>
-                        /// 配置默认值与四语说明（唯一真源）。
+                        /// 配置默认值与说明（唯一真源，必须提供简体中文说明，其他语言可选）。
                         /// 既在初始化时调用，也由 `{{cmdName}} sync` 在构建期离线导出到 config.json。
                         /// </summary>
                         [ModConfigDefaults]
                         public static void PopulateDefaults(ModConfig cfg)
                         {
                             if (cfg == null) return;
-                            cfg.SetDefault("enabled", true, ConfigDoc.Of(
-                                "总开关：开启后生效。",
-                                "總開關：開啟後生效。",
-                                "Master switch: enables this mod when true.",
-                                "全体スイッチ：有効にすると Mod が動作します。"));
+                            cfg.SetDefault("enabled", true, ConfigDoc.Of("总开关：开启后生效。"));
                         }
 
                         private static void OnInit()
@@ -222,10 +218,7 @@ namespace Apcsm.Commands
                   "enabled": true,
                   "_comments": {
                     "enabled": {
-                      "zh-Hans": "总开关：开启后生效。",
-                      "zh-Hant": "總開關：開啟後生效。",
-                      "en": "Master switch: enables this mod when true.",
-                      "ja": "全体スイッチ：有効にすると Mod が動作します。"
+                      "zh-Hans": "总开关：开启后生效。"
                     }
                   }
                 }
@@ -248,13 +241,20 @@ namespace Apcsm.Commands
                     本模组运行于《吉星派对》Unity IL2CPP + HybridCLR 热更环境（`netstandard2.0`）。
 
                     ## 硬性约束（编译期由 CesiumLoader.Analyzers 拦截）
-                    - **禁止使用被 HybridCLR AOT 裁剪的 BCL/IO 类型**：禁止 `FileStream`、`StreamReader`、`StreamWriter`、`FileInfo`、`DirectoryInfo`、`Assembly.ManifestModule`、`Assembly.Location`、`AppDomain.CurrentDomain.BaseDirectory`、`AppContext.BaseDirectory`、`DateTimeOffset.ToUnixTimeMilliseconds/Seconds`、两参 `Type.GetType(name, throwOnError)`。
-                    - **安全替代**：文件读写使用单参数 `File.ReadAllText` / `File.WriteAllText` / `File.AppendAllText` / `File.ReadAllBytes`；路径使用 `CesiumLoader.SDK.IO.Path`（`SdkPath`）；时间戳使用 `DateTime.UtcNow.Ticks / TimeSpan.TicksPerMillisecond`。
+                    - **禁止使用被 HybridCLR AOT 裁剪的 BCL/IO 类型**：禁止 `FileStream`、`StreamReader`、`StreamWriter`、`FileInfo`、`DirectoryInfo`、`Assembly.ManifestModule`、`Assembly.Location`、`AppDomain.CurrentDomain.BaseDirectory`、`AppContext.BaseDirectory`、`DateTimeOffset.ToUnixTimeMilliseconds/Seconds`、两参 `Type.GetType(name, throwOnError)`、任意 `[DllImport]` / P/Invoke。
+                    - **安全替代**：文件读写使用单参数 `File.ReadAllText` / `File.WriteAllText` / `File.AppendAllText` / `File.ReadAllBytes`；路径使用 `CesiumLoader.SDK.IO.Path`（`SdkPath`）；时间戳使用 `DateTime.UtcNow`。
                     - **不要直接覆写 SDK 已接管的 RPC 回调**：优先订阅 `GameEvents` 强类型事件。
                     - **Unity ECall 隔离**：不要在含 `try/catch` 的同一方法里直接调用 `Time.*` / `Camera.*` / `Transform.*` / `GameObject.Find` 等 Unity ECall；改用 SDK 服务或拆到 `[MethodImpl(MethodImplOptions.NoInlining)]` 独立方法。
+
+                    ## 运行时稳定性与审核准则
+                    完整开发与审核清单见：https://github.com/higashitaniyume/CesiumLoader/blob/master/docs/MOD-REVIEW-CHECKLIST.md
+                    - **启动门与单例**：`ModBase.Run(...)` 保持默认启动上限（30000ms），不要传入极短超时绕过 `StartupGate`；访问延迟初始化的游戏单例（如 `SimpleSingletonProvider<T>`）前先检查 `.hasInstance`。
+                    - **对象契约与资源释放**：复用/借用游戏对象池、UI 或组件时遵守原版释放契约（如特效池走 `ReleaseEffect()`）；所有模组自建的原生资源（`Material`/`Texture2D`/`DontDestroyOnLoad` 等）、独立 UI、协程与句柄须在替换、切场及 `ModBase.OnUnload()` 时显式清理；重试逻辑须设上限。
+                    - **线程、性能与跨局**：`ModBase.OnUpdate()` 已在主线程运行，勿再冗余调用 `MainThread.Post`；优先用 `OnSceneLoaded`/`OnSceneUnloaded` 和 `GameEvents` 驱动状态与跨局重置，避免高频全树遍历与无缓存反射；真实时间计时一律用 `DateTime.UtcNow`。
+                    - **权威数据与热重载**：使用权威 ID、`Slot` 与类型枚举而非脆弱的数组下标或文本匹配；`OnConfigChanged()` 应让配置改动即时生效（关闭开关时撤销已生效的 UI/效果）。
                     - **配置与元数据唯一真源**：
-                      - 版本号与元信息写在 `AssemblyInfo.cs` 的 `[assembly: ModManifest(...)]`，构建时由 `{{cmdName}} sync` 自动同步到 `{{name}}.json`；
-                      - 默认配置项与四语 `_comments` 写在 `[ModConfigDefaults]` 方法中，`{{cmdName}} sync` 自动导出到 `config.json`；
+                      - 版本号与元信息写在 `AssemblyInfo.cs` 的 `[assembly: ModManifest(...)]`，构建时由 `{{cmdName}} sync` 自动同步到 `{{name}}.json`（若覆写 `ModBase.Version`/`Name`/`Description`，须与之一致）；
+                      - 默认配置项与说明写在 `[ModConfigDefaults]` 方法中，**必须提供简体中文说明（`zh-Hans`）**，如 `ConfigDoc.Of("说明")`，其他语言（`zh-Hant`/`en`/`ja`）可选；
                       - 键位类配置项名称**必须以 `Key` 结尾**（否则 Toys 不会渲染按键捕获控件）。
 
                     ## 常用 CLI 命令
