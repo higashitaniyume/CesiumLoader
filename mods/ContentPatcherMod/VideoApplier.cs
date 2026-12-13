@@ -15,6 +15,11 @@ namespace ContentPatcherMod
     /// 负责处理 .usm 视频替换：
     /// 1) Video:&lt;VideoKey&gt;（替换游戏既有视频，如 VHandCard_* / VKVLoop_* / VAccountBackground_* / VSkill_*）；
     /// 2) CardVideo:&lt;CardId&gt; / CardVideoFull:&lt;CardId&gt;（将任意普通静态卡牌替换为原生 .usm 动态卡面）。
+    ///
+    /// 性能策略：
+    /// - 仅在手牌变化、切场、卡牌渲染回调或每 250ms 扫描一次舞台发现 UICom_Card，避免每帧深度遍历整棵 FairyGUI 节点树；
+    /// - 每帧仅对已追踪的少量可见卡牌同步解码桥材质；
+    /// - 无人展示的常驻 USM 解码桥空闲超过 1.5s 自动暂停解码，切回展示时零黑屏即时恢复。
     /// </summary>
     internal sealed class VideoApplier : IDisposable
     {
@@ -27,11 +32,16 @@ namespace ContentPatcherMod
 
         private readonly Dictionary<string, string> _videoKeyOverrides = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, CardVideoBinding> _cardVideoOverrides = new Dictionary<string, CardVideoBinding>(StringComparer.OrdinalIgnoreCase);
+        private readonly List<UICom_Card> _trackedCards = new List<UICom_Card>(16);
+        private readonly HashSet<UICom_Card> _trackedCardSet = new HashSet<UICom_Card>();
+        private readonly HashSet<string> _activeUsmPathsScratch = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         private readonly ModLogger _log;
 
         private IDisposable _subVideo;
         private IDisposable _subCardRender;
         private bool _subscribedHand;
+        private long _nextDiscoverTicks;
+        private long _nextIdleCheckTicks;
 
         public VideoApplier(ModLogger log)
         {
@@ -88,7 +98,7 @@ namespace ContentPatcherMod
                 _subCardRender = AssetGateway.AddCardRenderInterceptor(OnCardRendered);
                 GameEvents.HandChanged += OnHandChanged;
                 _subscribedHand = true;
-                // 预热少量自定义动态卡面解码桥（最多预热前 8 个，避免初次抽卡/翻图鉴时出现首帧等待）
+                // 预热少量自定义动态卡面解码桥（首帧就绪后若无人使用会自动暂停，避免空转）
                 var warmed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 foreach (var b in _cardVideoOverrides.Values)
                 {
@@ -116,23 +126,81 @@ namespace ContentPatcherMod
         private void OnCardRendered(CardRenderContext ctx)
         {
             if (ctx == null || ctx.UiComCard == null) return;
+            if (ctx.UiComCard is UICom_Card card && _trackedCardSet.Add(card))
+                _trackedCards.Add(card);
             if (TryFindCardBinding(ctx, out var binding))
                 AssetGateway.ApplyCustomUsmToCard(ctx.UiComCard, binding.UsmPath, binding.FullCard, binding.TrackingKey);
         }
 
         private void OnHandChanged(long pid, IReadOnlyList<CardInfo> cards)
         {
-            ScanVisibleCards();
+            // 手牌变动时立即刷新可见卡牌列表
+            _nextDiscoverTicks = 0;
         }
 
-        /// <summary>供 Windows 端周期扫描界面上的卡牌并挂接 .usm 视频播放。</summary>
+        public void OnSceneChanged()
+        {
+            _trackedCards.Clear();
+            _trackedCardSet.Clear();
+            _nextDiscoverTicks = 0;
+            _nextIdleCheckTicks = 0;
+        }
+
+        /// <summary>每帧轻量同步已发现卡牌；低频节流发现新卡牌与暂停空闲解码桥。</summary>
+        public void StepFrame()
+        {
+            if (_cardVideoOverrides.Count == 0) return;
+
+            long nowTicks = DateTime.UtcNow.Ticks;
+            if (nowTicks >= _nextDiscoverTicks)
+            {
+                _nextDiscoverTicks = nowTicks + TimeSpan.TicksPerMillisecond * 250;
+                DiscoverVisibleCards();
+            }
+
+            bool checkIdle = nowTicks >= _nextIdleCheckTicks;
+            if (checkIdle)
+            {
+                _nextIdleCheckTicks = nowTicks + TimeSpan.TicksPerMillisecond * 500;
+                _activeUsmPathsScratch.Clear();
+            }
+
+            if (_trackedCards.Count > 0)
+            {
+                try
+                {
+                    SyncTrackedCards(checkIdle ? _activeUsmPathsScratch : null);
+                }
+                catch { }
+            }
+
+            if (checkIdle)
+            {
+                AssetGateway.PauseIdleCustomUsmBridges(_activeUsmPathsScratch, idleMs: 1500);
+            }
+        }
+
+        /// <summary>立即执行一次舞台卡牌扫描并同步（供切场/外部触发使用）。</summary>
         public void ScanVisibleCards()
         {
             if (_cardVideoOverrides.Count == 0) return;
+            _nextDiscoverTicks = DateTime.UtcNow.Ticks + TimeSpan.TicksPerMillisecond * 250;
+            DiscoverVisibleCards();
+            try
+            {
+                SyncTrackedCards(null);
+            }
+            catch { }
+        }
+
+        private void DiscoverVisibleCards()
+        {
             try
             {
                 var root = FairyGUI.GRoot.inst;
                 if (root == null) return;
+                _trackedCards.Clear();
+                _trackedCardSet.Clear();
                 VisitCards(root, 0);
             }
             catch { }
@@ -143,21 +211,41 @@ namespace ContentPatcherMod
             if (node == null || node.isDisposed || !node.visible || depth > 24) return;
             if (node is UICom_Card card)
             {
+                if (_trackedCardSet.Add(card))
+                    _trackedCards.Add(card);
+                return;
+            }
+            if (node is FairyGUI.GComponent comp)
+            {
+                int count = comp.numChildren;
+                for (int i = 0; i < count; i++) VisitCards(comp.GetChildAt(i), depth + 1);
+            }
+        }
+
+        private void SyncTrackedCards(HashSet<string> activePathsOut)
+        {
+            for (int i = _trackedCards.Count - 1; i >= 0; i--)
+            {
+                var card = _trackedCards[i];
+                if (card == null || card.isDisposed || !card.visible || !card.onStage)
+                {
+                    _trackedCards.RemoveAt(i);
+                    if (card != null) _trackedCardSet.Remove(card);
+                    continue;
+                }
+
                 string key = card.frontState?.selectedIndex == 2 ? card.loader_FullCard?.url : card.loader_FrontCard?.url;
                 if (string.IsNullOrEmpty(key)) key = card.loader_FrontCard?.url ?? card.loader_FullCard?.url;
+
                 if (!string.IsNullOrEmpty(key) && _cardVideoOverrides.TryGetValue(key, out var binding))
                 {
+                    activePathsOut?.Add(binding.UsmPath);
                     AssetGateway.ApplyCustomUsmToCard(card, binding.UsmPath, binding.FullCard, binding.TrackingKey);
                 }
                 else
                 {
                     AssetGateway.ClearCustomUsmFromCard(card);
                 }
-            }
-            if (node is FairyGUI.GComponent comp)
-            {
-                int count = comp.numChildren;
-                for (int i = 0; i < count; i++) VisitCards(comp.GetChildAt(i), depth + 1);
             }
         }
 
@@ -182,6 +270,9 @@ namespace ContentPatcherMod
                 GameEvents.HandChanged -= OnHandChanged;
                 _subscribedHand = false;
             }
+            _trackedCards.Clear();
+            _trackedCardSet.Clear();
+            _activeUsmPathsScratch.Clear();
             _videoKeyOverrides.Clear();
             _cardVideoOverrides.Clear();
             AssetGateway.ReleaseAllCustomUsmBridges();

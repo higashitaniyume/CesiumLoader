@@ -19,6 +19,10 @@ namespace CesiumLoader.ContentPatcher
         public float PivotX { get; set; } = 0.5f;
         public float PivotY { get; set; } = 0.1f;
         public bool HasPivot { get; set; }
+        /// <summary>多页图集中的页码（从 0 开始，单页图集恒为 0）。</summary>
+        public int Page { get; set; }
+        /// <summary>可选单帧覆盖的图集文件名（留空则按 meta.pages[Page] 或规则默认 AtlasFile）。</summary>
+        public string Image { get; set; } = "";
     }
 
     public static class AtlasParser
@@ -74,8 +78,41 @@ namespace CesiumLoader.ContentPatcher
         /// <summary>从解析后的 JSON 字典（TexturePacker Hash 或 Array 格式）提取 Atlas 帧列表。</summary>
         public static List<AtlasFrame> ParseFromJsonObject(IDictionary<string, object> root)
         {
+            return ParseFromJsonObject(root, out _);
+        }
+
+        /// <summary>
+        /// 从解析后的 JSON 字典提取 Atlas 帧列表，并解析多页图集的 <c>meta.pages</c> 图片文件名列表（单页返回空或 1 项）。
+        /// </summary>
+        public static List<AtlasFrame> ParseFromJsonObject(IDictionary<string, object> root, out List<string> pageImages)
+        {
             var frames = new List<AtlasFrame>();
+            pageImages = new List<string>();
             if (root == null) return frames;
+
+            if (FindIgnoreCase(root, "meta") is IDictionary<string, object> meta)
+            {
+                if (FindIgnoreCase(meta, "pages") is IList pagesList)
+                {
+                    for (int i = 0; i < pagesList.Count; i++)
+                    {
+                        if (pagesList[i] is IDictionary<string, object> pageObj)
+                        {
+                            string img = AsString(FindIgnoreCase(pageObj, "image"));
+                            if (!string.IsNullOrEmpty(img)) pageImages.Add(img);
+                        }
+                        else if (pagesList[i] is string imgStr && !string.IsNullOrEmpty(imgStr))
+                        {
+                            pageImages.Add(imgStr);
+                        }
+                    }
+                }
+                else
+                {
+                    string singleImg = AsString(FindIgnoreCase(meta, "image"));
+                    if (!string.IsNullOrEmpty(singleImg)) pageImages.Add(singleImg);
+                }
+            }
 
             object rawFrames = FindIgnoreCase(root, "frames");
             if (rawFrames is IDictionary<string, object> dict)
@@ -147,6 +184,9 @@ namespace CesiumLoader.ContentPatcher
                 f.PivotY = AsFloat(FindIgnoreCase(piv, "y"), 0.1f);
                 f.HasPivot = true;
             }
+            f.Page = Math.Max(0, AsInt(FindIgnoreCase(item, "page"), 0));
+            string frameImg = AsString(FindIgnoreCase(item, "image"));
+            if (!string.IsNullOrEmpty(frameImg)) f.Image = frameImg;
             return f;
         }
 

@@ -49,11 +49,18 @@ namespace CesiumLoader.SDK.Assets
         private static readonly List<Func<VideoAssetContext, bool>> _videoInterceptors = new List<Func<VideoAssetContext, bool>>();
         private static readonly List<Action<CardRenderContext>> _cardRenderInterceptors = new List<Action<CardRenderContext>>();
 
+        private static volatile Func<TextureAssetContext, bool>[] _textureInterceptorSnapshot = new Func<TextureAssetContext, bool>[0];
+        private static volatile Action<TextureLoadedContext>[] _texturePostSnapshot = new Action<TextureLoadedContext>[0];
+        private static volatile Func<AudioEventContext, bool>[] _audioInterceptorSnapshot = new Func<AudioEventContext, bool>[0];
+        private static volatile Func<VideoAssetContext, bool>[] _videoInterceptorSnapshot = new Func<VideoAssetContext, bool>[0];
+        private static volatile Action<CardRenderContext>[] _cardRenderInterceptorSnapshot = new Action<CardRenderContext>[0];
+
         [ThreadStatic] private static int _audioDispatchDepth;
         [ThreadStatic] private static bool _inTextureDispatch;
 
         private static volatile bool _runtimeHooksAttached;
         private static volatile bool _nativeHooksActive;
+        private static volatile bool _compressUnsupported;
 
         // 反射缓存
         private static bool _texMethodsResolved;
@@ -78,6 +85,7 @@ namespace CesiumLoader.SDK.Assets
         private static FieldInfo _criMovieMaterialField;
         private static MethodInfo _criPlayerStartMethod;
         private static MethodInfo _criPlayerStopMethod;
+        private static MethodInfo _criPlayerPauseMethod;
         private static MethodInfo _criPlayerSetLoopMethod;
         private static PropertyInfo _criPlayerStatusProp;
         private static MethodInfo _criControllerPlayMethod;
@@ -91,6 +99,11 @@ namespace CesiumLoader.SDK.Assets
             public MeshRenderer Renderer;
             public Component Controller;
             public Material OwnedMaterial;
+            public object CachedPlayer;
+            public Material ReadyMaterial;
+            public bool IsMaterialReady;
+            public bool IsPaused;
+            public long LastUsedUtcTicks;
         }
 
         private static GameObject _customUsmBridgeRoot;
@@ -118,8 +131,19 @@ namespace CesiumLoader.SDK.Assets
         {
             if (handler == null) throw new ArgumentNullException(nameof(handler));
             EnsureRuntimeHooks();
-            lock (_gate) _textureInterceptors.Add(handler);
-            return new Subscription(() => { lock (_gate) _textureInterceptors.Remove(handler); });
+            lock (_gate)
+            {
+                _textureInterceptors.Add(handler);
+                _textureInterceptorSnapshot = _textureInterceptors.ToArray();
+            }
+            return new Subscription(() =>
+            {
+                lock (_gate)
+                {
+                    if (_textureInterceptors.Remove(handler))
+                        _textureInterceptorSnapshot = _textureInterceptors.ToArray();
+                }
+            });
         }
 
         /// <summary>注册纹理加载后处理器（用于 EditImage 局部像素拼贴/修图）。</summary>
@@ -127,8 +151,19 @@ namespace CesiumLoader.SDK.Assets
         {
             if (handler == null) throw new ArgumentNullException(nameof(handler));
             EnsureRuntimeHooks();
-            lock (_gate) _texturePostProcessors.Add(handler);
-            return new Subscription(() => { lock (_gate) _texturePostProcessors.Remove(handler); });
+            lock (_gate)
+            {
+                _texturePostProcessors.Add(handler);
+                _texturePostSnapshot = _texturePostProcessors.ToArray();
+            }
+            return new Subscription(() =>
+            {
+                lock (_gate)
+                {
+                    if (_texturePostProcessors.Remove(handler))
+                        _texturePostSnapshot = _texturePostProcessors.ToArray();
+                }
+            });
         }
 
         /// <summary>注册 Wwise 音频事件拦截器（命中并设置 Handled=true 后将屏蔽原版 Wwise 播放）。</summary>
@@ -136,8 +171,19 @@ namespace CesiumLoader.SDK.Assets
         {
             if (handler == null) throw new ArgumentNullException(nameof(handler));
             EnsureRuntimeHooks();
-            lock (_gate) _audioInterceptors.Add(handler);
-            return new Subscription(() => { lock (_gate) _audioInterceptors.Remove(handler); });
+            lock (_gate)
+            {
+                _audioInterceptors.Add(handler);
+                _audioInterceptorSnapshot = _audioInterceptors.ToArray();
+            }
+            return new Subscription(() =>
+            {
+                lock (_gate)
+                {
+                    if (_audioInterceptors.Remove(handler))
+                        _audioInterceptorSnapshot = _audioInterceptors.ToArray();
+                }
+            });
         }
 
         /// <summary>注册 CRIWARE (.usm) 视频拦截器。</summary>
@@ -145,8 +191,19 @@ namespace CesiumLoader.SDK.Assets
         {
             if (handler == null) throw new ArgumentNullException(nameof(handler));
             EnsureRuntimeHooks();
-            lock (_gate) _videoInterceptors.Add(handler);
-            return new Subscription(() => { lock (_gate) _videoInterceptors.Remove(handler); });
+            lock (_gate)
+            {
+                _videoInterceptors.Add(handler);
+                _videoInterceptorSnapshot = _videoInterceptors.ToArray();
+            }
+            return new Subscription(() =>
+            {
+                lock (_gate)
+                {
+                    if (_videoInterceptors.Remove(handler))
+                        _videoInterceptorSnapshot = _videoInterceptors.ToArray();
+                }
+            });
         }
 
         /// <summary>注册卡牌渲染拦截器（用于将静态卡面切换为 .usm 视频或自定义布局）。</summary>
@@ -154,8 +211,19 @@ namespace CesiumLoader.SDK.Assets
         {
             if (handler == null) throw new ArgumentNullException(nameof(handler));
             EnsureRuntimeHooks();
-            lock (_gate) _cardRenderInterceptors.Add(handler);
-            return new Subscription(() => { lock (_gate) _cardRenderInterceptors.Remove(handler); });
+            lock (_gate)
+            {
+                _cardRenderInterceptors.Add(handler);
+                _cardRenderInterceptorSnapshot = _cardRenderInterceptors.ToArray();
+            }
+            return new Subscription(() =>
+            {
+                lock (_gate)
+                {
+                    if (_cardRenderInterceptors.Remove(handler))
+                        _cardRenderInterceptorSnapshot = _cardRenderInterceptors.ToArray();
+                }
+            });
         }
 
         // =====================================================================
@@ -220,12 +288,8 @@ namespace CesiumLoader.SDK.Assets
         public static bool DispatchTextureLoad(string url, Action<object> onSucceeded, Action onFailed)
         {
             if (string.IsNullOrEmpty(url) || _inTextureDispatch) return false;
-            Func<TextureAssetContext, bool>[] handlers;
-            lock (_gate)
-            {
-                if (_textureInterceptors.Count == 0) return false;
-                handlers = _textureInterceptors.ToArray();
-            }
+            var handlers = _textureInterceptorSnapshot;
+            if (handlers.Length == 0) return false;
 
             _inTextureDispatch = true;
             try
@@ -259,12 +323,8 @@ namespace CesiumLoader.SDK.Assets
         public static object DispatchTextureLoaded(string url, object nTexture)
         {
             if (string.IsNullOrEmpty(url) || nTexture == null) return nTexture;
-            Action<TextureLoadedContext>[] handlers;
-            lock (_gate)
-            {
-                if (_texturePostProcessors.Count == 0) return nTexture;
-                handlers = _texturePostProcessors.ToArray();
-            }
+            var handlers = _texturePostSnapshot;
+            if (handlers.Length == 0) return nTexture;
 
             var ctx = new TextureLoadedContext { Url = url, NTexture = nTexture };
             for (int i = 0; i < handlers.Length; i++)
@@ -324,9 +384,8 @@ namespace CesiumLoader.SDK.Assets
             _nativeHooksActive = true;
             if (wwiseEventId == 0 || _audioDispatchDepth > 3) return false;
 
-            bool hasInterceptors;
-            lock (_gate) hasInterceptors = _audioInterceptors.Count > 0;
-            if (!hasInterceptors && !AudioService.HasRules && !AudioEvents.HasSoundListeners)
+            var handlers = _audioInterceptorSnapshot;
+            if (handlers.Length == 0 && !AudioService.HasRules && !AudioEvents.HasSoundListeners)
                 return false;
 
             EnsureAudioEventMap();
@@ -343,18 +402,21 @@ namespace CesiumLoader.SDK.Assets
             _audioDispatchDepth++;
             try
             {
-                var ctx = new AudioEventContext
+                if (handlers.Length > 0)
                 {
-                    ConfigId = configId,
-                    WwiseEventId = wwiseEventId,
-                    Attached = gameObject,
-                    MarkerType = flags
-                };
+                    var ctx = new AudioEventContext
+                    {
+                        ConfigId = configId,
+                        WwiseEventId = wwiseEventId,
+                        Attached = gameObject,
+                        MarkerType = flags
+                    };
 
-                if (InvokeAudioInterceptors(ctx))
-                {
-                    InvokeWwiseCallbackSafe(callback, cookie, gameObject);
-                    return true;
+                    if (InvokeAudioInterceptors(handlers, ctx))
+                    {
+                        InvokeWwiseCallbackSafe(callback, cookie, gameObject);
+                        return true;
+                    }
                 }
 
                 if (configId != 0 && TryDispatchViaAudioEvents(configId))
@@ -376,12 +438,12 @@ namespace CesiumLoader.SDK.Assets
 
         private static bool InvokeAudioInterceptors(AudioEventContext ctx)
         {
-            Func<AudioEventContext, bool>[] handlers;
-            lock (_gate)
-            {
-                if (_audioInterceptors.Count == 0) return false;
-                handlers = _audioInterceptors.ToArray();
-            }
+            return InvokeAudioInterceptors(_audioInterceptorSnapshot, ctx);
+        }
+
+        private static bool InvokeAudioInterceptors(Func<AudioEventContext, bool>[] handlers, AudioEventContext ctx)
+        {
+            if (handlers == null || handlers.Length == 0) return false;
 
             for (int i = 0; i < handlers.Length; i++)
             {
@@ -458,12 +520,8 @@ namespace CesiumLoader.SDK.Assets
         public static bool DispatchVideoSetAsset(object criPlayer, object criManaUsmAsset, int setMode)
         {
             if (criPlayer == null || criManaUsmAsset == null) return false;
-            Func<VideoAssetContext, bool>[] handlers;
-            lock (_gate)
-            {
-                if (_videoInterceptors.Count == 0) return false;
-                handlers = _videoInterceptors.ToArray();
-            }
+            var handlers = _videoInterceptorSnapshot;
+            if (handlers.Length == 0) return false;
 
             string key = null;
             if (criManaUsmAsset is UnityEngine.Object uo) key = UnityCall.Name(uo);
@@ -501,12 +559,8 @@ namespace CesiumLoader.SDK.Assets
         public static void DispatchCardRendered(object uiComCard, object cardView)
         {
             if (uiComCard == null) return;
-            Action<CardRenderContext>[] handlers;
-            lock (_gate)
-            {
-                if (_cardRenderInterceptors.Count == 0) return;
-                handlers = _cardRenderInterceptors.ToArray();
-            }
+            var handlers = _cardRenderInterceptorSnapshot;
+            if (handlers.Length == 0) return;
 
             var ctx = BuildCardRenderContext(uiComCard, cardView);
             for (int i = 0; i < handlers.Length; i++)
@@ -618,52 +672,94 @@ namespace CesiumLoader.SDK.Assets
             RefreshVisibleLoaders(url);
         }
 
-        /// <summary>刷新当前舞台上使用指定 URL（或全部）的 FairyGUI GLoader。</summary>
+        /// <summary>刷新当前舞台上使用指定 URL（或全部已缓存外部贴图）的 FairyGUI GLoader。</summary>
         public static void RefreshVisibleLoaders(string urlFilter = null)
         {
             try
             {
                 var root = GRoot.inst;
                 if (root == null) return;
-                RefreshChildren(root, urlFilter, 0);
+                var cache = GetTextureCache();
+                bool allowReloadMissing = !string.IsNullOrEmpty(urlFilter);
+                RefreshChildren(root, urlFilter, null, cache, allowReloadMissing, 0);
             }
             catch { }
         }
 
-        private static void RefreshChildren(GObject node, string urlFilter, int depth)
+        /// <summary>仅刷新当前舞台上命中指定 URL 集合的 FairyGUI GLoader（避免无关 ui:// 节点被误重载）。</summary>
+        public static void RefreshVisibleLoaders(HashSet<string> urlFilters, bool reloadIfUncached = false)
+        {
+            if (urlFilters == null || urlFilters.Count == 0) return;
+            try
+            {
+                var root = GRoot.inst;
+                if (root == null) return;
+                var cache = GetTextureCache();
+                RefreshChildren(root, null, urlFilters, cache, reloadIfUncached, 0);
+            }
+            catch { }
+        }
+
+        private static void RefreshChildren(
+            GObject node,
+            string urlFilter,
+            HashSet<string> urlFilters,
+            Dictionary<string, NTexture> cache,
+            bool allowReloadMissing,
+            int depth)
         {
             if (node == null || node.isDisposed || depth > 24) return;
-            if (node is GLoader loader && !string.IsNullOrEmpty(loader.url))
+            if (node is GLoader loader)
             {
-                if (string.IsNullOrEmpty(urlFilter) || string.Equals(loader.url, urlFilter, StringComparison.Ordinal))
+                string url = loader.url;
+                if (!string.IsNullOrEmpty(url))
                 {
-                    if (TryGetCachedTexture(loader.url, out var cached) && loader.texture != cached && _loaderExternalSuccess != null)
+                    bool matched = urlFilters != null
+                        ? urlFilters.Contains(url)
+                        : (string.IsNullOrEmpty(urlFilter) || string.Equals(url, urlFilter, StringComparison.Ordinal));
+                    if (matched)
                     {
-                        loader.ClearContent();
-                        cached.AddRef();
-                        try { _loaderExternalSuccess.Invoke(loader, new object[] { cached }); }
-                        catch { if (loader.texture != cached) cached.ReleaseRef(); }
-                    }
-                    else if (!TryGetCachedTexture(loader.url, out _))
-                    {
-                        string saved = loader.url;
-                        loader.url = "";
-                        loader.url = saved;
+                        NTexture cached = null;
+                        bool inCache = cache != null && cache.TryGetValue(url, out cached) && cached != null && !cached.disposed;
+                        if (inCache && loader.texture != cached && _loaderExternalSuccess != null)
+                        {
+                            loader.ClearContent();
+                            cached.AddRef();
+                            try { _loaderExternalSuccess.Invoke(loader, new object[] { cached }); }
+                            catch { if (loader.texture != cached) cached.ReleaseRef(); }
+                        }
+                        else if (!inCache && allowReloadMissing && !url.StartsWith("ui://", StringComparison.OrdinalIgnoreCase))
+                        {
+                            string saved = url;
+                            loader.url = "";
+                            loader.url = saved;
+                        }
                     }
                 }
             }
             if (node is GComponent comp)
             {
                 int count = comp.numChildren;
-                for (int i = 0; i < count; i++) RefreshChildren(comp.GetChildAt(i), urlFilter, depth + 1);
+                for (int i = 0; i < count; i++) RefreshChildren(comp.GetChildAt(i), urlFilter, urlFilters, cache, allowReloadMissing, depth + 1);
             }
         }
 
         /// <summary>从图片字节流创建 NTexture（默认 DestroyMethod.None）。</summary>
         public static NTexture CreateNTexture(byte[] imageBytes, string assetKey, bool readable = false)
         {
+            return CreateNTexture(imageBytes, assetKey, readable, compress: false);
+        }
+
+        /// <summary>
+        /// 从图片字节流创建 NTexture（默认 DestroyMethod.None）。
+        /// 当 <paramref name="compress"/> 为 true 且处于桌面端、非可读、尺寸为 4 的倍数时，
+        /// 自动执行 DXT5 块压缩并释放 CPU 像素副本（显存占用降至 RGBA32 的 1/4）。
+        /// </summary>
+        public static NTexture CreateNTexture(byte[] imageBytes, string assetKey, bool readable, bool compress)
+        {
             if (imageBytes == null || imageBytes.Length == 0) return null;
-            if (TryReadPngDimensions(imageBytes, out int pngW, out int pngH))
+            bool hasPngDim = TryReadPngDimensions(imageBytes, out int pngW, out int pngH);
+            if (hasPngDim)
             {
                 int maxTex = GetMaxTextureSizeSafe();
                 if (pngW <= 0 || pngH <= 0 || pngW > maxTex || pngH > maxTex)
@@ -675,17 +771,28 @@ namespace CesiumLoader.SDK.Assets
             EnsureTextureReflection();
             if (_loadImageMethod == null) return null;
 
+            bool wantCompress = compress
+                && !readable
+                && !_compressUnsupported
+                && !MobilePlatform.IsMobile
+                && (!hasPngDim || (pngW >= 4 && pngH >= 4 && (pngW & 3) == 0 && (pngH & 3) == 0));
+
             var tex = new Texture2D(2, 2, TextureFormat.RGBA32, false);
             try
             {
+                bool markNonReadableOnLoad = !readable && !wantCompress;
                 object[] args = _loadImageHasNonReadable
-                    ? new object[] { tex, imageBytes, !readable }
+                    ? new object[] { tex, imageBytes, markNonReadableOnLoad }
                     : new object[] { tex, imageBytes };
                 bool ok = (bool)_loadImageMethod.Invoke(null, args);
                 if (!ok)
                 {
                     UnityCall.DestroyObject(tex);
                     return null;
+                }
+                if (wantCompress)
+                {
+                    TryCompressAndFinalize(tex);
                 }
                 UnityCall.SetName(tex, assetKey ?? string.Empty);
                 var nTex = new NTexture(tex);
@@ -698,6 +805,41 @@ namespace CesiumLoader.SDK.Assets
                 return null;
             }
         }
+
+        private static void TryCompressAndFinalize(Texture2D tex)
+        {
+            try
+            {
+                int w = ReadTextureWidthRaw(tex);
+                int h = ReadTextureHeightRaw(tex);
+                if (!_compressUnsupported && w >= 4 && h >= 4 && (w & 3) == 0 && (h & 3) == 0)
+                {
+                    try
+                    {
+                        CompressTextureRaw(tex);
+                    }
+                    catch (MissingMethodException)
+                    {
+                        _compressUnsupported = true;
+                    }
+                    catch { }
+                }
+                ApplyNonReadableRaw(tex);
+            }
+            catch { }
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static int ReadTextureWidthRaw(Texture2D tex) => tex.width;
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static int ReadTextureHeightRaw(Texture2D tex) => tex.height;
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static void CompressTextureRaw(Texture2D tex) => tex.Compress(false);
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static void ApplyNonReadableRaw(Texture2D tex) => tex.Apply(false, true);
 
         private static bool TryReadPngDimensions(byte[] data, out int width, out int height)
         {
@@ -1032,6 +1174,7 @@ namespace CesiumLoader.SDK.Assets
                     _criPlayerStatusProp = playerType.GetProperty("status");
                     _criPlayerStartMethod = playerType.GetMethod("Start", Type.EmptyTypes);
                     _criPlayerStopMethod = playerType.GetMethod("Stop", Type.EmptyTypes);
+                    _criPlayerPauseMethod = playerType.GetMethod("Pause", new[] { typeof(bool) });
                     _criPlayerSetLoopMethod = playerType.GetMethod("Loop", new[] { typeof(bool) });
                     foreach (var m in playerType.GetMethods(BindingFlags.Public | BindingFlags.Instance))
                     {
@@ -1203,16 +1346,60 @@ namespace CesiumLoader.SDK.Assets
                 Host = host,
                 Renderer = renderer,
                 Controller = controller,
-                OwnedMaterial = ctrlMat
+                OwnedMaterial = ctrlMat,
+                LastUsedUtcTicks = DateTime.UtcNow.Ticks
             };
             _customUsmBridges[usmPath] = bridge;
             SdkLog.Info(Tag, $"已创建常驻 USM 解码桥: {usmPath}");
             return bridge;
         }
 
+        private static readonly object[] BoxedTrue = { true };
+        private static readonly object[] BoxedFalse = { false };
+
+        private static void SetBridgePaused(CustomUsmBridge bridge, bool pause)
+        {
+            if (bridge == null || bridge.Controller == null || bridge.IsPaused == pause) return;
+            if (_criPlayerPauseMethod == null) return;
+            try
+            {
+                if (bridge.CachedPlayer == null)
+                    bridge.CachedPlayer = _criControllerPlayerProp?.GetValue(bridge.Controller, null);
+                if (bridge.CachedPlayer == null) return;
+                _criPlayerPauseMethod.Invoke(bridge.CachedPlayer, pause ? BoxedTrue : BoxedFalse);
+                bridge.IsPaused = pause;
+            }
+            catch { }
+        }
+
+        /// <summary>暂停超过指定空闲时长且未在屏幕上显示的常驻 USM 解码桥，避免后台空转解码浪费 CPU/GPU。</summary>
+        public static void PauseIdleCustomUsmBridges(HashSet<string> activePaths, int idleMs = 1500)
+        {
+            if (_customUsmBridges.Count == 0 || _criPlayerPauseMethod == null) return;
+            long now = DateTime.UtcNow.Ticks;
+            long threshold = TimeSpan.TicksPerMillisecond * Math.Max(200, idleMs);
+            foreach (var kv in _customUsmBridges)
+            {
+                var bridge = kv.Value;
+                if (bridge == null || bridge.Controller == null) continue;
+                bool active = activePaths != null && activePaths.Contains(kv.Key);
+                if (active)
+                {
+                    bridge.LastUsedUtcTicks = now;
+                    if (bridge.IsPaused) SetBridgePaused(bridge, false);
+                }
+                else if (bridge.IsMaterialReady && !bridge.IsPaused && (now - bridge.LastUsedUtcTicks) >= threshold)
+                {
+                    SetBridgePaused(bridge, true);
+                }
+            }
+        }
+
         private static Material GetReadyBridgeMaterial(CustomUsmBridge bridge)
         {
             if (bridge == null || bridge.Controller == null) return null;
+            if (bridge.IsMaterialReady && bridge.ReadyMaterial != null)
+                return bridge.ReadyMaterial;
             if (_criControllerIsMaterialAvailableProp != null)
             {
                 object avail = _criControllerIsMaterialAvailableProp.GetValue(bridge.Controller, null);
@@ -1220,6 +1407,11 @@ namespace CesiumLoader.SDK.Assets
             }
             var mat = _criControllerMaterialProp?.GetValue(bridge.Controller, null) as Material
                 ?? bridge.Renderer?.sharedMaterial;
+            if (mat != null)
+            {
+                bridge.IsMaterialReady = true;
+                bridge.ReadyMaterial = mat;
+            }
             return mat;
         }
 
@@ -1244,35 +1436,57 @@ namespace CesiumLoader.SDK.Assets
                 var bridge = GetOrCreateCustomUsmBridge(usmPath);
                 if (bridge == null) return false;
 
+                bridge.LastUsedUtcTicks = DateTime.UtcNow.Ticks;
+                if (bridge.IsPaused) SetBridgePaused(bridge, false);
+
                 // 解码桥首帧尚未就绪前保持原卡面显示，避免出现任何黑屏闪烁
                 var bridgeMat = GetReadyBridgeMaterial(bridge);
                 if (bridgeMat == null) return false;
-
-                if (fullCard)
-                {
-                    if (card.loader_CardFrame != null && string.IsNullOrEmpty(card.loader_CardFront?.url))
-                        EnsureGearDisplayIncludesPage(card.loader_CardFrame.GetGear(0) as FairyGUI.GearDisplay, "2");
-                    if (card.frontState != null && card.frontState.selectedIndex != 2)
-                        card.frontState.selectedIndex = 2;
-                }
-                else
-                {
-                    EnsureGearDisplay2IncludesPage(targetGraph.GetGear(8) as FairyGUI.GearDisplay2, "0");
-                    if (card.frontState != null && card.frontState.selectedIndex != 0)
-                        card.frontState.selectedIndex = 0;
-                    targetGraph.HandleControllerChanged(card.frontState);
-                }
-
-                if (card.isVideo != null && card.isVideo.selectedIndex != 1)
-                    card.isVideo.selectedIndex = 1;
-                targetGraph.HandleControllerChanged(card.isVideo);
-                targetGraph.visible = true;
-                targetGraph.color = Color.white;
 
                 var cardMat = targetGraph.shape.graphics.material;
                 bool needNewMat = cardMat == null
                     || !string.Equals(targetGraph.VideoKey, trackingKey, StringComparison.Ordinal)
                     || cardMat.shader != bridgeMat.shader;
+
+                bool stateChanged = needNewMat || !targetGraph.visible || !renderer.enabled;
+                if (fullCard)
+                {
+                    if (card.frontState != null && card.frontState.selectedIndex != 2)
+                    {
+                        if (card.loader_CardFrame != null && string.IsNullOrEmpty(card.loader_CardFront?.url))
+                            EnsureGearDisplayIncludesPage(card.loader_CardFrame.GetGear(0) as FairyGUI.GearDisplay, "2");
+                        card.frontState.selectedIndex = 2;
+                        stateChanged = true;
+                    }
+                    else if (needNewMat && card.loader_CardFrame != null && string.IsNullOrEmpty(card.loader_CardFront?.url))
+                    {
+                        EnsureGearDisplayIncludesPage(card.loader_CardFrame.GetGear(0) as FairyGUI.GearDisplay, "2");
+                    }
+                }
+                else
+                {
+                    if (needNewMat)
+                        EnsureGearDisplay2IncludesPage(targetGraph.GetGear(8) as FairyGUI.GearDisplay2, "0");
+                    if (card.frontState != null && card.frontState.selectedIndex != 0)
+                    {
+                        card.frontState.selectedIndex = 0;
+                        stateChanged = true;
+                    }
+                    if (stateChanged)
+                        targetGraph.HandleControllerChanged(card.frontState);
+                }
+
+                if (card.isVideo != null && card.isVideo.selectedIndex != 1)
+                {
+                    card.isVideo.selectedIndex = 1;
+                    stateChanged = true;
+                }
+                if (stateChanged)
+                {
+                    targetGraph.HandleControllerChanged(card.isVideo);
+                    if (!targetGraph.visible) targetGraph.visible = true;
+                    targetGraph.color = Color.white;
+                }
 
                 if (needNewMat)
                 {
@@ -1295,7 +1509,7 @@ namespace CesiumLoader.SDK.Assets
                     cardMat.CopyMatchingPropertiesFromMaterial(bridgeMat);
                 }
 
-                renderer.enabled = true;
+                if (!renderer.enabled) renderer.enabled = true;
                 return true;
             }
             catch (Exception ex)

@@ -216,5 +216,94 @@ namespace ContentPatcherMod.Tests
                 if (Directory.Exists(root)) Directory.Delete(root, true);
             }
         }
+
+        [Fact]
+        public void CharacterAnimLogic_ResolvesGameSpellingAliasesAndVariants()
+        {
+            var actions = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["Idle"] = "clip_idle",
+                ["Walk"] = "clip_walk",
+                ["Walk-back"] = "clip_walk_back",
+                ["Electricshock"] = "clip_shock",
+                ["Fight-idle-attack"] = "clip_fia",
+                ["Fight-idle-defense"] = "clip_fid",
+                ["Fight-attack"] = "clip_fa",
+                ["Talent"] = "clip_talent"
+            };
+
+            CharacterAnimLogic.ParseSpriteName("Fight-idle-defence_00010", out string act1, out int idx1);
+            Assert.Equal("Fight-idle-defence", act1);
+            Assert.Equal(10, idx1);
+            Assert.Equal("clip_fid", CharacterAnimLogic.ResolveAction(actions, act1, "clip_idle"));
+
+            Assert.Equal("clip_shock", CharacterAnimLogic.ResolveAction(actions, "Elecitricshock", "clip_idle"));
+            Assert.Equal("clip_shock", CharacterAnimLogic.ResolveAction(actions, "Elecitricshoc", "clip_idle"));
+            Assert.Equal("clip_shock", CharacterAnimLogic.ResolveAction(actions, "Electraicshock", "clip_idle"));
+            Assert.Equal("clip_walk_back", CharacterAnimLogic.ResolveAction(actions, "Wack-back", "clip_idle"));
+            Assert.Equal("clip_fia", CharacterAnimLogic.ResolveAction(actions, "Fight-idle-attack-start", "clip_idle"));
+            Assert.Equal("clip_fa", CharacterAnimLogic.ResolveAction(actions, "Fight-attack-normal", "clip_idle"));
+            Assert.Equal("clip_fa", CharacterAnimLogic.ResolveAction(actions, "Fight-attack-a", "clip_idle"));
+            Assert.Equal("clip_fa", CharacterAnimLogic.ResolveAction(actions, "Fight-attack-end", "clip_idle"));
+            Assert.Equal("clip_idle", CharacterAnimLogic.ResolveAction(actions, "Idle2", "clip_walk"));
+            Assert.Equal("clip_talent", CharacterAnimLogic.ResolveAction(actions, "Talent2", "clip_idle"));
+            Assert.Equal("clip_walk", CharacterAnimLogic.ResolveAction(actions, "Walk-2", "clip_idle"));
+        }
+
+        [Fact]
+        public void CharacterAnimLogic_HandlesBattleLoopingAndClockResetWithoutMidCycleSnaps()
+        {
+            // 战斗待机即使 AnimationClip.m_LoopTime=false 也应按循环播放
+            Assert.True(CharacterAnimLogic.ResolveEffectiveLoop(false, isBattleActor: true, isDirectorLooping: true, "Fight-idle-defense"));
+            Assert.True(CharacterAnimLogic.ResolveEffectiveLoop(false, isBattleActor: true, isDirectorLooping: false, "Fight-idle-attack"));
+            Assert.True(CharacterAnimLogic.ResolveEffectiveLoop(false, isBattleActor: true, isDirectorLooping: false, "Fight-move"));
+            Assert.False(CharacterAnimLogic.ResolveEffectiveLoop(false, isBattleActor: true, isDirectorLooping: false, "Fight-attack"));
+
+            // 循环动作同动作原版帧回绕时不复位时钟；非循环动作重播时复位时钟；切换动作必复位
+            Assert.False(CharacterAnimLogic.ShouldResetClock(sameAction: true, effectiveLoop: true, origIdx: 0, lastOrigIdx: 14));
+            Assert.True(CharacterAnimLogic.ShouldResetClock(sameAction: true, effectiveLoop: false, origIdx: 0, lastOrigIdx: 14));
+            Assert.True(CharacterAnimLogic.ShouldResetClock(sameAction: false, effectiveLoop: true, origIdx: 3, lastOrigIdx: 2));
+
+            // 10 帧 10fps 循环动作，1.55 秒应落在第 5 帧而不是卡死在最后一帧
+            Assert.Equal(5, CharacterAnimLogic.ComputeFrameIndex(10, 10f, effectiveLoop: true, fixFlicker: true, origIdx: 0, elapsedSec: 1.55));
+            Assert.Equal(9, CharacterAnimLogic.ComputeFrameIndex(10, 10f, effectiveLoop: false, fixFlicker: true, origIdx: 0, elapsedSec: 1.55));
+        }
+
+        [Fact]
+        public void CharacterAnimLogic_ExtractsUiCharacterLabelsAndResolvesMultiPageAtlas()
+        {
+            Assert.True(CharacterAnimLogic.TryExtractLabelFromExternalAnimKey("Hero114_MaxWalk", out string label1));
+            Assert.Equal("Hero114_Max", label1);
+            Assert.True(CharacterAnimLogic.TryExtractLabelFromExternalAnimKey("Hero107_04Idle", out string label2));
+            Assert.Equal("Hero107_04", label2);
+            Assert.True(CharacterAnimLogic.TryExtractLabelFromExternalAnimKey("Hero303Walk", out string label3));
+            Assert.Equal("Hero303", label3);
+
+            Assert.True(CharacterAnimLogic.TryExtractLabelFromControllerName("Hero114_Max_Controller", out string ctrlLabel));
+            Assert.Equal("Hero114_Max", ctrlLabel);
+
+            string multiPageJson = @"{
+                ""frames"": [
+                    { ""filename"": ""0000"", ""page"": 0, ""frame"": { ""x"": 0, ""y"": 0, ""w"": 64, ""h"": 64 } },
+                    { ""filename"": ""0001"", ""page"": 1, ""frame"": { ""x"": 0, ""y"": 0, ""w"": 64, ""h"": 64 } }
+                ],
+                ""meta"": {
+                    ""image"": ""114_Fight.png"",
+                    ""pages"": [
+                        { ""image"": ""114_Fight.png"", ""w"": 128, ""h"": 128 },
+                        { ""image"": ""114_Fight_p1.png"", ""w"": 128, ""h"": 128 }
+                    ]
+                }
+            }";
+            Assert.True(CesiumJson.TryDeserialize(multiPageJson, out object node));
+            var frames = AtlasParser.ParseFromJsonObject(node as IDictionary<string, object>, out var pageImages);
+            Assert.Equal(2, frames.Count);
+            Assert.Equal(0, frames[0].Page);
+            Assert.Equal(1, frames[1].Page);
+            Assert.Equal(new[] { "114_Fight.png", "114_Fight_p1.png" }, pageImages.ToArray());
+            Assert.Equal(
+                "assets/atlases/114_Fight_p1.png",
+                CharacterAnimLogic.ResolveAtlasPagePath("assets/atlases/114_Fight.png", pageImages, 1));
+        }
     }
 }

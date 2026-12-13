@@ -36,6 +36,7 @@ namespace ContentPatcherMod
         private readonly HashSet<string> _editingInFlight = new HashSet<string>(StringComparer.Ordinal);
         private readonly List<NTexture> _ownedTextures = new List<NTexture>();
         private readonly List<Texture2D> _ownedUnityTextures = new List<Texture2D>();
+        private readonly HashSet<string> _refreshedKeysScratch = new HashSet<string>(StringComparer.Ordinal);
         private readonly ModLogger _log;
 
         private IDisposable _subPre;
@@ -89,13 +90,15 @@ namespace ContentPatcherMod
             _log.Info($"TextureApplier 就绪: {_loads.Count} 项 Load, {_edits.Count} 项 EditImage");
         }
 
-        /// <summary>在 TextureManager 被游戏清空（如切场景）后，按需重新把自定义纹理挂回缓存。</summary>
+        /// <summary>在 TextureManager 被游戏清空（如切场景）后，按需重新把自定义纹理挂回缓存，并仅刷新实际发生变更的 Key。</summary>
         public void SyncCache()
         {
+            if (_loads.Count == 0 && _composited.Count == 0) return;
+
             var cache = AssetGateway.GetTextureCache();
             if (cache == null) return;
 
-            bool refreshedAny = false;
+            _refreshedKeysScratch.Clear();
             foreach (var kv in _loads)
             {
                 var nTex = GetOrBuildLoadTexture(kv.Value);
@@ -103,21 +106,24 @@ namespace ContentPatcherMod
                 if (cache.TryGetValue(kv.Key, out var existing) && ReferenceEquals(existing, nTex))
                     continue;
                 if (AssetGateway.InjectTextureCache(kv.Key, nTex))
-                    refreshedAny = true;
+                    _refreshedKeysScratch.Add(kv.Key);
             }
 
             foreach (var kv in _composited)
             {
                 if (kv.Value == null || kv.Value.disposed) continue;
-                if (!cache.TryGetValue(kv.Key, out var existing) || existing != kv.Value)
+                if (!cache.TryGetValue(kv.Key, out var existing) || !ReferenceEquals(existing, kv.Value))
                 {
                     if (AssetGateway.InjectTextureCache(kv.Key, kv.Value))
-                        refreshedAny = true;
+                        _refreshedKeysScratch.Add(kv.Key);
                 }
             }
 
-            if (refreshedAny)
-                AssetGateway.RefreshVisibleLoaders();
+            if (_refreshedKeysScratch.Count > 0)
+            {
+                AssetGateway.RefreshVisibleLoaders(_refreshedKeysScratch, reloadIfUncached: false);
+                _refreshedKeysScratch.Clear();
+            }
         }
 
         private bool OnBeforeTextureLoad(TextureAssetContext ctx)
@@ -349,17 +355,25 @@ namespace ContentPatcherMod
             var cache = AssetGateway.GetTextureCache();
             if (cache != null)
             {
+                var removedKeys = new HashSet<string>(StringComparer.Ordinal);
                 foreach (var key in _loads.Keys)
                 {
                     if (cache.TryGetValue(key, out var cur) && _ownedTextures.Contains(cur))
+                    {
                         cache.Remove(key);
+                        removedKeys.Add(key);
+                    }
                 }
                 foreach (var key in _composited.Keys)
                 {
                     if (cache.TryGetValue(key, out var cur) && _ownedTextures.Contains(cur))
+                    {
                         cache.Remove(key);
+                        removedKeys.Add(key);
+                    }
                 }
-                AssetGateway.RefreshVisibleLoaders();
+                if (removedKeys.Count > 0)
+                    AssetGateway.RefreshVisibleLoaders(removedKeys, reloadIfUncached: true);
             }
 
             _loads.Clear();
