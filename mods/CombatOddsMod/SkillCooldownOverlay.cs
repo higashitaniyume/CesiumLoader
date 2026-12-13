@@ -32,7 +32,11 @@ namespace CombatOddsMod
             _started = true;
         }
 
-        public void SetEnabled(bool enabled) { _enabled = enabled; }
+        public void SetEnabled(bool enabled)
+        {
+            _enabled = enabled;
+            _cooldowns.SetEnabled(enabled);
+        }
 
         /// <summary>某槽位当前 CD 胶囊的右边缘 X（供手牌胶囊紧挨在其右侧）；未显示时返回 0。</summary>
         internal bool TryGetVisibleRightX(int index, out float rightX)
@@ -96,8 +100,14 @@ namespace CombatOddsMod
             try
             {
                 _cooldowns.Poll();
-                if (SkillCooldownTracker.IsReplayOrWatcher()) { HideAll(); return; }
+                // 仅本地回放隐藏（回放无法向服务端发 GetHeroInfoC2S）；实时观战正常查询并显示 CD。
+                if (SkillCooldownTracker.IsReplay()) { HideAll(); return; }
                 if (!_enabled) { HideAll(); return; }
+                if (!SimpleSingletonProvider<GameLogicManager>.hasInstance)
+                {
+                    Reset();
+                    return;
+                }
                 var gm = SimpleSingletonProvider<GameLogicManager>.inst;
                 if (gm == null || gm.battle == null)
                 {

@@ -551,10 +551,18 @@ namespace CombatOddsMod
         {
             try
             {
-                if (update?.Cause == null || update.EffectDatas == null) return;
+                if (update?.EffectDatas == null) return;
+                bool touchesCd = false;
+                foreach (var effect in update.EffectDatas)
+                {
+                    if (effect?.Cd != null) { touchesCd = true; break; }
+                }
+                if (touchesCd) _skillCooldown?.RequestQueryAll();
+                if (update.Cause == null) return;
 #if COMBATODDS_DEBUG_PROBES
                 LogPhoenixProbe(update);
 #endif
+
                 // 战斗已生成提示后，攻/守双方 HP 或易伤/标记单独变化时立即重算。
                 // 不用等下一次 BattleUpdate（攻防不变会被 SDK 去重），也不用等轮询。
                 // 渊蚀印记等 buff 本体变更走 EffectDatas 的 Buff 槽位（无 HP），也要触发。

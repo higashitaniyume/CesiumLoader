@@ -8,7 +8,7 @@ namespace CombatOddsMod
 {
     /// <summary>
     /// 左上角玩家头像卡片右侧的「剩余手牌」原生胶囊（复用游戏原生灰底/黑边/Com_Icon_Card 图标与 SHOWG_TMP 字体），
-    /// 紧排在技能 CD 胶囊右侧形成横向并排栏；当未开启 CD 显示或处于观战/回放模式时自动左对齐贴靠头像边缘。
+    /// 紧排在技能 CD 胶囊右侧形成横向并排栏；当未开启 CD 显示或处于回放模式时自动左对齐贴靠头像边缘。
     /// </summary>
     internal sealed class HandCountOverlay
     {
