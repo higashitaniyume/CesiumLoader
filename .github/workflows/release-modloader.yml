@@ -19,9 +19,6 @@ permissions:
 env:
   SOLUTION: CesiumLoader.slnx
   APP_NAME: cesium-loader
-  # AI agent / 开发诊断 MCP 桥接包(AstralParty.Toys.MCP.Mod + AstralParty.Toys.MCP.exe)为可选组件，
-  # 随 Release 独立产出 cesium-agent-mcp*.zip 与 AstralParty.Toys.MCP*.nupkg，不进加载器本体包。
-  PUBLISH_AGENT_PACKAGE: 'true'
 
 jobs:
   # =========================================================================
@@ -93,10 +90,10 @@ jobs:
             }
           }
 
-          # 2) 托管侧: 构建出货用的 csproj (loader/SDK/bootstrap/mods/mcp/CLI)。
+          # 2) 托管侧: 构建出货用的 csproj (loader/SDK/bootstrap/mods/CLI)。
           # tests\ 与 smoke\ 是测试与冒烟 harness, 只编不跑且不进 dist, 别浪费时间编它们。
           $projects = @(Get-ChildItem -Recurse -File -Filter *.csproj |
-            Where-Object { $_.FullName -notmatch '\\(obj|bin|artifacts|staging|sdk-staging|agent-staging|tests|smoke)\\' } |
+            Where-Object { $_.FullName -notmatch '\\(obj|bin|artifacts|staging|sdk-staging|tests|smoke)\\' } |
             Sort-Object FullName)
           if ($projects.Count -lt 20) { throw "只找到 $($projects.Count) 个 csproj, 检出内容不完整?" }
           $failed = @()
@@ -330,46 +327,6 @@ jobs:
           $debugSymCount = @($debugManifestEntries | Where-Object { $_.EndsWith('.pdb') }).Count
           Write-Host "debug manifest: version.dll=$($debugManifest.files.'version.dll'.Substring(0,12))… CesiumLoader.dll=$($debugManifest.files.'CesiumLoader.dll'.Substring(0,12))… symbols=$debugSymCount channel=debug"
 
-      - name: Stage AI agent bridge package (optional add-on)
-        shell: pwsh
-        run: |
-          if ($env:PUBLISH_AGENT_PACKAGE -ne 'true') {
-            Write-Host "跳过 AI 接管包(实验性/未完成, 默认不发)。需要时把 workflow 顶部 env.PUBLISH_AGENT_PACKAGE 改成 'true'。"
-            exit 0
-          }
-          $modSrc = "mcp/AstralParty.Toys.MCP.Mod"
-          $modBin = "$modSrc/bin/Release/netstandard2.0"
-          if (-not (Test-Path "$modBin/McpBridgeMod.dll")) { throw "缺少构建产物: $modBin/McpBridgeMod.dll" }
-          if (-not (Test-Path "$modSrc/McpBridgeMod.json")) { throw "缺少 sidecar: $modSrc/McpBridgeMod.json" }
-
-          dotnet publish mcp\AstralParty.Toys.MCP\AstralParty.Toys.MCP.csproj -c Release -r win-x64 `
-            --self-contained true -p:PublishSingleFile=true `
-            -p:IncludeNativeLibrariesForSelfExtract=true -p:Version=${{ steps.version.outputs.version }} `
-            -o agent-tools --nologo
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          if (-not (Test-Path "agent-tools/AstralParty.Toys.MCP.exe")) { throw "AstralParty.Toys.MCP.exe 未生成" }
-
-          dotnet pack mcp\AstralParty.Toys.MCP\AstralParty.Toys.MCP.csproj -c Release `
-            -p:Version=${{ steps.version.outputs.version }} -o . --nologo
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
-          New-Item -ItemType Directory -Path "agent-staging/mods/McpBridgeMod", "agent-staging/docs" -Force | Out-Null
-          Copy-Item "agent-tools/AstralParty.Toys.MCP.exe" "agent-staging/AstralParty.Toys.MCP.exe" -Force
-          Copy-Item "$modBin/McpBridgeMod.dll"  "agent-staging/mods/McpBridgeMod/McpBridgeMod.dll"  -Force
-          Copy-Item "$modSrc/McpBridgeMod.json" "agent-staging/mods/McpBridgeMod/McpBridgeMod.json" -Force
-          if (Test-Path "$modSrc/config.json") {
-            Copy-Item "$modSrc/config.json" "agent-staging/mods/McpBridgeMod/config.json" -Force
-          }
-          if (Test-Path "$modBin/McpBridgeMod.pdb") {
-            Copy-Item "$modBin/McpBridgeMod.pdb" "agent-staging/mods/McpBridgeMod/McpBridgeMod.pdb" -Force
-          } else {
-            Write-Warning "符号缺失, 本包不含 McpBridgeMod.pdb"
-          }
-          Copy-Item "mcp/README.md" "agent-staging/docs/MCP-README.md" -Force
-
-          $readme = (Get-Content -LiteralPath "mcp/RELEASE-README.md" -Raw -Encoding UTF8).Replace('{{VERSION}}', "${{ steps.version.outputs.version }}")
-          Set-Content -Path "agent-staging/README.md" -Value $readme -Encoding UTF8
-
       - name: Package zip
         shell: pwsh
         run: |
@@ -380,13 +337,6 @@ jobs:
           $debugZip = "cesium-loader-debug-${{ steps.version.outputs.version }}.zip"
           Compress-Archive -Path "debug-staging/*" -DestinationPath $debugZip -CompressionLevel Optimal
           Copy-Item $debugZip "cesium-loader-debug.zip" -Force
-          if ($env:PUBLISH_AGENT_PACKAGE -eq 'true') {
-            $agentZip = "cesium-agent-mcp-${{ steps.version.outputs.version }}.zip"
-            Compress-Archive -Path "agent-staging/*" -DestinationPath $agentZip -CompressionLevel Optimal
-            Copy-Item $agentZip "cesium-agent-mcp.zip" -Force
-          } else {
-            Write-Host "未生成 cesium-agent-mcp*.zip (PUBLISH_AGENT_PACKAGE != true)"
-          }
           Get-ChildItem *.zip | Select-Object Name, Length
 
       - name: Package default skins and verify release assets
@@ -402,8 +352,6 @@ jobs:
           path: |
             cesium-loader*.zip
             cesium-default-skins*.zip
-            cesium-agent-mcp*.zip
-            AstralParty.Toys.MCP*.nupkg
             CHANGELOG.md
           if-no-files-found: error
           retention-days: 1
@@ -608,12 +556,6 @@ jobs:
             test -s "artifacts/$package.zip"
             test -s "artifacts/$package-$version.zip"
           done
-          if [ "${PUBLISH_AGENT_PACKAGE:-false}" = "true" ]; then
-            test -s "artifacts/cesium-agent-mcp.zip"
-            test -s "artifacts/cesium-agent-mcp-$version.zip"
-            test -s "artifacts/AstralParty.Toys.MCP.$version.nupkg"
-            test -s "artifacts/AstralParty.Toys.MCP.win-x64.$version.nupkg"
-          fi
           test -s "artifacts/apcsm.$version.nupkg"
           test -s "artifacts/version.json"
           test -s "artifacts/CHANGELOG.md"

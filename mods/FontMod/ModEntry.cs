@@ -28,7 +28,7 @@ namespace FontMod
         private double _nextCheck;
 
         public override string Name { get { return "系统字体"; } }
-        public override string Version { get { return "1.1.0"; } }
+        public override string Version { get { return "1.1.1"; } }
         public override string Author { get { return "CesiumLoader"; } }
         public override string Description
         {

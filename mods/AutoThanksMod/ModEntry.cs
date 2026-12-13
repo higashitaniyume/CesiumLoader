@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using CesiumLoader.SDK.Manifests;
 using CesiumLoader.SDK.Mods;
+using CesiumLoader.SDK.Networking;
 using Core;
 using Core.Net;
 using Core.Scene;
@@ -31,8 +32,7 @@ namespace AutoThanksMod
         private readonly SettlementLikes _likes = new SettlementLikes();
         private readonly LikeExclusionPolicy _exclusions = new LikeExclusionPolicy();
         private readonly InBattleLikeControls _inBattleUi = new InBattleLikeControls();
-        private SayPhraseNotifyS2CRPC _rpc;
-        private SayPhraseNotifyS2CRPC.OnSayPhraseNotifyS2CServerDelegate _original, _wrapped;
+        private IDisposable _sayPhraseSub;
         private long _generation;
         private bool _acceptNotices;
         private RoomInfo _sessionRoom;
@@ -49,7 +49,7 @@ namespace AutoThanksMod
         private string _excludedPlayerIds = string.Empty;
 
         public override string Name { get { return "自动感谢"; } }
-        public override string Version { get { return "1.4.0"; } }
+        public override string Version { get { return "1.4.1"; } }
         public override string Author { get { return "CesiumLoader"; } }
         public override string Description { get { return "队友帮助后延迟发送感谢，游戏结束后按间隔自动点赞其他真人玩家（默认跳过结束前仍掉线/已屏蔽玩家），支持局内单人跳过与可选资料页入口。"; } }
 
@@ -231,22 +231,16 @@ namespace AutoThanksMod
         {
             var rpc = MonoSingletonProvider<NetManager>.inst?.RPC?.SayPhraseNotifyS2C;
             if (rpc == null || rpc.OnSayPhraseNotifyS2CServerCallBackAsync == null) return;
-            if (ReferenceEquals(rpc, _rpc) && ReferenceEquals(rpc.OnSayPhraseNotifyS2CServerCallBackAsync, _wrapped)) return;
-            // Restore only our own top-level wrapper. Never overwrite another mod's callback.
-            StopListening();
-            var original = rpc.OnSayPhraseNotifyS2CServerCallBackAsync;
+            if (_sayPhraseSub != null)
+            {
+                RpcCallbackHub.EnsureAllHooked();
+                return;
+            }
             long generation;
             lock (_gate) { generation = ++_generation; _acceptNotices = true; }
-            SayPhraseNotifyS2CRPC.OnSayPhraseNotifyS2CServerDelegate wrapped = (model, errId, isDispatch) =>
-            {
-                // 自己包的回调必须兜住异常: 这里跑在游戏的 RPC 回调链里, 抛出去会打断整条链。
-                ModCallbackGuard.Run("AutoThanks", () => Enqueue(model, errId, generation));
-                return original(model, errId, isDispatch);
-            };
-            _rpc = rpc;
-            _original = original;
-            _wrapped = wrapped;
-            rpc.OnSayPhraseNotifyS2CServerCallBackAsync = wrapped;
+            _sayPhraseSub = RpcCallbackHub.Subscribe<SayPhraseNotifyS2CRPC, SayPhraseNotifyS2C>(
+                (model, errId, isDispatch) => Enqueue(model, errId, generation),
+                "AutoThanks");
             Log.Info("已挂钩治疗/给牌/转星币快捷回复通知。");
         }
 
@@ -283,11 +277,8 @@ namespace AutoThanksMod
         private void StopListening()
         {
             lock (_gate) { _acceptNotices = false; ++_generation; _pending.Clear(); }
-            if (_rpc != null && ReferenceEquals(_rpc.OnSayPhraseNotifyS2CServerCallBackAsync, _wrapped))
-                _rpc.OnSayPhraseNotifyS2CServerCallBackAsync = _original;
-            _rpc = null;
-            _original = null;
-            _wrapped = null;
+            try { _sayPhraseSub?.Dispose(); } catch { }
+            _sayPhraseSub = null;
         }
 
         private void ResetSession()

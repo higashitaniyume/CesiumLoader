@@ -86,9 +86,6 @@ namespace CesiumLoader.SDK.Tests
         [InlineData("sdk/CesiumLoader.SDK.dll", "Names", "ResolveRelic", "GetLocal", "Relic")]
         [InlineData("sdk/CesiumLoader.SDK.dll", "Names", "Divination", "GetLocal", "Divination")]
         [InlineData("sdk/CesiumLoader.SDK.dll", "Names", "ResolveSkill", "GetLocal", "Skill")]
-        [InlineData("mods/CardSkinMod/CardSkinMod.dll", "CardSkinApplier", "InjectTextureManager", "GetName", "Card,Event,Destiny,MapEvent")]
-        [InlineData("mods/CardSkinMod/CardSkinMod.dll", "CardSkinApplier", "ApplyToGallery", "GetName", "Card,Event")]
-        [InlineData("mods/CardSkinMod/CardSkinMod.dll", "CardSkinApplier", "ApplyToCardButton", "GetName", "Card")]
         public void ShippedLocalizationCallsUseCurrentGameEnum(string relative, string typeName,
             string methodName, string target, string enumNames)
         {
@@ -152,7 +149,7 @@ namespace CesiumLoader.SDK.Tests
             }
             else
             {
-                // 只有源码构建输出: 校验已构建的产物。SDK 与 CardSkinMod 由 ProjectReference 保证存在,
+                // 只有源码构建输出: 校验已构建的产物。SDK 与 ContentPatcherMod 由 ProjectReference 保证存在,
                 // 其余内置 mod 构建过就一起校验。
                 paths.Add(ResolveShipped("sdk/CesiumLoader.SDK.dll"));
                 foreach (var mod in mods)
@@ -160,7 +157,7 @@ namespace CesiumLoader.SDK.Tests
                     var path = ResolveShippedOrNull($"mods/{mod}/{mod}.dll");
                     if (path != null) paths.Add(path);
                 }
-                Assert.True(paths.Count > 1, "至少应校验 SDK 与 CardSkinMod 的符号; 先构建对应项目");
+                Assert.True(paths.Count > 1, "至少应校验 SDK 与一个内置 mod 的符号; 先构建对应项目");
             }
 
             foreach (var path in paths)

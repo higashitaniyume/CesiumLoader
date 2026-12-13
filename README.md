@@ -186,7 +186,6 @@ SDK 提供生命周期、游戏事件、玩家数据、相机、输入、UI、�
 | [操作](docs/SDK-Actions.md) · [诊断](docs/SDK-Diagnostics.md) | 游戏指令与排障 |
 | [Unity 调用与 ECall 隔离](docs/SDK-UnityInterop.md) | 运行时兼容要求 |
 | [静态分析器与离线回放测试](docs/SDK-TestingAndAnalyzers.md) | `CesiumLoader.Analyzers`、`[ModConfigDefaults]` 与 `GameEventSimulator` |
-| [MCP 桥接](mcp/README.md) | 可选 AI 接管与开发态只读诊断组件，默认发布包不包含 |
 
 ## 构建与发布
 
@@ -205,8 +204,7 @@ pwsh -NoProfile -File tools/package-modloader.ps1
 | 目录 | 职责 |
 | --- | --- |
 | `loader/` | C++ 原生加载器、C# Bootstrap 与 SDK |
-| `mods/` | 内置模组与可选实验组件 |
-| `mcp/` | 游戏内桥接模组与 MCP server |
+| `mods/` | 内置模组 |
 | `tools/` | CLI、打包与部署脚本 |
 | `tests/` | 单元测试与原生控制通道测试 |
 | `refs/game/` | 编译期引用的游戏程序集（随仓库提供，见 [说明](refs/game/README.md)） |
@@ -223,7 +221,7 @@ Release 提供加载器包、SDK 工具包及独立默认皮肤包，加载器�
 
 Copyright © 2026 Yume Higashitani。
 
-- 加载器、Bootstrap、内置模组、MCP 与工具的原创代码采用 [GNU AGPL-3.0](LICENSE)。
+- 加载器、Bootstrap、内置模组与工具的原创代码采用 [GNU AGPL-3.0](LICENSE)。
 - `loader/CesiumLoader.SDK/` 中的 SDK 采用 [MIT License](loader/CesiumLoader.SDK/LICENSE)。第三方模组仅引用 SDK 时，可自行选择开源或闭源及分发协议；复制 AGPL 代码仍需遵守其条款。
 - SDK 工具包中的其他组件及随仓库分发的第三方库，各自遵循其许可证。
 - 加载器发布包内附 `CesiumLoader-NOTICE.txt`（版权、许可与免责声明）与 `CesiumLoader-LICENSE.txt`（AGPL-3.0 全文），游戏 exe 目录与 `AstralParty_ModLoader` 各一份。

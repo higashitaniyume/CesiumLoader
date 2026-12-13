@@ -74,6 +74,64 @@ namespace Tools
         public void SetValue(T value) => Value = value;
     }
 }
+namespace CesiumLoader.SDK.Networking
+{
+    public static class RpcCallbackHub
+    {
+        public static System.IDisposable Subscribe<TRpc, TModel>(System.Action<TModel, int, bool> observer, string label = null)
+            where TRpc : class
+            where TModel : class
+        {
+            var rpc = Core.MonoSingletonProvider<Core.Net.NetManager>.inst?.RPC?.SayPhraseNotifyS2C;
+            if (rpc == null || rpc.OnSayPhraseNotifyS2CServerCallBackAsync == null || observer == null)
+                return Noop.Instance;
+
+            var original = rpc.OnSayPhraseNotifyS2CServerCallBackAsync;
+            Core.Net.SayPhraseNotifyS2CRPC.OnSayPhraseNotifyS2CServerDelegate wrapped = (model, errId, isDispatch) =>
+            {
+                CesiumLoader.SDK.Mods.ModCallbackGuard.Run(label ?? "RPCHUB", () =>
+                {
+                    if (model is TModel typed) observer(typed, errId, isDispatch);
+                });
+                return original(model, errId, isDispatch);
+            };
+            rpc.OnSayPhraseNotifyS2CServerCallBackAsync = wrapped;
+            return new Sub(rpc, original, wrapped);
+        }
+
+        public static void EnsureAllHooked() { }
+
+        private sealed class Sub : System.IDisposable
+        {
+            private Core.Net.SayPhraseNotifyS2CRPC _rpc;
+            private readonly Core.Net.SayPhraseNotifyS2CRPC.OnSayPhraseNotifyS2CServerDelegate _original;
+            private readonly Core.Net.SayPhraseNotifyS2CRPC.OnSayPhraseNotifyS2CServerDelegate _wrapped;
+
+            public Sub(
+                Core.Net.SayPhraseNotifyS2CRPC rpc,
+                Core.Net.SayPhraseNotifyS2CRPC.OnSayPhraseNotifyS2CServerDelegate original,
+                Core.Net.SayPhraseNotifyS2CRPC.OnSayPhraseNotifyS2CServerDelegate wrapped)
+            {
+                _rpc = rpc;
+                _original = original;
+                _wrapped = wrapped;
+            }
+
+            public void Dispose()
+            {
+                if (_rpc != null && ReferenceEquals(_rpc.OnSayPhraseNotifyS2CServerCallBackAsync, _wrapped))
+                    _rpc.OnSayPhraseNotifyS2CServerCallBackAsync = _original;
+                _rpc = null;
+            }
+        }
+
+        private sealed class Noop : System.IDisposable
+        {
+            public static readonly Noop Instance = new Noop();
+            public void Dispose() { }
+        }
+    }
+}
 namespace Core.Unit
 {
     public sealed class BattleProperty

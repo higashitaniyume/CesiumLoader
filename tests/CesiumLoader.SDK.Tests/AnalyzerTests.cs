@@ -120,6 +120,43 @@ public class BadRpcMod
             var diags = await AnalyzeAsync(code);
             var diag = Assert.Single(diags, d => d.Id == DiagnosticIds.ManagedRpcOverwrite);
             Assert.Equal(DiagnosticSeverity.Warning, diag.Severity);
+            Assert.DoesNotContain(diags, d => d.Id == DiagnosticIds.DirectRpcCallbackOverwrite);
+        }
+
+        [Fact]
+        public async Task Reports_CESIUM006_OnUnmanagedDirectRpcCallbackAssignment()
+        {
+            const string code = @"
+using System;
+
+namespace Core.Net
+{
+    public class RoundStartS2CRPC
+    {
+        public Action OnRoundStartS2CServerCallBackAsync;
+    }
+}
+
+namespace ThirdParty.Net
+{
+    public class CustomHolder
+    {
+        public Action OnRoundStartS2CServerCallBackAsync;
+    }
+}
+
+public class BadDirectRpcMod
+{
+    public void Hook(Core.Net.RoundStartS2CRPC rpc, ThirdParty.Net.CustomHolder other)
+    {
+        rpc.OnRoundStartS2CServerCallBackAsync = () => { };
+        other.OnRoundStartS2CServerCallBackAsync = () => { };
+    }
+}";
+            var diags = await AnalyzeAsync(code);
+            var diag = Assert.Single(diags, d => d.Id == DiagnosticIds.DirectRpcCallbackOverwrite);
+            Assert.Equal(DiagnosticSeverity.Warning, diag.Severity);
+            Assert.DoesNotContain(diags, d => d.Id == DiagnosticIds.ManagedRpcOverwrite);
         }
 
         [Fact]

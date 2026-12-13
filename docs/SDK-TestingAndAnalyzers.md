@@ -19,8 +19,9 @@
 | `CESIUM003` | Warning | 直接向 `GameEvents` 已接管的 20 个 `*ServerCallBackAsync` 槽位赋值 | 订阅 `GameEvents` 提供的对应强类型事件，避免形成递归包装链 |
 | `CESIUM004` | Warning | 在含 `try/catch` 的同一方法体内直接调用 Unity ECall（`Time.*`、`Camera.*`、`Transform.*`、`GameObject.*` 等） | 改用 SDK 安全封装，或拆入独立的 `[MethodImpl(MethodImplOptions.NoInlining)]` 方法 |
 | `CESIUM005` | Warning | 快捷键类 `ModConfig` 配置项名称未以 `Key` 结尾 | 将键名改为 `*Key` 后缀，以便 AstralParty.Toys 渲染按键捕获控件 |
+| `CESIUM006` | Warning | 直接向任意下行 `*S2CRPC.On*ServerCallBackAsync` 槽位赋值（即使未由 `GameEvents` 接管） | 改用 `RpcCallbackHub.Subscribe<TRpc, TModel>` 或 `RpcCallbackHub.Intercept<TRpc, TModel>`，由中枢统一协作并避免多模组循环抢占 |
 
-> 名称以 `.Tests` 或 `SmokeTest` 结尾的测试程序集会自动跳过 `CESIUM001`～`CESIUM005` 规则。
+> 名称以 `.Tests` 或 `SmokeTest` 结尾的测试程序集会自动跳过 `CESIUM001`～`CESIUM006` 规则。
 
 ## 2. 单源配置默认值与说明同步（`[ModConfigDefaults]`）
 

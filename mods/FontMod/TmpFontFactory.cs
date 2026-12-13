@@ -2,6 +2,7 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using CesiumLoader.SDK.Logging;
 using UnityEngine;
 
@@ -454,10 +455,15 @@ namespace FontMod
             catch (Exception e)
             {
                 if (log != null) log.Warn("初始化动态 TMP_FontAsset 异常 (" + desc + "): " + e.Message);
-                UnityEngine.Object uo = tmpAsset as UnityEngine.Object;
-                if (uo != null) UnityEngine.Object.Destroy(uo);
+                DestroyUnityObject(tmpAsset as UnityEngine.Object);
                 return null;
             }
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static void DestroyUnityObject(UnityEngine.Object obj)
+        {
+            if (obj != null) UnityEngine.Object.Destroy(obj);
         }
 
         private object InvokeCreateFontAsset(object unityFont, int samplingPointSize, int atlasPadding, int atlasSize, ModLogger log)

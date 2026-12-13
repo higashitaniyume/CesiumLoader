@@ -4,6 +4,7 @@ using Core.Net;
 using CesiumLoader.SDK.Gameplay;
 using CesiumLoader.SDK.Logging;
 using CesiumLoader.SDK.Mods;
+using CesiumLoader.SDK.Networking;
 using GameLogic;
 using party.protocol;
 using Tools;
@@ -44,12 +45,9 @@ namespace CombatOddsMod
         private bool _warned;
         private bool _disposed;
 
-        // 挂钩是进程级的: 同一时刻只跟随最后启动的这个追踪器。
+        // 挂钩通过 SDK 的 RpcCallbackHub 统一管理，避免与其它模组抢占槽位。
         private static SkillCooldownTracker _active;
-        private static GetHeroInfoS2CRPC.OnGetHeroInfoS2CServerDelegate _ourHeroInfo;
-        private static GetHeroInfoS2CRPC.OnGetHeroInfoS2CServerDelegate _heroInfoOver;
-        private const int MaxHeroInfoInstalls = 4;
-        private static int _heroInfoInstalls;
+        private IDisposable _heroInfoSub;
 
         internal void Start()
         {
@@ -58,6 +56,13 @@ namespace CombatOddsMod
             {
                 GameEvents.SkillUsed += OnSkillUsed;
                 GameEvents.StartAutoHook();
+                _heroInfoSub?.Dispose();
+                _heroInfoSub = RpcCallbackHub.Subscribe<GetHeroInfoS2CRPC, GetHeroInfoS2C>(
+                    (model, errId, isDispatch) =>
+                    {
+                        if (errId == 0 && model != null) EnqueueServerCd(model.PlayerId, model.Cd);
+                    },
+                    "CombatOdds/技能CD");
             }
             catch (Exception e)
             {
@@ -71,7 +76,8 @@ namespace CombatOddsMod
             _disposed = true;
             try { GameEvents.SkillUsed -= OnSkillUsed; } catch { }
             if (ReferenceEquals(_active, this)) _active = null;
-            UnhookHeroInfo();
+            try { _heroInfoSub?.Dispose(); } catch { }
+            _heroInfoSub = null;
             lock (_gate)
             {
                 _session.Reset();
@@ -105,7 +111,7 @@ namespace CombatOddsMod
         {
             SyncBattle();
             TrackRound();
-            EnsureHeroInfoHook();
+            RpcCallbackHub.EnsureAllHooked();
             ResolveCasts();
             QueryAllIfRequested();
             DrainServerCd();
@@ -198,63 +204,6 @@ namespace CombatOddsMod
             }
         }
 
-        /// <summary>
-        /// 包装 <c>GetHeroInfoS2C</c> 的回包。这条 RPC 不在 SDK 的包装清单里,
-        /// 按 HookChain 的"只装一次 + 捕获原始委托"策略安装, 并照常转给游戏自己的处理。
-        /// </summary>
-        private static void EnsureHeroInfoHook()
-        {
-            var tracker = _active;
-            if (tracker == null || tracker._disposed) return;
-            try
-            {
-                var battle = SimpleSingletonProvider<GameLogicManager>.inst?.battle;
-                if (battle?.PlayerDatas == null || battle.PlayerDatas.Count == 0) return;
-                var rpc = MonoSingletonProvider<NetManager>.inst?.RPC?.GetHeroInfoS2C;
-                if (rpc == null) return;
-                var handler = rpc.OnGetHeroInfoS2CServerCallBackAsync;
-                if (handler == null) return;
-                var budget = MaxHeroInfoInstalls - _heroInfoInstalls;
-                var wrapped = HookChain.Build(handler, _ourHeroInfo, budget, original =>
-                {
-                    GetHeroInfoS2CRPC.OnGetHeroInfoS2CServerDelegate hook = (model, errId, isDispatch) =>
-                    {
-                        // 自己包的回调必须兜住异常: 这里跑在游戏的 RPC 回调链里,
-                        // 抛出去会顺着 UniTask 链把整局游戏卡死(今天热更就因为
-                        // MovePointBuffS2C.Attrs 被删, 让旧 mod 把掷骰/回合链打断了)。
-                        ModCallbackGuard.Run("CombatOdds/技能CD", () =>
-                        {
-                            if (errId == 0 && model != null) EnqueueServerCd(model.PlayerId, model.Cd);
-                        });
-                        return original(model, errId, isDispatch);
-                    };
-                    return hook;
-                });
-                if (wrapped == null) return;
-                _heroInfoInstalls++;
-                _heroInfoOver = handler;
-                _ourHeroInfo = wrapped;
-                rpc.OnGetHeroInfoS2CServerCallBackAsync = wrapped;
-            }
-            catch (Exception e)
-            {
-                if (tracker != null) tracker.WarnOnce("玩家信息(CD 查询)挂钩失败: " + e.Message);
-            }
-        }
-
-        private static void UnhookHeroInfo()
-        {
-            try
-            {
-                var rpc = MonoSingletonProvider<NetManager>.inst?.RPC?.GetHeroInfoS2C;
-                if (rpc != null && ReferenceEquals(rpc.OnGetHeroInfoS2CServerCallBackAsync, _ourHeroInfo))
-                    rpc.OnGetHeroInfoS2CServerCallBackAsync = _heroInfoOver;
-            }
-            catch { }
-            _ourHeroInfo = null;
-            _heroInfoOver = null;
-        }
-
         // ---------- 上限(分母) ----------
 
         /// <summary>网络线程: 记下释放者与其技能, 主线程刷新时读游戏刚写入的本次生效上限。</summary>
@@ -304,7 +253,6 @@ namespace CombatOddsMod
             try { battle = SimpleSingletonProvider<GameLogicManager>.inst?.battle; } catch { }
             if (ReferenceEquals(battle, _battle)) return;
             _battle = battle;
-            _heroInfoInstalls = 0;
             _lastQueryBatchAt = -999f;
             _lastRound = 0;
             _queryRequested = true;     // 开局/换局先查一次

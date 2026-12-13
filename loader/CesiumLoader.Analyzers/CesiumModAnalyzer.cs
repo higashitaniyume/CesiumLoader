@@ -57,13 +57,22 @@ namespace CesiumLoader.Analyzers
             defaultSeverity: DiagnosticSeverity.Warning,
             isEnabledByDefault: true);
 
+        public static readonly DiagnosticDescriptor DirectRpcCallbackRule = new DiagnosticDescriptor(
+            id: DiagnosticIds.DirectRpcCallbackOverwrite,
+            title: "Prefer RpcCallbackHub over direct S2C RPC callback assignment",
+            messageFormat: "直接覆写下行 RPC 回调槽位 '{0}' 易与其它模组互相抢占或形成循环递归导致栈溢出；请改用 CesiumLoader.SDK.Networking.RpcCallbackHub.Subscribe / Intercept",
+            category: CategoryRpc,
+            defaultSeverity: DiagnosticSeverity.Warning,
+            isEnabledByDefault: true);
+
         public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics =>
             ImmutableArray.Create(
                 StrippedBclRule,
                 StrippedIoRule,
                 ManagedRpcRule,
                 UnityECallInTryRule,
-                HotkeyNamingRule);
+                HotkeyNamingRule,
+                DirectRpcCallbackRule);
 
         private static readonly HashSet<string> StrippedIoTypes = new HashSet<string>(StringComparer.Ordinal)
         {
@@ -171,9 +180,7 @@ namespace CesiumLoader.Analyzers
             if (string.IsNullOrEmpty(assemblyName)) return false;
             if (assemblyName.EndsWith(".Tests", StringComparison.OrdinalIgnoreCase)) return true;
             if (assemblyName.EndsWith("SmokeTest", StringComparison.OrdinalIgnoreCase)) return true;
-            return string.Equals(assemblyName, "apcsm", StringComparison.OrdinalIgnoreCase)
-                || string.Equals(assemblyName, "AstralParty.Toys.MCP", StringComparison.OrdinalIgnoreCase)
-                || string.Equals(assemblyName, "AstralParty.Toys.MCP.Core", StringComparison.OrdinalIgnoreCase);
+            return string.Equals(assemblyName, "apcsm", StringComparison.OrdinalIgnoreCase);
         }
 
         private static void AnalyzeMethodSymbol(SymbolAnalysisContext context)
@@ -321,8 +328,6 @@ namespace CesiumLoader.Analyzers
             if (assignment.Target is IMemberReferenceOperation targetMember && targetMember.Member != null)
             {
                 string memberName = targetMember.Member.Name;
-                if (!SdkManagedRpcMembers.Contains(memberName)) return;
-
                 var ns = targetMember.Member.ContainingType?.ContainingNamespace;
                 if (ns != null && !ns.IsGlobalNamespace)
                 {
@@ -330,10 +335,23 @@ namespace CesiumLoader.Analyzers
                     if (!nsText.StartsWith("Core.Net", StringComparison.Ordinal)) return;
                 }
 
-                context.ReportDiagnostic(Diagnostic.Create(
-                    ManagedRpcRule,
-                    assignment.Syntax.GetLocation(),
-                    memberName));
+                if (SdkManagedRpcMembers.Contains(memberName))
+                {
+                    context.ReportDiagnostic(Diagnostic.Create(
+                        ManagedRpcRule,
+                        assignment.Syntax.GetLocation(),
+                        memberName));
+                    return;
+                }
+
+                if (memberName.StartsWith("On", StringComparison.Ordinal)
+                    && memberName.EndsWith("ServerCallBackAsync", StringComparison.Ordinal))
+                {
+                    context.ReportDiagnostic(Diagnostic.Create(
+                        DirectRpcCallbackRule,
+                        assignment.Syntax.GetLocation(),
+                        memberName));
+                }
             }
         }
 

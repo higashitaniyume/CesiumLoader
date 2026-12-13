@@ -7,6 +7,7 @@ using UnityEngine.SceneManagement;
 using CesiumLoader.SDK.Configuration;
 using CesiumLoader.SDK.Internals;
 using CesiumLoader.SDK.Logging;
+using CesiumLoader.SDK.Networking;
 using CesiumLoader.SDK.Runtime;
 using CesiumLoader.SDK.Scenes;
 using CesiumLoader.SDK.Scheduling;
@@ -151,6 +152,7 @@ namespace CesiumLoader.SDK.Mods
             if (UnityCall.HookApplicationQuitting(OnApplicationQuitting))
             {
                 SdkLog.Info("ModHost", "已挂钩 Application.quitting，游戏退出时将自动触发模组 OnUnload");
+                RpcCallbackGuard.StartAutoWatch();
             }
         }
 

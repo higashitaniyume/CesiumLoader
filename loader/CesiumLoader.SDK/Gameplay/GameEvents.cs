@@ -10,6 +10,7 @@ using party.protocol;
 using Tools;
 using CesiumLoader.SDK.Logging;
 using CesiumLoader.SDK.Mods;
+using CesiumLoader.SDK.Networking;
 
 namespace CesiumLoader.SDK.Gameplay
 {
@@ -374,6 +375,7 @@ namespace CesiumLoader.SDK.Gameplay
         {
             private T _wrapped;
             private T _original;
+            private T _lastSeen;
             private object _owner;
 
             /// <summary>本次包装应当调用的原回调(安装时捕获, 不能改读可变静态字段, 否则会自我递归)。</summary>
@@ -392,27 +394,38 @@ namespace CesiumLoader.SDK.Gameplay
                         if (ReferenceEquals(current, _wrapped) && restore != null) restore(_original);
                         _wrapped = null;
                         _original = null;
+                        _lastSeen = null;
                         _owner = null;
                     }
                     return false;
                 }
 
                 if (current == null) return false;                       // 游戏还没注册回调
-                if (_wrapped != null && ReferenceEquals(current, _wrapped)) return false;   // 已包装, 幂等
+                if (_wrapped != null && ReferenceEquals(_owner, rpc))
+                {
+                    if (ReferenceEquals(current, _wrapped)) return false; // 已包装, 幂等
+                    if (_lastSeen != null && ReferenceEquals(current, _lastSeen)) return false;
 
-                // 同一个 RPC 实例上、当前槽位既不是我们的包装也不是我们捕获的原回调
-                // => 别人在我们的包装之上又包了一层, 且多半是链式调用。再包会重复上报。
-                if (_wrapped != null && ReferenceEquals(_owner, rpc) && !ReferenceEquals(current, _original))
-                    return false;
+                    // 只有当 _wrapped 仍存在于当前委托/闭包链内时，才确认是其它模组套在了我们外层并礼让；
+                    // 若游戏在同一 RPC 实例上把槽位重置为新处理器（链中已不含 _wrapped），则正常重新挂钩。
+                    if (current is Delegate curDel && _wrapped is Delegate wrapDel
+                        && RpcDelegateChain.Contains(curDel, wrapDel))
+                    {
+                        _lastSeen = current;
+                        return false;
+                    }
+                }
 
                 _original = current;
                 _owner = rpc;
+                _lastSeen = null;
                 return true;
             }
 
             public void Installed(T wrapped)
             {
                 _wrapped = wrapped;
+                _lastSeen = wrapped;
             }
         }
 

@@ -7,5 +7,6 @@ namespace CesiumLoader.Analyzers
         public const string ManagedRpcOverwrite = "CESIUM003";
         public const string UnityECallInTryBlock = "CESIUM004";
         public const string HotkeyConfigNaming = "CESIUM005";
+        public const string DirectRpcCallbackOverwrite = "CESIUM006";
     }
 }

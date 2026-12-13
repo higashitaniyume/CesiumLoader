@@ -10,26 +10,20 @@
     <Project Path="loader/CesiumLoader/CesiumLoader.vcxproj" Id="a7b3e5d1-9c2f-4e8b-8d4a-1f3c9b7e5a22" />
     <Project Path="loader/CesiumLoader.Proxy/CesiumLoader.Proxy.vcxproj" Id="b4c6f2a8-3d51-4a97-9e62-7c0d1b8f4e11" />
   </Folder>
-  <Folder Name="/mcp/">
-    <Project Path="mcp/AstralParty.Toys.MCP.Mod/AstralParty.Toys.MCP.Mod.csproj" />
-    <Project Path="mcp/AstralParty.Toys.MCP.Core/AstralParty.Toys.MCP.Core.csproj" />
-    <Project Path="mcp/AstralParty.Toys.MCP/AstralParty.Toys.MCP.csproj" />
-  </Folder>
   <Folder Name="/mods/">
     <Project Path="mods/ActivityLogMod/ActivityLogMod.csproj" />
-    <Project Path="mods/CameraProbeMod/CameraProbeMod.csproj" />
-    <Project Path="mods/CardSkinMod/CardSkinMod.csproj" />
-    <Project Path="mods/CrashProbeMod/CrashProbeMod.csproj" />
-    <Project Path="mods/CharacterSkinMod/CharacterSkinMod.csproj" />
+    <Project Path="mods/AngelModeUnlockMod/AngelModeUnlockMod.csproj" />
+    <Project Path="mods/AutoThanksMod/AutoThanksMod.csproj" />
+    <Project Path="mods/CharacterTransparencyMod/CharacterTransparencyMod.csproj" />
+    <Project Path="mods/ChatDurationMod/ChatDurationMod.csproj" />
     <Project Path="mods/CombatOddsMod/CombatOddsMod.csproj" />
     <Project Path="mods/ContentPatcherMod/ContentPatcherMod.csproj" />
-    <Project Path="mods/DiagnosticsMod/DiagnosticsMod.csproj" />
-    <Project Path="mods/ExtremeDifficultyMod/ExtremeDifficultyMod.csproj" />
-    <Project Path="mods/FacingHighlightMod/FacingHighlightMod.csproj" />
+    <Project Path="mods/FontMod/FontMod.csproj" />
     <Project Path="mods/ForkDirectionMod/ForkDirectionMod.csproj" />
     <Project Path="mods/FreeCameraMod/FreeCameraMod.csproj" />
     <Project Path="mods/GameStallDetectorMod/GameStallDetectorMod.csproj" />
     <Project Path="mods/HideHudMod/HideHudMod.csproj" />
+    <Project Path="mods/HomeBottomBarMod/HomeBottomBarMod.csproj" />
     <Project Path="mods/HubBridgeMod/HubBridgeMod.csproj" />
     <Project Path="mods/LanguageUnlockMod/LanguageUnlockMod.csproj" />
     <Project Path="mods/MapPeekMod/MapPeekMod.csproj" />
@@ -37,24 +31,31 @@
     <Project Path="mods/PvePanelMod/PvePanelMod.csproj" />
     <Project Path="mods/PveWaveForecastMod/PveWaveForecastMod.csproj" />
     <Project Path="mods/QuickChatPlusMod/QuickChatPlusMod.csproj" />
+    <Project Path="mods/ShopRelicPeekMod/ShopRelicPeekMod.csproj" />
     <Project Path="mods/SpeedHackMod/SpeedHackMod.csproj" />
+    <Project Path="mods/StarCoinShopMod/StarCoinShopMod.csproj" />
     <Project Path="mods/ToysBadgeMod/ToysBadgeMod.csproj" />
     <Project Path="mods/TurnClockMod/TurnClockMod.csproj" />
     <Project Path="mods/TurnFocusMod/TurnFocusMod.csproj" />
+    <Project Path="mods/UnlockFrameRateMod/UnlockFrameRateMod.csproj" />
+    <Project Path="mods/UpdateNoticeMod/UpdateNoticeMod.csproj" />
   </Folder>
   <Folder Name="/tests/">
+    <Project Path="tests/AutoThanksMod.IntegrationTests/AutoThanksMod.IntegrationTests.csproj" />
+    <Project Path="tests/AutoThanksMod.LifecycleTests/AutoThanksMod.LifecycleTests.csproj" />
+    <Project Path="tests/AutoThanksMod.Tests/AutoThanksMod.Tests.csproj" />
     <Project Path="tests/CesiumCli.Tests/CesiumCli.Tests.csproj" />
     <Project Path="tests/CesiumLoader.SDK.Testing.Tests/CesiumLoader.SDK.Testing.Tests.csproj" />
-    <Project Path="tests/AstralParty.Toys.MCP.Mod.Tests/AstralParty.Toys.MCP.Mod.Tests.csproj" />
-    <Project Path="tests/AstralParty.Toys.MCP.Tests/AstralParty.Toys.MCP.Tests.csproj" />
-    <Project Path="tests/CardSkinMod.Tests/CardSkinMod.Tests.csproj" />
+    <Project Path="tests/CesiumLoader.SDK.Tests/CesiumLoader.SDK.Tests.csproj" />
     <Project Path="tests/CharacterTransparencyMod.Tests/CharacterTransparencyMod.Tests.csproj" />
+    <Project Path="tests/ChatDurationMod.Tests/ChatDurationMod.Tests.csproj" />
     <Project Path="tests/CombatOddsMod.Tests/CombatOddsMod.Tests.csproj" />
     <Project Path="tests/ContentPatcherMod.Tests/ContentPatcherMod.Tests.csproj" />
-    <Project Path="tests/ForkDirectionMod.Tests/ForkDirectionMod.Tests.csproj" />
     <Project Path="tests/FontMod.Tests/FontMod.Tests.csproj" />
+    <Project Path="tests/ForkDirectionMod.Tests/ForkDirectionMod.Tests.csproj" />
     <Project Path="tests/GameStallDetectorMod.Tests/GameStallDetectorMod.Tests.csproj" />
     <Project Path="tests/HideHudMod.Tests/HideHudMod.Tests.csproj" />
+    <Project Path="tests/HomeBottomBarMod.Tests/HomeBottomBarMod.Tests.csproj" />
     <Project Path="tests/HubBridgeMod.Tests/HubBridgeMod.Tests.csproj" />
     <Project Path="tests/LanguageUnlockMod.Tests/LanguageUnlockMod.Tests.csproj" />
     <Project Path="tests/PinnedRelicsMod.Tests/PinnedRelicsMod.Tests.csproj" />
@@ -67,6 +68,7 @@
     <Project Path="tests/ToysBadgeMod.Tests/ToysBadgeMod.Tests.csproj" />
     <Project Path="tests/TurnClockMod.Tests/TurnClockMod.Tests.csproj" />
     <Project Path="tests/TurnFocusMod.Tests/TurnFocusMod.Tests.csproj" />
+    <Project Path="tests/UnlockFrameRateMod.Tests/UnlockFrameRateMod.Tests.csproj" />
   </Folder>
   <Folder Name="/tools/">
     <Project Path="tools/cesium/CesiumCli.csproj" />

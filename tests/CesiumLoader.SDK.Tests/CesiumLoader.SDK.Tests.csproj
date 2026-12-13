@@ -20,9 +20,9 @@
   <ItemGroup>
     <ProjectReference Include="..\..\loader\CesiumLoader.Analyzers\CesiumLoader.Analyzers.csproj" />
     <ProjectReference Include="..\..\loader\CesiumLoader.SDK\CesiumLoader.SDK.csproj" />
-    <!-- DistributionAbiTests 会检查实际分发的 CardSkinMod.dll; 这里只用于保证它先被构建,
+    <!-- DistributionAbiTests 会检查实际分发的内置模组 DLL 与 PDB; 这里只用于保证 ContentPatcherMod 先被构建,
          不引用它的输出(ReferenceOutputAssembly=false), 免得 mod 的游戏引用混进测试程序集。 -->
-    <ProjectReference Include="..\..\mods\CardSkinMod\CardSkinMod.csproj"
+    <ProjectReference Include="..\..\mods\ContentPatcherMod\ContentPatcherMod.csproj"
                       ReferenceOutputAssembly="false" Private="false" />
   </ItemGroup>
 

@@ -2,6 +2,20 @@
 
 欢迎您使用 **CesiumLoader** 模组加载器，衷心感谢您的信任与支持！如果您在游戏或模组加载过程中遇到任何异常、兼容问题或有改进建议，非常欢迎前往 [GitHub Issues](https://github.com/higashitaniyume/CesiumLoader/issues) 反馈，也可以加入企鹅群 **1078464597**（[点击加群](https://qm.qq.com/cgi-bin/qm/qr?k=tYrqev4U2Xr2PPAA4EkILA0NKmP3zgeU&jump_from=webapi&authKey=jHiIqsg0jEV53dBtQ9V3qXohKKHwLDGmfWprcrg7gueM9pU9iz+ST/QHR6d1j3wa)）或 [Discord 频道](https://discord.gg/SZaYSwGX94) 与我们联系交流，我们会认真倾听并尽力协助处理。
 
+## [4.4.0] - 2026-12-13
+
+### 下行 RPC 回调协调与防抢占保护
+
+- 新增 `CesiumLoader.SDK.Networking.RpcCallbackHub`：为任意下行 `Core.Net.*S2CRPC` 槽位提供多模组共享的无冲突只读订阅（`Subscribe<TRpc, TModel>`）与优先级拦截管线（`Intercept<TRpc, TModel>`）。同一槽位仅占单层包装，切局重置自动重挂，遇第三方旧模组套在外层时通过委托链识别自动礼让，并直接绑定真实目标方法以兼容 HybridCLR 热更委托。
+- 新增 `CesiumLoader.SDK.Networking.RpcCallbackGuard` 与 `RpcDelegateChain`：随 `ModHost` 自动启动下行 RPC 回调巡检，识别多模组互相包装导致的委托闭环或异常套娃深度，记录冲突程序集与成环节点并在触发栈溢出前自动回退到原版游戏处理器；`GameEvents` 内部挂钩同步升级为委托链感知礼让与安全重挂。
+- `CesiumLoader.Analyzers` 新增 `CESIUM006` 编译期规则，拦截直接向任意下行 `*S2CRPC.On*ServerCallBackAsync` 槽位赋值的写法并引导迁移至 `RpcCallbackHub`。
+
+### 内置模组与仓库精简
+
+- `CombatOddsMod`（`3.0.3`）、`AutoThanksMod`（`1.4.1`）与 `TurnFocusMod`（`1.6.1`）的下行 RPC 回调全部迁移至 `RpcCallbackHub.Subscribe`，与其他模组共存不再发生回调槽位冲突。
+- `FontMod`（`1.1.1`）将异常清理路径中的 `UnityEngine.Object.Destroy` 抽离为独立的 `NoInlining` 辅助方法以符合 HybridCLR ECall 隔离规范。
+- 移除独立 MCP 桥接组件（`mcp/` 及对应发布产物）、已被 `ContentPatcherMod` 取代的旧皮肤模组与废弃开发探针工程。
+
 ## [4.3.1] - 2026-12-13
 
 ### MCP 本地 Streamable HTTP 直连服务

@@ -10,3 +10,4 @@ CESIUM002 | HybridCLR | Error | Unsupported HybridCLR System.IO type
 CESIUM003 | CesiumLoader.RPC | Warning | SDK-managed RPC callback overwrite
 CESIUM004 | CesiumLoader.UnityInterop | Warning | Unity ECall inside try block
 CESIUM005 | CesiumLoader.Config | Warning | Hotkey config key naming
+CESIUM006 | CesiumLoader.RPC | Warning | Direct S2C RPC callback assignment (prefer RpcCallbackHub)

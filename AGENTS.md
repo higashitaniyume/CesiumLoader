@@ -19,7 +19,7 @@
 
   [assembly: ModManifest("MyMod", "1.0.0", "YourName", "模组简介",
       Permissions = ModPermission.ReadGameState,
-      SdkVersion = "4.3.1",
+      SdkVersion = "4.4.0",
       Platforms = ModPlatform.Windows | ModPlatform.Android)]
   ```
   - 若模组仅支持桌面端（如依赖 Windows 窗口焦点或桌面热键），将 `Platforms` 设为 `ModPlatform.Windows`。
@@ -120,10 +120,11 @@ Unity 的引擎原生调用（`Time.*`、`Camera.*`、`Transform.*`、`Screen.*`
 
 ### 关键实践要点
 
-1. **订阅事件与安全挂钩 RPC（`CESIUM003`）**：
+1. **订阅事件与安全挂钩 RPC（`CESIUM003` / `CESIUM006`）**：
    - 优先订阅 `GameEvents` 强类型事件并调用一次 `GameEvents.StartAutoHook()`（SDK 会按需挂钩并在每场对局后自动重挂，无订阅者零开销）。
    - 未被封装的 1002 动作可通过 `GameEvents.RawAction` 获取（注意该事件在**网络线程**触发，操作 UI/Unity 需通过 `MainThread.Run(...)` 切回主线程）。
-   - **不要直接向 `GameEvents` 已接管的 20 个 `*ServerCallBackAsync` 槽位赋值**，否则会与 SDK 的自动重挂形成递归包装链导致栈溢出。若挂钩其他未接管 RPC，必须在安装时用**局部变量**捕获原委托，切勿在回调体内读取可变静态字段。
+   - 需要监听或拦截其他下行 `*S2CRPC` 槽位时，统一使用 `RpcCallbackHub.Subscribe<TRpc, TModel>(...)` / `RpcCallbackHub.Intercept<TRpc, TModel>(...)`（释放返回值即卸载；切局自动重挂、礼让第三方旧模组且共享单层包装）。
+   - **不要直接向任意 `*ServerCallBackAsync` 槽位赋值**，否则会与其他模组轮询抢占形成循环递归导致栈溢出（`RpcCallbackGuard` 会在运行期自动巡检冲突并在形成环路时熔断还原）。
 2. **单源配置、热重载与 Toys 联动（`CESIUM005`）**：
    - 使用 `ModConfig`（`mods/<ModId>/config.json`），SDK 会自动轮询热重载并触发 `Config.Changed` / `OnConfigChanged()`；配置变更时应即时作用于当前状态（关闭开关时移除已生效 UI/效果，改参数时刷新当前展示）。
    - 用 `[ModConfigDefaults]` 静态方法配合 `ConfigDoc.Of("中文说明")` 声明默认值与配置说明（**必须包含简体中文 `zh-Hans`**，`zh-Hant`/`en`/`ja` 为可选），运行 `apcsm build` / `apcsm sync` 同步导出 `_comments`，使 AstralParty.Toys 配置界面清晰展示说明。
@@ -153,12 +154,6 @@ Unity 的引擎原生调用（`Time.*`、`Camera.*`、`Transform.*`、`Screen.*`
   - `apcsm shell status --json`（查版本、运行状态与会话）
   - `apcsm shell mods --all --json`（查所有模组加载状态与失败原因）
   - `apcsm shell "set <ModId>.<key> <value>"`（运行期热改配置）
-- **开发态 MCP 工具**：若环境接入了 `AstralParty.Toys.MCP`，在默认安全只读模式（`enableActions=false`）下可直接调用以下只读开发工具：
-  - `aptmcp_dev_mods`：查询游戏内 `ModRegistry` 模组状态、配置键数与最近错误；
-  - `aptmcp_dev_diagnostics`：在主线程采集 `SdkDiagnostics.DumpJson()`（运行时、场景根对象、相机、UI）；
-  - `aptmcp_dev_inspect_ui`：在主线程实时检视当前 FairyGUI `GRoot` 窗口树、坐标、文本与悬停节点；
-  - `aptmcp_dev_logs`：进程外直接读取最新会话日志；
-  - `aptmcp_dev_shell`：向原生 Debug Shell 发送只读/配置命令。
 
 ---
 

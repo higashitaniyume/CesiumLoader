@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using CesiumLoader.SDK.Gameplay;
 using CesiumLoader.SDK.Mods;
+using CesiumLoader.SDK.Networking;
 using CesiumLoader.SDK.Windowing;
 using Core.Net;
 using GameLogic;
@@ -33,33 +34,13 @@ namespace TurnFocusMod
     /// </summary>
     public sealed partial class TurnFocus : ModBase
     {
-        private const int MaxHookInstallsPerBattle = 4;
-        private const int MaxRoomHookInstallsPerLogin = 8;
         private const long HookCheckIntervalTicks = TimeSpan.TicksPerSecond;
         private const long WarnIntervalTicks = 30 * TimeSpan.TicksPerSecond;
 
-        private ActionStartNotifyS2CRPC _rpc;
-        private ActionStartNotifyS2CRPC.OnActionStartNotifyS2CServerDelegate _original;
-        private ActionStartNotifyS2CRPC.OnActionStartNotifyS2CServerDelegate _wrapped;
-        private BattleLogic _battle;
-        private int _installs;
-
-        private RoomShortChatS2CRPC _roomChatRpc;
-        private RoomShortChatS2CRPC.OnRoomShortChatS2CServerDelegate _roomChatOriginal;
-        private RoomShortChatS2CRPC.OnRoomShortChatS2CServerDelegate _roomChatWrapped;
-        private int _roomChatInstalls;
-
-        private MatchTeamChatS2CRPC _teamChatRpc;
-        private MatchTeamChatS2CRPC.OnMatchTeamChatS2CServerDelegate _teamChatOriginal;
-        private MatchTeamChatS2CRPC.OnMatchTeamChatS2CServerDelegate _teamChatWrapped;
-        private int _teamChatInstalls;
-
-        private FriendInviteNotifyS2CRPC _inviteRpc;
-        private FriendInviteNotifyS2CRPC.OnFriendInviteNotifyS2CServerDelegate _inviteOriginal;
-        private FriendInviteNotifyS2CRPC.OnFriendInviteNotifyS2CServerDelegate _inviteWrapped;
-        private int _inviteInstalls;
-
-        private Core.Net.RPCMsgManager _rpcManager;
+        private IDisposable _actionStartSub;
+        private IDisposable _roomChatSub;
+        private IDisposable _teamChatSub;
+        private IDisposable _inviteSub;
 
         private bool _enabled = true;
         private bool _roomChatFocus = true;
@@ -83,7 +64,7 @@ namespace TurnFocusMod
         internal const string DefaultSoundFile = "";
 
         public override string Name { get { return "回合置前"; } }
-        public override string Version { get { return "1.6.0"; } }
+        public override string Version { get { return "1.6.1"; } }
         public override string Author { get { return "CesiumLoader"; } }
         public override string Description
         {
@@ -153,10 +134,9 @@ namespace TurnFocusMod
             if (now < _nextHookCheckTicks) return;
             _nextHookCheckTicks = now + HookCheckIntervalTicks;
 
-            // SDK 负责包装 PredictActionS2C(不能重复包装); 每秒保持一次挂钩即可。
+            // SDK 负责统一维护 PredictActionS2C 与下行 RPC 订阅; 每秒保活一次即可。
             GameEvents.EnsureHooked();
-            EnsureActionStartHook();
-            EnsureRoomHooks();
+            EnsureRpcSubscriptions();
         }
 
         /// <summary>配置文件被外部修改时立刻应用(下次触发就用新值, 不等 SDK 的轮询)。</summary>
