@@ -638,6 +638,11 @@ namespace AstralParty.Toys.MCP.Mod.Mcp
                               "   CD=" + p.Skill.Cooldown +
                               (p.Skill.NotUseSkill ? "   (NotUseSkill=true)" : ""));
             }
+            if (p.EffectCardQuota != null)
+            {
+                sb.AppendLine("本回合效果牌次数: 已用 " + p.EffectCardQuota.Used + "/" + p.EffectCardQuota.Max +
+                              "   剩余 " + p.EffectCardQuota.Remaining + " 次 (效果牌无费用)");
+            }
             if (string.Equals(p.Kind, AgentPendingKind.CardChoice, StringComparison.OrdinalIgnoreCase) &&
                 string.Equals(p.PlayerAction, "CARD", StringComparison.OrdinalIgnoreCase))
             {
@@ -663,7 +668,7 @@ namespace AstralParty.Toys.MCP.Mod.Mcp
                     line.Append("  [").Append(i).Append("] ").Append(cid);
                     if (!string.IsNullOrEmpty(c.Name)) line.Append("  ").Append(c.Name);
                     if (c.Price > 0) line.Append("  价格 ").Append(c.Price);
-                    if (c.Cost > 0) line.Append("  消耗 ").Append(c.Cost);
+                    if (c.Cost.HasValue) line.Append("  战斗费用 ").Append(c.Cost.Value);
                     if (c.Free) line.Append("  (免费)");
                     if (c.SoldOut) line.Append("  (已售罄)");
                     sb.AppendLine(line.ToString());

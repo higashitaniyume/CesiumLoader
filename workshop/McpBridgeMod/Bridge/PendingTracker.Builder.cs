@@ -39,6 +39,7 @@ namespace AstralParty.Toys.MCP.Mod.Bridge
             string playerAction;
             bool notMove;
             AgentSkillState skill;
+            AgentEffectCardQuota effectCardQuota;
             AgentDialogState dialog;
             long dialogSinceMs;
             lock (_lock)
@@ -53,6 +54,7 @@ namespace AstralParty.Toys.MCP.Mod.Bridge
                 playerAction = _playerAction;
                 notMove = _notMove;
                 skill = _skill;
+                effectCardQuota = _effectCardQuota;
                 dialog = _dialog;
                 dialogSinceMs = _dialogSinceMs;
             }
@@ -169,6 +171,7 @@ namespace AstralParty.Toys.MCP.Mod.Bridge
                     p.IsMyTurn = true;
                     p.CanMove = !notMove;
                     p.Skill = skill;
+                    p.EffectCardQuota = effectCardQuota;
                     p.SinceMs = cardSinceMs > 0 ? cardSinceMs : nowMs;
                     if (usable != null)
                     {
@@ -210,6 +213,15 @@ namespace AstralParty.Toys.MCP.Mod.Bridge
                         p.Notes.Add("5055 主行动窗口：可出候选效果牌" + (skillUsable ? "、释放主动技能" : "") + (!notMove ? "，或调 aptmcp_throw_dice {} 直接进入投骰移动。" : "。"));
                     }
 
+                    if (effectCardQuota != null)
+                    {
+                        p.Notes.Add("效果牌没有费用，仅受本回合出牌次数限制：已用 " + effectCardQuota.Used + "/" + effectCardQuota.Max + "，剩余 " + effectCardQuota.Remaining + " 次。");
+                    }
+                    else
+                    {
+                        p.Notes.Add("效果牌没有费用，仅受本回合出牌次数限制。");
+                    }
+
                     if (skill != null && !skillUsable)
                     {
                         string reason = skill.NotUseSkill ? "本阶段服务器禁用技能(NotUseSkill)" : ("冷却中 CD=" + skill.Cooldown);
@@ -242,7 +254,9 @@ namespace AstralParty.Toys.MCP.Mod.Bridge
                     p.Options.Add("aptmcp_use_effect_card {\"pass\":true}              结束出牌阶段(CardId=0)");
                     p.Options.Add("aptmcp_use_quick_card {\"cardId\":<候选里的 id>, \"targetId\":<被跟玩家>}   跟牌");
                     p.Options.Add("aptmcp_abandon_card {\"cardId\":<候选里的 id>}      弃掉");
-                    p.Notes.Add("这是服务器给的\"可出牌\"列表: 只列了能用的牌, 不代表必须出。");
+                    p.EffectCardQuota = effectCardQuota;
+                    p.Notes.Add("这是服务器给的\"可出牌\"列表: 只列了能用的牌, 不代表必须出。效果牌没有费用，仅受本回合出牌次数限制" +
+                                (effectCardQuota != null ? "（已用 " + effectCardQuota.Used + "/" + effectCardQuota.Max + "，剩余 " + effectCardQuota.Remaining + " 次）。" : "。"));
                     FillDeadline(p, nowMs, remainingOf, cardSn);
                     return p;
                 }

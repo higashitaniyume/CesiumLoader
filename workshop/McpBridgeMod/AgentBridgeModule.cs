@@ -36,7 +36,7 @@ namespace McpBridgeMod
     /// </summary>
     public sealed class AgentBridgeModule : ModBase, IMcpToolRuntime
     {
-        private const string ModVersion = "2.1.0";
+        private const string ModVersion = "2.1.1";
 
         private BridgeSettings _settings;
         private BridgeJournal _journal;
@@ -404,7 +404,10 @@ namespace McpBridgeMod
                 }
                 else if (string.Equals(p.Kind, AgentPendingKind.CardChoice, StringComparison.OrdinalIgnoreCase))
                 {
-                    detailKey = "cc:" + (p.CanMove ? "1" : "0") + "|" + (p.Skill != null && p.Skill.Usable ? "1" : "0") + "|" + (p.Candidates != null ? p.Candidates.Count : 0);
+                    string quotaKey = p.EffectCardQuota != null
+                        ? "|" + p.EffectCardQuota.Used + "/" + p.EffectCardQuota.Max
+                        : string.Empty;
+                    detailKey = "cc:" + (p.CanMove ? "1" : "0") + "|" + (p.Skill != null && p.Skill.Usable ? "1" : "0") + "|" + (p.Candidates != null ? p.Candidates.Count : 0) + quotaKey;
                 }
             }
             return new PendingSnapshotSignature(

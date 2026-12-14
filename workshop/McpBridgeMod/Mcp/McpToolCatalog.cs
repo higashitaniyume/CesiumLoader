@@ -107,7 +107,7 @@ namespace AstralParty.Toys.MCP.Mod.Mcp
     internal static class McpToolCatalog
     {
         public const string ServerName = "astralparty-toys-mcp";
-        public const string ServerVersion = "2.1.0";
+        public const string ServerVersion = "2.1.1";
 
         public const string ServerInstructions =
             "《吉星派对 / Astral Party》游戏内直出 Streamable HTTP MCP 服务(派对模式, 服务器权威)。\n" +
@@ -116,7 +116,7 @@ namespace AstralParty.Toys.MCP.Mod.Mcp
             "  2) aptmcp_pending {\"waitMs\":15000} —— 事件驱动长轮询, 若已有待响应窗口/阻塞弹窗会立刻返回，否则等窗口出现;\n" +
             "  3) 看清 pending.kind 后出招:\n" +
             "     - messageBox: aptmcp_dismiss_dialog {\"action\":\"ok\"|\"cancel\"} 关闭/确认阻塞提示弹窗(如 11018 错误窗);\n" +
-            "     - cardChoice(5055 主行动): aptmcp_use_effect_card / aptmcp_release_skill / aptmcp_throw_dice {}(一步结束出牌并投骰);\n" +
+            "     - cardChoice(5055 主行动): aptmcp_use_effect_card(效果牌无费用，仅受本回合出牌次数限制) / aptmcp_release_skill / aptmcp_throw_dice {}(一步结束出牌并投骰);\n" +
             "     - quickCard(5073 跟牌): aptmcp_use_quick_card {\"cardId\":...,\"targetId\":...} 或 {\"pass\":true};\n" +
             "     - 其它窗口: aptmcp_throw_dice / aptmcp_move / aptmcp_use_card / aptmcp_ask_battle / aptmcp_battle_choice /\n" +
             "       aptmcp_select_relic / aptmcp_select_reward_card / aptmcp_select_event / aptmcp_stop_or_continue /\n" +
@@ -205,7 +205,7 @@ namespace AstralParty.Toys.MCP.Mod.Mcp
                     "检查游戏内 MCP 服务运行状态、当前场景/房间/战斗、三个安全开关以及此刻待响应的窗口摘要。**每次接管前先调它**。"),
 
                 Read("aptmcp_state", "完整局面快照",
-                    "按需在游戏主线程采集完整局面快照 JSON: 自己(星币/手牌数)、全体单位(玩家+怪物: 攻/防/血/星币)、自己的手牌(CardId/Guid/费用)、自己的 buff、当前待响应窗口、最近原始动作。"),
+                    "按需在游戏主线程采集完整局面快照 JSON: 自己(星币/手牌数)、全体单位(玩家+怪物: 攻/防/血/星币)、自己的手牌(CardId/Guid/CardType/EffectType；仅战斗牌有 BattleCost，效果牌无费用为 null)、本回合效果牌出牌次数限制(EffectCardQuota)、自己的 buff、当前待响应窗口、最近原始动作。"),
 
                 Read("aptmcp_pending", "等我响应的窗口",
                     "只取\"现在服务器在等我做什么\"(kind/候选/sn/已等待多久/可用操作), 可带 waitMs 事件驱动长轮询等待窗口出现或变化。轮到你时通常第一步就调它。",
@@ -251,7 +251,7 @@ namespace AstralParty.Toys.MCP.Mod.Mcp
                     SnParam()),
 
                 Action("aptmcp_use_effect_card", "使用棋盘效果牌 / 结束出牌阶段",
-                    "在 5055 主行动窗口打出一张棋盘效果牌(可带目标玩家/目标地块/目标建筑/效果项下标)，或传 pass=true 结束出牌进入投骰(CardId=0)。",
+                    "在 5055 主行动窗口打出一张棋盘效果牌(可带目标玩家/目标地块/目标建筑/效果项下标)，或传 pass=true 结束出牌进入投骰(CardId=0)。注意：效果牌没有费用，仅受本回合出牌次数限制(见 pending/state 的 EffectCardQuota)。",
                     P("cardId", "integer", "卡牌 ID(传 0 等价于 pass=true)"),
                     P("cardGuid", "integer", "手牌 Guid"),
                     P("cardIds", "array", "卡牌 ID 列表兼容别名(取第一项)", "integer"),

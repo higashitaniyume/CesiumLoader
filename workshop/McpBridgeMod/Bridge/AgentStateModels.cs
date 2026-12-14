@@ -49,6 +49,9 @@ namespace AstralParty.Toys.MCP.Mod.Bridge
         /// <summary>我方主动技能状态(CD/是否可用/服务器禁用标志)。</summary>
         public AgentSkillState SelfSkill;
 
+        /// <summary>本回合效果牌出牌次数限制(效果牌没有费用，仅受本回合已用/上限次数限制)。</summary>
+        public AgentEffectCardQuota EffectCardQuota;
+
         /// <summary>当前阻塞界面的通用模态弹窗(MessageBoxWindow, 如 11018 报错弹窗; 无弹窗为 null)。</summary>
         public AgentDialogState Dialog;
 
@@ -100,9 +103,60 @@ namespace AstralParty.Toys.MCP.Mod.Bridge
         /// <summary>卡牌配置 id。</summary>
         public int CardId;
         public string Name;
+        /// <summary>卡牌大类(Attack / Defend / Effect / Counter / Build 等；未知为 null)。</summary>
+        public string CardType;
+        /// <summary>卡牌子类型(Attack / Defense / Dodge / Direct / Reply / Quick / Trap / Normal / Choose 等；未知为 null)。</summary>
+        public string EffectType;
         public bool IsTemp;
         public int PurifyNum;
-        public int BattleCost;
+        /// <summary>仅战斗牌(攻/守/闪避)有战斗费用(战斗点数)；效果牌等非战斗牌没有费用，固定为 null(仅受本回合出牌次数限制)。</summary>
+        public int? BattleCost;
+    }
+
+    /// <summary>
+    /// 区分战斗牌与效果牌/非战斗牌的费用口径：
+    /// 游戏中只有战斗牌(攻/守/闪避)有战斗费用(BattleCost)，效果牌没有费用，仅受本回合出牌次数限制；
+    /// 配置表/协议里的默认 0 不能当作效果牌的“0 费”。
+    /// </summary>
+    public static class CardCostRules
+    {
+        public static bool IsBattleCard(string cardType, string effectType)
+        {
+            if (string.Equals(cardType, "Attack", System.StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(cardType, "Defend", System.StringComparison.OrdinalIgnoreCase))
+                return true;
+            if (string.Equals(effectType, "Attack", System.StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(effectType, "Defense", System.StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(effectType, "Dodge", System.StringComparison.OrdinalIgnoreCase))
+                return true;
+            return false;
+        }
+
+        public static int? ResolveBattleCost(string cardType, string effectType, int rawBattleCost, int? configCost)
+        {
+            bool hasTypeInfo = !string.IsNullOrEmpty(cardType) || !string.IsNullOrEmpty(effectType);
+            if (hasTypeInfo)
+            {
+                if (!IsBattleCard(cardType, effectType))
+                    return null;
+                if (rawBattleCost >= 0) return rawBattleCost;
+                if (configCost.HasValue && configCost.Value >= 0) return configCost.Value;
+                return 0;
+            }
+            // 读不到配置类型时的兜底: 仅正数才视为战斗费用，绝不把未知牌的默认 0 报成 0 费
+            return rawBattleCost > 0 ? (int?)rawBattleCost : null;
+        }
+    }
+
+    /// <summary>本回合效果牌出牌次数限制(效果牌没有费用，仅受本回合出牌次数限制)。</summary>
+    public sealed class AgentEffectCardQuota
+    {
+        /// <summary>本回合已使用效果牌次数(<c>BattleProperty.cardUseTimes</c>)。</summary>
+        public int Used;
+        /// <summary>本回合效果牌出牌上限(<c>BattleProperty.CardMaxVailUseCount</c>)。</summary>
+        public int Max;
+        /// <summary>本回合剩余可出效果牌次数(<c>Math.Max(0, Max - Used)</c>)。</summary>
+        public int Remaining;
     }
 
     public sealed class AgentBuff
@@ -147,8 +201,8 @@ namespace AstralParty.Toys.MCP.Mod.Bridge
         public string Kind;
         /// <summary>商店卡价格(其他类型为 0)。</summary>
         public int Price;
-        /// <summary>战斗用牌的消耗(战斗点数; 非战斗候选为 0)。</summary>
-        public int Cost;
+        /// <summary>仅战斗用牌(fightCard)候选的战斗费用(战斗点数)；效果牌及非战斗候选无费用，固定为 null。</summary>
+        public int? Cost;
         /// <summary>商店卡是否已售罄。</summary>
         public bool SoldOut;
         /// <summary>商店卡是否免费(天赋免费格/免费卡位)。</summary>
@@ -204,6 +258,8 @@ namespace AstralParty.Toys.MCP.Mod.Bridge
         public bool CanMove;
         /// <summary>5055 主行动窗口: 我方主动技能状态(CD/是否可用)。</summary>
         public AgentSkillState Skill;
+        /// <summary>5055 主行动窗口: 本回合效果牌出牌次数限制(效果牌无费用，仅受本回合出牌次数限制)。</summary>
+        public AgentEffectCardQuota EffectCardQuota;
         /// <summary>5073 跟牌窗口: 触发跟牌的上家玩家 id。</summary>
         public long QuickPrevPlayerId;
         /// <summary>5073 跟牌窗口: 触发跟牌的卡牌 id。</summary>

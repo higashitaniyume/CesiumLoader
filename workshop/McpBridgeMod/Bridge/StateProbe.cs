@@ -132,14 +132,20 @@ namespace AstralParty.Toys.MCP.Mod.Bridge
                     if (c == null) continue;
                     string name = null;
                     try { name = Names.Card(c.CardId); } catch { }
+                    string cardType;
+                    string effectType;
+                    int? battleCost;
+                    GameProbe.TryReadHandCardMeta(SelfId, c, out cardType, out effectType, out battleCost);
                     st.Hand.Add(new AgentCard
                     {
                         Guid = c.Guid,
                         CardId = c.CardId,
                         Name = name,
+                        CardType = cardType,
+                        EffectType = effectType,
                         IsTemp = c.IsTemp,
                         PurifyNum = c.PurifyNum,
-                        BattleCost = c.BattleCost
+                        BattleCost = battleCost
                     });
                 }
             }
@@ -202,6 +208,9 @@ namespace AstralParty.Toys.MCP.Mod.Bridge
             AgentSkillState selfSkill = null;
             if (SelfId != 0) GameProbe.TryReadActiveSkill(SelfId, out selfSkill);
 
+            AgentEffectCardQuota effectCardQuota = null;
+            if (SelfId != 0) GameProbe.TryReadEffectCardQuota(SelfId, out effectCardQuota);
+
             AgentDialogState dialog = null;
             GameProbe.TryReadMessageBox(out dialog);
 
@@ -215,10 +224,11 @@ namespace AstralParty.Toys.MCP.Mod.Bridge
             st.CurrentSn = activeThrowSn > 0 ? activeThrowSn : activeCardSn;
             st.NotMove = notMove;
             st.SelfSkill = selfSkill;
+            st.EffectCardQuota = effectCardQuota;
             st.Dialog = dialog;
 
             _tracker.SetDialog(dialog, now);
-            _tracker.SetTurnContext(isMyTurn, playerAction, notMove, selfSkill);
+            _tracker.SetTurnContext(isMyTurn, playerAction, notMove, selfSkill, effectCardQuota);
             _tracker.SetRuntimeHints(canThrowDice, activeThrowSn, activeCardSn, usable, now);
 
             // 轮到我移动时, 本地按棋盘拓扑算出可走的地块(与客户端建箭头用的是同一个方法)

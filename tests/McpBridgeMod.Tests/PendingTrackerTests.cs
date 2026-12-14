@@ -1691,5 +1691,98 @@ namespace AstralParty.Toys.MCP.Mod.Tests
             t.OnAbandonCardDone(Self, 1200);
             Assert.Equal(AgentPendingKind.None, Build(t, false, 0, 1300).Kind);
         }
+
+        [Fact]
+        public void 效果牌不报0费_仅战斗牌保留战斗费用()
+        {
+            // 效果牌 / 反击牌 / 建筑牌没有费用：即使原始字段为 0，也必须解析为 null
+            Assert.Null(CardCostRules.ResolveBattleCost("Effect", "Normal", 0, 0));
+            Assert.Null(CardCostRules.ResolveBattleCost("Effect", "Direct", 0, 0));
+            Assert.Null(CardCostRules.ResolveBattleCost("Effect", "Quick", 0, 0));
+            Assert.Null(CardCostRules.ResolveBattleCost("Counter", "Quick", 0, 0));
+            Assert.Null(CardCostRules.ResolveBattleCost("Build", "Normal", 0, 0));
+
+            // 战斗牌（攻/守/闪避）保留真实战斗费用，含合法的 0 费与正数费用
+            Assert.Equal(2, CardCostRules.ResolveBattleCost("Attack", "Attack", 2, 2));
+            Assert.Equal(0, CardCostRules.ResolveBattleCost("Attack", "Attack", 0, 1));
+            Assert.Equal(1, CardCostRules.ResolveBattleCost("Defend", "Defense", -1, 1));
+            Assert.Equal(0, CardCostRules.ResolveBattleCost(null, "Dodge", 0, 0));
+
+            // 未知类型兜底：不把默认 0 误报为 0 费
+            Assert.Null(CardCostRules.ResolveBattleCost(null, null, 0, null));
+            Assert.Equal(3, CardCostRules.ResolveBattleCost(null, null, 3, null));
+
+            // JSON 序列化验证：效果牌 BattleCost 为 null，战斗牌为整数
+            var effectCard = new AgentCard
+            {
+                Guid = 1,
+                CardId = 10101,
+                Name = "冲刺",
+                CardType = "Effect",
+                EffectType = "Normal",
+                BattleCost = CardCostRules.ResolveBattleCost("Effect", "Normal", 0, 0)
+            };
+            string effectJson = CesiumLoader.SDK.Configuration.CesiumJson.Serialize(effectCard);
+            Assert.Contains("\"BattleCost\":null", effectJson);
+            Assert.DoesNotContain("\"BattleCost\":0", effectJson);
+
+            var battleCard = new AgentCard
+            {
+                Guid = 2,
+                CardId = 10001,
+                Name = "重击",
+                CardType = "Attack",
+                EffectType = "Attack",
+                BattleCost = CardCostRules.ResolveBattleCost("Attack", "Attack", 2, 2)
+            };
+            string battleJson = CesiumLoader.SDK.Configuration.CesiumJson.Serialize(battleCard);
+            Assert.Contains("\"BattleCost\":2", battleJson);
+        }
+
+        [Fact]
+        public void 动作5055效果牌候选无Cost且汇报本回合出牌次数限制()
+        {
+            var t = new PendingTracker();
+            var quota = new AgentEffectCardQuota { Used = 1, Max = 2, Remaining = 1 };
+            t.SetTurnContext(true, "CARD", false, null, quota);
+            t.SetRuntimeHints(false, 0, 505501, new[] { 20101, 20102 }, 1000);
+
+            var p = Build(t, false, 0, 1100);
+
+            Assert.Equal(AgentPendingKind.CardChoice, p.Kind);
+            Assert.Equal(2, p.Candidates.Count);
+            Assert.All(p.Candidates, c => Assert.Null(c.Cost));
+            Assert.NotNull(p.EffectCardQuota);
+            Assert.Equal(1, p.EffectCardQuota.Used);
+            Assert.Equal(2, p.EffectCardQuota.Max);
+            Assert.Equal(1, p.EffectCardQuota.Remaining);
+            Assert.Contains(p.Notes, n => n.Contains("没有费用") && n.Contains("已用 1/2") && n.Contains("剩余 1"));
+
+            string json = CesiumLoader.SDK.Configuration.CesiumJson.Serialize(p);
+            Assert.Contains("\"Cost\":null", json);
+            Assert.DoesNotContain("\"Cost\":0", json);
+
+            string detail = AstralParty.Toys.MCP.Mod.Mcp.McpProtocolHandler.FormatPendingDetail(p, 1100);
+            Assert.Contains("本回合效果牌次数: 已用 1/2   剩余 1 次 (效果牌无费用)", detail);
+            Assert.DoesNotContain("战斗费用", detail);
+        }
+
+        [Fact]
+        public void 战斗出牌候选为0费时仍明确显示战斗费用0()
+        {
+            var t = new PendingTracker();
+            t.OnFightCardOffer(Self, 503501, 1000);
+            t.SetFightCardCandidates(new[] { 11, 22 }, new[] { 0, 2 }, 3, true);
+
+            var p = Build(t, false, 0, 1100);
+
+            Assert.Equal(AgentPendingKind.FightCard, p.Kind);
+            Assert.Equal(0, p.Candidates[0].Cost);
+            Assert.Equal(2, p.Candidates[1].Cost);
+
+            string detail = AstralParty.Toys.MCP.Mod.Mcp.McpProtocolHandler.FormatPendingDetail(p, 1100);
+            Assert.Contains("战斗费用 0", detail);
+            Assert.Contains("战斗费用 2", detail);
+        }
     }
 }

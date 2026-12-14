@@ -37,6 +37,7 @@ namespace AstralParty.Toys.MCP.Mod.Bridge
         private string _playerAction;
         private bool _notMove;
         private AgentSkillState _skill;
+        private AgentEffectCardQuota _effectCardQuota;
         private AgentDialogState _dialog;
         private string _dialogKey;
         private long _dialogSinceMs;
@@ -125,6 +126,7 @@ namespace AstralParty.Toys.MCP.Mod.Bridge
                 _playerAction = null;
                 _notMove = false;
                 _skill = null;
+                _effectCardQuota = null;
                 _dialog = null;
                 _dialogKey = null;
                 _dialogSinceMs = 0;
@@ -222,12 +224,19 @@ namespace AstralParty.Toys.MCP.Mod.Bridge
         /// <summary>刷新回合归属、行动阶段、NotMove 与主动技能状态(主线程每 tick 调用)。</summary>
         public void SetTurnContext(bool isMyTurn, string playerAction, bool notMove, AgentSkillState skill)
         {
+            SetTurnContext(isMyTurn, playerAction, notMove, skill, null);
+        }
+
+        /// <summary>刷新回合归属、行动阶段、NotMove、主动技能与本回合效果牌次数限制(主线程每 tick 调用)。</summary>
+        public void SetTurnContext(bool isMyTurn, string playerAction, bool notMove, AgentSkillState skill, AgentEffectCardQuota effectCardQuota)
+        {
             lock (_lock)
             {
                 _isMyTurn = isMyTurn;
                 _playerAction = playerAction;
                 _notMove = notMove;
                 _skill = skill;
+                _effectCardQuota = effectCardQuota;
             }
         }
 

@@ -213,6 +213,114 @@ namespace AstralParty.Toys.MCP.Mod.Bridge
             }
         }
 
+        // ============================== 手牌类型/战斗费用 & 效果牌出牌次数探针 ==============================
+
+        /// <summary>
+        /// 读取单张手牌的卡牌大类、子类型及战斗费用。
+        /// 仅战斗牌(攻/守/闪避)返回战斗费用；效果牌等非战斗牌返回 <c>battleCost = null</c>（避免误报为 0 费）。
+        /// </summary>
+        public static bool TryReadHandCardMeta(
+            long selfId,
+            HandCardData card,
+            out string cardType,
+            out string effectType,
+            out int? battleCost)
+        {
+            cardType = null;
+            effectType = null;
+            battleCost = null;
+            if (card == null) return false;
+            try
+            {
+                return TryReadHandCardMetaCore(selfId, card, out cardType, out effectType, out battleCost);
+            }
+            catch
+            {
+                try { battleCost = CardCostRules.ResolveBattleCost(null, null, card.BattleCost, null); } catch { battleCost = null; }
+                return false;
+            }
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static bool TryReadHandCardMetaCore(
+            long selfId,
+            HandCardData card,
+            out string cardType,
+            out string effectType,
+            out int? battleCost)
+        {
+            cardType = null;
+            effectType = null;
+            battleCost = null;
+
+            int? configCost = null;
+            try
+            {
+                var cfg = card.Config;
+                if (cfg != null)
+                {
+                    if (cfg.CardType != CardType.None) cardType = cfg.CardType.ToString();
+                    if (cfg.EffectType != EffectType.None) effectType = cfg.EffectType.ToString();
+                    configCost = cfg.Cost;
+                }
+            }
+            catch { }
+
+            int rawCost = -1;
+            try { rawCost = card.BattleCost; } catch { }
+
+            if (CardCostRules.IsBattleCard(cardType, effectType) &&
+                selfId != 0 &&
+                SimpleSingletonProvider<GameLogicManager>.hasInstance)
+            {
+                try
+                {
+                    var actions = SimpleSingletonProvider<GameLogicManager>.inst?.card?.cardActions;
+                    if (actions != null && actions.TryGetValue(card.CardId, out var act) && act != null)
+                        rawCost = act.GetCostValue(selfId, card);
+                }
+                catch { }
+            }
+
+            battleCost = CardCostRules.ResolveBattleCost(cardType, effectType, rawCost, configCost);
+            return !string.IsNullOrEmpty(cardType) || !string.IsNullOrEmpty(effectType);
+        }
+
+        /// <summary>读取我方本回合效果牌出牌次数限制（已用 / 上限 / 剩余）。</summary>
+        public static bool TryReadEffectCardQuota(long selfId, out AgentEffectCardQuota quota)
+        {
+            quota = null;
+            if (selfId == 0) return false;
+            try
+            {
+                if (!SimpleSingletonProvider<GameLogicManager>.hasInstance) return false;
+                return TryReadEffectCardQuotaCore(selfId, out quota);
+            }
+            catch { return false; }
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static bool TryReadEffectCardQuotaCore(long selfId, out AgentEffectCardQuota quota)
+        {
+            quota = null;
+            var gm = SimpleSingletonProvider<GameLogicManager>.inst;
+            var prop = gm?.battle?.GetPlayerDataById(selfId)?.Property;
+            if (prop == null) return false;
+
+            int used = prop.cardUseTimes != null ? prop.cardUseTimes.Value : 0;
+            int max = prop.CardMaxVailUseCount != null ? prop.CardMaxVailUseCount.Value : 0;
+            if (used < 0) used = 0;
+            if (max < 0) max = 0;
+
+            quota = new AgentEffectCardQuota
+            {
+                Used = used,
+                Max = max,
+                Remaining = Math.Max(0, max - used)
+            };
+            return true;
+        }
+
         // ============================== 主动技能探针 ==============================
 
         /// <summary>读取我方角色当前主动技能 ID、名称、冷却与 <c>Skill.SkillUsable(selfId)</c>。</summary>
