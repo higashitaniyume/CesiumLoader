@@ -2,6 +2,20 @@
 
 欢迎您使用 **CesiumLoader** 模组加载器，衷心感谢您的信任与支持！如果您在游戏或模组加载过程中遇到任何异常、兼容问题或有改进建议，非常欢迎前往 [GitHub Issues](https://github.com/higashitaniyume/CesiumLoader/issues) 反馈，也可以加入企鹅群 **1078464597**（[点击加群](https://qm.qq.com/cgi-bin/qm/qr?k=tYrqev4U2Xr2PPAA4EkILA0NKmP3zgeU&jump_from=webapi&authKey=jHiIqsg0jEV53dBtQ9V3qXohKKHwLDGmfWprcrg7gueM9pU9iz+ST/QHR6d1j3wa)）或 [Discord 频道](https://discord.gg/SZaYSwGX94) 与我们联系交流，我们会认真倾听并尽力协助处理。
 
+## [4.4.3] - 2026-12-14
+
+### 原生崩溃转储与看门狗
+
+- 修复致命崩溃（特别是 `0xC00000FD` 栈溢出或持锁异常）导致产出 `0 B` `.dmp` 且缺失 `.txt` 崩溃报告的问题：
+  - 启动时预创建拥有独立 1 MB 栈空间的专用转储线程，崩溃现场不再在已耗尽的异常线程栈上执行 `MiniDumpWriteDump`。
+  - 崩溃与按需转储均使用无锁 x64 栈回溯（`RtlLookupFunctionEntry` / `RtlVirtualUnwind`）记录前 32 帧 `模块+0xRVA`，优先落盘 `.txt`、结构化 `.crash.json` 与飞行记录后再写入 `.dmp`；若 `.dmp` 写入失败或为空则自动清理并在报告中记录 `dumpStatus` 与 Win32 错误码。
+- 新增轻量无堆原生飞行记录（Flight Recorder，`CSFL` v1 环形缓冲），在崩溃与卡死转储时同步导出 `crash\flight-<会话>.bin` 记录近期引导、看门狗与异常时间线。
+- 修复原生主线程看门狗在帧率上限等待（`WaitForTargetFPS`）场景下因 1 Hz 采样命中同一 `RIP`/`RSP` 触发误报 hang dump 的问题：引入 `QueryThreadCycleTime` 周期增量判断，仅在主线程真实停止执行时计入停滞。
+
+### 独立工坊模组
+
+- `McpBridgeMod`（`2.1.1`）纳入仓库维护；修复效果牌误输出战斗费用并补充每回合出牌配额字段。
+
 ## [4.4.2] - 2026-12-13
 
 ### SDK 与资源管线
