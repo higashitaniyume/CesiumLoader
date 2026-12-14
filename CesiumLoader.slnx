@@ -59,6 +59,7 @@
     <Project Path="tests/HomeBottomBarMod.Tests/HomeBottomBarMod.Tests.csproj" />
     <Project Path="tests/HubBridgeMod.Tests/HubBridgeMod.Tests.csproj" />
     <Project Path="tests/LanguageUnlockMod.Tests/LanguageUnlockMod.Tests.csproj" />
+    <Project Path="tests/McpBridgeMod.Tests/McpBridgeMod.Tests.csproj" />
     <Project Path="tests/PinnedRelicsMod.Tests/PinnedRelicsMod.Tests.csproj" />
     <Project Path="tests/PlayerBehaviorMod.Tests/PlayerBehaviorMod.Tests.csproj" />
     <Project Path="tests/PvePanelMod.Tests/PvePanelMod.Tests.csproj" />
@@ -74,5 +75,8 @@
   </Folder>
   <Folder Name="/tools/">
     <Project Path="tools/cesium/CesiumCli.csproj" />
+  </Folder>
+  <Folder Name="/workshop/">
+    <Project Path="workshop/McpBridgeMod/McpBridgeMod.csproj" />
   </Folder>
 </Solution>
