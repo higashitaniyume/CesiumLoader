@@ -66,6 +66,9 @@
     <ClCompile Include="runtime\crashdump.cpp">
       <Filter>runtime</Filter>
     </ClCompile>
+    <ClCompile Include="runtime\flight_recorder.cpp">
+      <Filter>runtime</Filter>
+    </ClCompile>
     <ClCompile Include="runtime\shutdown_guard.cpp">
       <Filter>runtime</Filter>
     </ClCompile>
@@ -170,6 +173,9 @@
       <Filter>runtime</Filter>
     </ClInclude>
     <ClInclude Include="runtime\crashdump.h">
+      <Filter>runtime</Filter>
+    </ClInclude>
+    <ClInclude Include="runtime\flight_recorder.h">
       <Filter>runtime</Filter>
     </ClInclude>
     <ClInclude Include="runtime\shutdown_guard.h">

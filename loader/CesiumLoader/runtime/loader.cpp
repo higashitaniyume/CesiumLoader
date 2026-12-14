@@ -33,6 +33,7 @@
 #include "mods/modmeta.h"
 #include "logging/logging.h"
 #include "runtime/crashdump.h"
+#include "runtime/flight_recorder.h"
 #include "runtime/shutdown_guard.h"
 #include "runtime/watchdog.h"
 #include "runtime/loader_internal.h"
@@ -254,6 +255,8 @@ static DWORD boot_thread_impl()
         cesium::log::write("[lifecycle] console disabled (consoleEnabled=false)");
     }
     log_line("[loader] CesiumLoader.dll Doorstop boot thread started (enabled=" + std::string(cfg.enabled ? "true" : "false") + ")");
+    cesium::flight::record(cesium::flight::Category::Boot, cesium::flight::Level::Info,
+                           "boot_start", cfg.enabled ? "enabled=true" : "enabled=false");
 
     // 3. 总开关: disabled 时静默退出, 游戏原样运行
     if (!cfg.enabled)
@@ -648,6 +651,8 @@ static DWORD boot_thread_impl()
     // 失败或游戏未含对应模块时只记日志, 绝不阻断后续 mod 加载。
     run_optional_stage("assets", [&] {
         cesium::assets::install(boot::safe_il2cpp());
+        cesium::flight::record(cesium::flight::Category::Asset, cesium::flight::Level::Info,
+                               "assets_installed", "native asset hooks initialized");
     });
 
     std::error_code mods_ec;

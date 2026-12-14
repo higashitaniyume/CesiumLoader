@@ -8,6 +8,7 @@
 #include "logging/logging.h"
 #include "platform/loader.h"
 #include "runtime/crashdump.h"
+#include "runtime/flight_recorder.h"
 
 #include <windows.h>
 #include <tlhelp32.h>
@@ -207,9 +208,15 @@ DWORD WINAPI watch_thread(LPVOID param)
     ULONGLONG moved_at = started;
     ULONGLONG last_rip = 0;
     ULONGLONG last_rsp = 0;
+    ULONG64 last_cycles = 0;
+    bool have_cycles = false;
     bool warned = false;
     bool dumped = false;
     bool noted_background = false;
+
+    cesium::flight::record(cesium::flight::Category::Watchdog, cesium::flight::Level::Info,
+                           "watchdog_start", "main thread watchdog started",
+                           static_cast<uint64_t>(main_tid), static_cast<uint64_t>(timeout_sec));
 
     for (;;)
     {
@@ -281,7 +288,24 @@ DWORD WINAPI watch_thread(LPVOID param)
         }
         noted_background = false;
 
-        if (ctx.Rip != last_rip || ctx.Rsp != last_rsp)
+        ULONG64 cycles = 0;
+        const BOOL got_cycles = QueryThreadCycleTime(main_thread, &cycles);
+
+        // Fix PAT-004: Frame-capped Unity WaitForTargetFPS can repeatedly land on the exact
+        // same NtWaitForSingleObject RIP/RSP at 1 Hz sampling while rendering full frames in
+        // between. A genuinely blocked/deadlocked thread executes 0 CPU cycles while waiting,
+        // whereas an active frame loop executes millions of cycles per second.
+        constexpr ULONG64 kActiveCycleDeltaThreshold = 100000ULL;
+        const bool cycles_advanced = got_cycles && have_cycles &&
+                                     cycles > last_cycles &&
+                                     (cycles - last_cycles) >= kActiveCycleDeltaThreshold;
+        if (got_cycles)
+        {
+            last_cycles = cycles;
+            have_cycles = true;
+        }
+
+        if (ctx.Rip != last_rip || ctx.Rsp != last_rsp || cycles_advanced)
         {
             last_rip = ctx.Rip;
             last_rsp = ctx.Rsp;
@@ -290,6 +314,9 @@ DWORD WINAPI watch_thread(LPVOID param)
             if (warned)
             {
                 log_line("[watchdog] main thread is moving again");
+                cesium::flight::record(cesium::flight::Category::Watchdog, cesium::flight::Level::Info,
+                                       "watchdog_recovered", "main thread resumed",
+                                       static_cast<uint64_t>(ctx.Rip), static_cast<uint64_t>(ctx.Rsp));
                 warned = false;
             }
             continue;
@@ -307,6 +334,9 @@ DWORD WINAPI watch_thread(LPVOID param)
         if (!warned && stall_ms >= warn_ms)
         {
             warned = true;
+            cesium::flight::record(cesium::flight::Category::Watchdog, cesium::flight::Level::Warn,
+                                   "watchdog_warn", foreground ? "foreground stall" : "background stall",
+                                   static_cast<uint64_t>(stall_ms), static_cast<uint64_t>(ctx.Rip));
             console_set_color(LOG_YELLOW);
             log_line("[watchdog] main thread stalled " + std::to_string(stall_ms / 1000) + "s (rip " +
                      hex_text(ctx.Rip) + ", window " + (foreground ? "foreground" : "background") +
@@ -317,6 +347,9 @@ DWORD WINAPI watch_thread(LPVOID param)
         if (!dumped && stall_ms >= threshold_ms)
         {
             dumped = true;
+            cesium::flight::record(cesium::flight::Category::Watchdog, cesium::flight::Level::Error,
+                                   "watchdog_dump", foreground ? "foreground hang dump" : "background hang dump",
+                                   static_cast<uint64_t>(stall_ms), static_cast<uint64_t>(ctx.Rip));
 
             char note[224] = {};
             sprintf_s(note, "main thread rip/rsp unchanged for %.1fs (rip %s, window %s)",
