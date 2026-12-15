@@ -57,6 +57,12 @@ namespace CesiumLoader.SDK.Mods
         /// <summary>按程序集查找, 不存在时依据 [ModManifest] 自动注册。</summary>
         public static ModContext GetOrRegister(Assembly assembly)
         {
+            return GetOrRegister(assembly, null, null, null);
+        }
+
+        internal static ModContext GetOrRegister(Assembly assembly, string fallbackVersion,
+            string fallbackAuthor, string fallbackDescription)
+        {
             if (assembly == null) return null;
             if (assembly == typeof(ModRegistry).Assembly) return null;
 
@@ -68,14 +74,19 @@ namespace CesiumLoader.SDK.Mods
 
             string modId = SafeAssemblyName(assembly);
             ModManifestAttribute manifest = null;
-            try { manifest = SdkInfo.ManifestOf(assembly); } catch { }
+            try { manifest = SdkInfo.TryManifestOf(assembly); } catch { }
 
-            return Register(
-                modId,
-                manifest != null ? manifest.Version : "1.0.0",
-                manifest != null ? manifest.Author : "",
-                manifest != null ? manifest.Description : "",
-                assembly);
+            string version = manifest != null && !string.IsNullOrEmpty(manifest.Version)
+                ? manifest.Version
+                : (!string.IsNullOrEmpty(fallbackVersion) ? fallbackVersion : "1.0.0");
+            string author = manifest != null && !string.IsNullOrEmpty(manifest.Author)
+                ? manifest.Author
+                : (fallbackAuthor ?? "");
+            string description = manifest != null && !string.IsNullOrEmpty(manifest.Description)
+                ? manifest.Description
+                : (fallbackDescription ?? "");
+
+            return Register(modId, version, author, description, assembly);
         }
 
         /// <summary>显式注册一个 mod 上下文(同 ModId 重复注册返回已有实例)。</summary>

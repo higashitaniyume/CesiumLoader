@@ -52,7 +52,7 @@ namespace CesiumLoader.SDK.Mods
             string label = string.IsNullOrEmpty(tag) ? (mod.Name ?? type.Name) : tag;
 
             ModContext ctx = null;
-            try { ctx = ModRegistry.GetOrRegister(type.Assembly); }
+            try { ctx = ModRegistry.GetOrRegister(type.Assembly, mod.Version, mod.Author, mod.Description); }
             catch (Exception e) { SdkLog.Error(label, "注册 mod 上下文失败: " + e.Message); }
 
             if (ctx == null)

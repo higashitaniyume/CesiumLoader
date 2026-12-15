@@ -1,5 +1,6 @@
 using System;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Text;
 using CesiumLoader.SDK.Configuration;
 using CesiumLoader.SDK.Mods;
@@ -12,7 +13,36 @@ namespace CesiumLoader.SDK.Manifests
     /// </summary>
     public static class SdkInfo
     {
-        /// <summary>读取指定程序集上声明的 mod 元数据; 未声明时返回基于程序集名的默认值。
+        /// <summary>
+        /// 尝试读取指定程序集上真实声明的 <see cref="ModManifestAttribute"/>；
+        /// 未声明或运行时反射受限（例如安卓 IL2CPP/HybridCLR 裁剪了 netstandard 的
+        /// <c>TargetFrameworkAttribute</c>，导致程序集级特性反射抛 <see cref="TypeLoadException"/>）
+        /// 时返回 <c>null</c>，不会伪造默认 <c>1.0.0</c> 元数据。
+        /// </summary>
+        public static ModManifestAttribute TryManifestOf(Assembly assembly)
+        {
+            if (assembly == null) return null;
+
+            // ① 程序集级(权威; 不触发类型加载)
+            try
+            {
+                var attr = ManifestFromAssembly(assembly);
+                if (attr != null) return attr;
+            }
+            catch { }
+
+            // ② 类级(兼容旧 mod; 遍历失败时回退)
+            try
+            {
+                var attr = ManifestFromTypes(assembly);
+                if (attr != null) return attr;
+            }
+            catch { }
+
+            return null;
+        }
+
+        /// <summary>读取指定程序集上声明的 mod 元数据; 未声明或读取失败时返回基于程序集名的默认值。
         ///
         /// 权威位置: **程序集级** [assembly: ModManifest(...)] —— 读取不触发类型加载,
         /// 在 HybridCLR 解释器 / 引用缺失环境下可靠。
@@ -21,25 +51,17 @@ namespace CesiumLoader.SDK.Manifests
         /// </summary>
         public static ModManifestAttribute ManifestOf(Assembly assembly)
         {
-            if (assembly != null)
-            {
-                // ① 程序集级(权威; 不触发类型加载)
-                try
-                {
-                    var attr = assembly.GetCustomAttribute<ModManifestAttribute>();
-                    if (attr != null) return attr;
-                }
-                catch { }
-                // ② 类级(兼容旧 mod; 遍历失败时回退)
-                try
-                {
-                    var attr = ManifestFromTypes(assembly);
-                    if (attr != null) return attr;
-                }
-                catch { }
-            }
+            var declared = TryManifestOf(assembly);
+            if (declared != null) return declared;
+
             var name = assembly?.GetName().Name ?? "Unknown";
             return new ModManifestAttribute(name);
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static ModManifestAttribute ManifestFromAssembly(Assembly assembly)
+        {
+            return assembly.GetCustomAttribute<ModManifestAttribute>();
         }
 
         /// <summary>
@@ -50,6 +72,7 @@ namespace CesiumLoader.SDK.Manifests
         /// 所以它必须单独成一个方法, 由调用方的 try/catch 包住"调用"这一步
         /// (写在同一个方法里的 try/catch 接不住, 见 3.7.2 的事故)。
         /// </summary>
+        [MethodImpl(MethodImplOptions.NoInlining)]
         private static ModManifestAttribute ManifestFromTypes(Assembly assembly)
         {
             foreach (var t in assembly.GetTypes())

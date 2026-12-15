@@ -18,31 +18,40 @@ namespace CesiumLoader.SDK.Manifests
     public static class SdkManifest
     {
         /// <summary>把调用者程序集的 [ModManifest] 写成 mods 目录下该 mod 文件夹里的同名 .json
-        /// (mods\{modName}\{modName}.json)。幂等, 失败静默。</summary>
+        /// (mods\{modName}\{modName}.json)。幂等, 失败静默；读不到真实 [ModManifest] 时
+        /// 不写入也不覆盖既有 sidecar（避免在安卓 IL2CPP/HybridCLR 下把版本覆写成默认 1.0.0）。</summary>
         public static void ExportSidecar()
         {
             try
             {
                 var asm = SdkInfo.CallingAssembly();
-                if (asm == null) return;
-                var manifest = SdkInfo.ManifestOf(asm);
-
-                // 程序集名(GetName 在解释器下安全; 失败则放弃)
-                string modName = null;
-                try { modName = asm.GetName()?.Name; } catch { }
-                if (string.IsNullOrEmpty(modName)) return;
-
                 string modsDir = Environment.GetEnvironmentVariable("CESIUM_MODS_DIR");
-                if (string.IsNullOrEmpty(modsDir)) return;
-                Directory.CreateDirectory(modsDir);
-
-                // 新布局: 每 mod 一个文件夹 mods\{modName}\{modName}.json (sidecar 与 DLL 同文件夹)
-                var modFolder = Path.Combine(modsDir, modName);
-                Directory.CreateDirectory(modFolder);
-                var sidecar = Path.Combine(modFolder, modName + ".json");
-                File.WriteAllText(sidecar, Serialize(manifest, modName));
+                ExportSidecarFor(asm, modsDir);
             }
             catch { }
+        }
+
+        internal static bool ExportSidecarFor(Assembly asm, string modsDir)
+        {
+            if (asm == null || string.IsNullOrEmpty(modsDir)) return false;
+
+            // 仅在读到真实声明的 [ModManifest] 时写出；反射失败或未声明时不覆写盘上已有 sidecar。
+            var manifest = SdkInfo.TryManifestOf(asm);
+            if (manifest == null) return false;
+
+            // 程序集名(GetName 在解释器下安全; 失败则放弃)
+            string modName = null;
+            try { modName = asm.GetName()?.Name; } catch { }
+            if (string.IsNullOrEmpty(modName)) return false;
+
+            Directory.CreateDirectory(modsDir);
+
+            // 新布局: 每 mod 一个文件夹 mods\{modName}\{modName}.json (sidecar 与 DLL 同文件夹)
+            var modFolder = Path.Combine(modsDir, modName);
+            Directory.CreateDirectory(modFolder);
+            var sidecar = Path.Combine(modFolder, modName + ".json");
+            File.WriteAllText(sidecar, Serialize(manifest, modName));
+            return true;
         }
 
         /// <summary>把 ModManifest 转成 JSON(与外部读取器同一格式)。
