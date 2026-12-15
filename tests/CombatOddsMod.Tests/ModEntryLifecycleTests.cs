@@ -51,12 +51,13 @@ namespace CombatOddsMod
     {
         private static CombatOddsConfig _cfg;
         private static LifecycleContext _ctx;
-        private static LifecycleOwner _overlay, _hudBonus, _skillCooldown, _monsterCooldown,
+        private static LifecycleOwner _overlay, _fightSync, _hudBonus, _skillCooldown, _monsterCooldown,
             _monsterKillGold, _handCount, _offlineTeammate, _megasDamage, _zhaoPursuit, _playerAttrOverlay, _handOdds;
         private static object _lastBattle;
         private static long _abyssBattleId, _foxBattleId;
         private static int _abyssBaselineLayers, _foxBaselineLayers;
-        private static string _hud, _lastLogged, _lastAtkBonusLog;
+        private static string _hud, _lastOverlayText, _lastLogged, _lastAtkBonusLog, _challengePreviewKey;
+        private static bool _challengePreviewActive;
         private static readonly Dictionary<string, float> _recentDamageEvents = new Dictionary<string, float>();
         private static readonly Dictionary<long, string> _lastAshDiagnostic = new Dictionary<long, string>();
         private static float _lastDamagePruneTime;
@@ -79,7 +80,7 @@ namespace CombatOddsMod
             CesiumLoader.SDK.Gameplay.GameEvents.QuickCardUsed += OnCombatQuickCardUsed;
             CesiumLoader.SDK.Gameplay.GameEvents.HeroAttrUpdated += OnHeroAttrUpdated;
             CesiumLoader.SDK.Gameplay.GameEvents.SkillUsed += OnSkillUsed;
-            _overlay = new LifecycleOwner(); _hudBonus = new LifecycleOwner();
+            _overlay = new LifecycleOwner(); _fightSync = new LifecycleOwner(); _hudBonus = new LifecycleOwner();
             _skillCooldown = new LifecycleOwner(); _monsterCooldown = new LifecycleOwner();
             _monsterKillGold = new LifecycleOwner();
             _handCount = new LifecycleOwner(); _offlineTeammate = new LifecycleOwner(); _megasDamage = new LifecycleOwner();
@@ -90,11 +91,12 @@ namespace CombatOddsMod
             _lastBattle = new object();
             _abyssBattleId = 1; _abyssBaselineLayers = 2;
             _foxBattleId = 1; _foxBaselineLayers = 3;
-            _hud = _lastLogged = _lastAtkBonusLog = "test";
+            _hud = _lastOverlayText = _lastLogged = _lastAtkBonusLog = _challengePreviewKey = "test";
+            _challengePreviewActive = true;
             _recentDamageEvents["battle"] = 1f;
             _lastAshDiagnostic[1] = "test";
             _lastDamagePruneTime = 1f;
-            return new[] { _overlay, _hudBonus, _skillCooldown, _monsterCooldown,
+            return new[] { _overlay, _fightSync, _hudBonus, _skillCooldown, _monsterCooldown,
                 _monsterKillGold, _handCount, _offlineTeammate, _megasDamage, _zhaoPursuit, _playerAttrOverlay, _handOdds };
         }
 
@@ -110,11 +112,12 @@ namespace CombatOddsMod
         internal static CesiumLoader.SDK.Configuration.ModConfig LifecycleConfig => _ctx.Config;
         internal static bool ConfigApplyPending => _configApplyPending;
         internal static void EndLifecycleTest() => Cleanup();
-        internal static bool LifecycleReferencesCleared => _ctx == null && _overlay == null && _hudBonus == null &&
+        internal static bool LifecycleReferencesCleared => _ctx == null && _overlay == null && _fightSync == null && _hudBonus == null &&
             _skillCooldown == null && _monsterCooldown == null && _monsterKillGold == null && _handCount == null && _offlineTeammate == null && _megasDamage == null &&
             _zhaoPursuit == null && _playerAttrOverlay == null && _handOdds == null && _lastBattle == null &&
             _abyssBattleId == -1 && _abyssBaselineLayers == -1 && _foxBattleId == -1 && _foxBaselineLayers == -1 &&
-            _hud == null && _lastLogged == null && _lastAtkBonusLog == null &&
+            _hud == null && _lastOverlayText == null && _lastLogged == null && _lastAtkBonusLog == null &&
+            !_challengePreviewActive && _challengePreviewKey == null &&
             !_atkBound && !_featuresStarted && !_uiRegistered &&
             _disposed && !_configApplyPending && _recentDamageEvents.Count == 0 &&
             _lastAshDiagnostic.Count == 0 && _lastDamagePruneTime == 0f;

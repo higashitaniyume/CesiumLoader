@@ -45,6 +45,8 @@
     <Compile Include="..\..\mods\CombatOddsMod\HandCountRules.cs" Link="HandCountRules.cs" />
     <!-- 战斗视角判定逻辑(纯逻辑, 排除怪物防守方提示)。 -->
     <Compile Include="..\..\mods\CombatOddsMod\CombatOddsPerspective.cs" Link="CombatOddsPerspective.cs" />
+    <!-- 攻方投骰快照同步态与确认战斗预估态判定(纯逻辑)。 -->
+    <Compile Include="..\..\mods\CombatOddsMod\BattleRollState.cs" Link="BattleRollState.cs" />
     <!-- 战斗读数「信箱」(纯 System): 版本号 / 声明显示的时间窗 -->
     <Compile Include="..\..\mods\CombatOddsMod\BattleOddsFeed.cs" Link="BattleOddsFeed.cs" />
     <!-- Compile the real cleanup coordinator against isolated SDK/UI test owners. -->

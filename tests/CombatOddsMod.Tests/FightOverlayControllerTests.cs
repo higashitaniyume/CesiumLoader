@@ -18,6 +18,8 @@ namespace CombatOddsMod.Tests
 
             public int CreateCalls;
             public int AddCalls;
+            public int SetTextCalls;
+            public int SetVisibleCalls;
             public string LastText;
             public bool? LastVisible;
 
@@ -40,8 +42,8 @@ namespace CombatOddsMod.Tests
             }
 
             public void AddChildToPane(object pane, object label) { AddCalls++; Parent[label] = pane; }
-            public void SetText(object label, string text) { LastText = text; }
-            public void SetVisible(object label, bool visible) { LastVisible = visible; }
+            public void SetText(object label, string text) { SetTextCalls++; LastText = text; }
+            public void SetVisible(object label, bool visible) { SetVisibleCalls++; LastVisible = visible; }
         }
 
         [Fact]
@@ -160,6 +162,36 @@ namespace CombatOddsMod.Tests
             c.Update(true, "a");
             Assert.False(f.LastVisible);      // 隐藏
             Assert.Equal(1, f.CreateCalls);   // 不销毁, 只隐藏
+        }
+
+        [Fact]
+        public void NotShowingInitially_ThenBecomesShowing_CreatesAndShowsOnSync()
+        {
+            // 模拟 1007 BattleS2C 早于 FightWindow.ShowWin() 到达：首次 Update 跳过，
+            // 窗口打开后再同步时立刻创建并显示。
+            var f = new FakeReflector { Showing = false };
+            var c = new FightOverlayController(f);
+            c.Update(true, "🎯 击杀 50%");
+            Assert.False(c.HasLabel);
+
+            f.Showing = true;
+            c.Update(true, "🎯 击杀 50%");
+            Assert.True(c.HasLabel);
+            Assert.Equal(1, f.CreateCalls);
+            Assert.Equal("🎯 击杀 50%", f.LastText);
+            Assert.True(f.LastVisible);
+        }
+
+        [Fact]
+        public void RepeatedSameTextWhileVisible_DoesNotRedundantlySetTextOrVisible()
+        {
+            var f = new FakeReflector();
+            var c = new FightOverlayController(f);
+            c.Update(true, "same");
+            c.Update(true, "same");
+            c.Update(true, "same");
+            Assert.Equal(1, f.SetTextCalls);
+            Assert.Equal(1, f.SetVisibleCalls);
         }
     }
 }

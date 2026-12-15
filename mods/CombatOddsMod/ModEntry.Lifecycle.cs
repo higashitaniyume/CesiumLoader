@@ -35,6 +35,7 @@ namespace CombatOddsMod
             // from releasing their timers, handlers and cached player data.
             try { UnbindAtk(); } catch { }
             try { _overlay?.Hide(); } catch { }
+            try { _fightSync?.Dispose(); } catch { }
             try { _hudBonus?.Dispose(); } catch { }
             try { _skillCooldown?.Dispose(); } catch { }
             try { _monsterCooldown?.Dispose(); } catch { }
@@ -46,6 +47,7 @@ namespace CombatOddsMod
             try { _zhaoPursuit?.Dispose(); } catch { }
             try { _playerAttrOverlay?.Dispose(); } catch { }
             _overlay = null;
+            _fightSync = null;
             _hudBonus = null;
             _skillCooldown = null;
             _monsterCooldown = null;
@@ -57,6 +59,9 @@ namespace CombatOddsMod
             _zhaoPursuit = null;
             _playerAttrOverlay = null;
             _hud = null;
+            _lastOverlayText = null;
+            _challengePreviewActive = false;
+            _challengePreviewKey = null;
             _lastBattle = null;
             _abyssBattleId = -1;
             _abyssBaselineLayers = -1;

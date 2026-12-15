@@ -321,6 +321,14 @@ namespace CombatOddsMod
             try { _overlay = new FightOverlayController(new RuntimeFightOverlayReflector()); }
             catch (Exception e) { SdkLog.Warn("CombatOdds", "覆盖层初始化失败(仅用控制台): " + e.Message); }
 
+            // FightWindow 状态同步 + 确认战斗前（STEP_CHALLENGE）预估读数。
+            try
+            {
+                _fightSync = new FightWindowSync();
+                _fightSync.Start();
+            }
+            catch (Exception e) { SdkLog.Warn("CombatOdds", "战斗窗口同步器初始化失败: " + e.Message); }
+
             try
             {
                 _handOdds = new HandCardOddsOverlay();
@@ -481,7 +489,7 @@ namespace CombatOddsMod
                 ? (zhaoId + ":" + zhaoAtk + ":" + rawFox + ":" + PanelDefOf(d.PlayerId, d.InitDef))
                 : string.Empty;
             string key = live.battleId + "|" + knownA + "|" + aMin + "|" + aMax + "|" + knownD + "|" + dMin + "|" + dMax
-                + "|" + a.Atk + "|" + d.Def + "|" + a.MinAtk + "|" + a.MaxAtk
+                + "|" + a.Atk + "|" + a.Point + "|" + d.Def + "|" + a.MinAtk + "|" + a.MaxAtk
                 + "|" + d.MinDef + "|" + d.MaxDef + "|" + dDodgeBonus + "|" + GameEvents.AttackerPoint
                 + "|" + defenderHp + "|" + attackerHp + "|" + d.InitDef
                 + "|" + buffKey.Delta + "|" + buffKey.Immune + "|" + buffKey.MaxDamagePerHit

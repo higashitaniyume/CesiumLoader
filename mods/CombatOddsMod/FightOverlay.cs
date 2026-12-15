@@ -37,6 +37,8 @@ namespace CombatOddsMod
         private readonly IFightOverlayReflector _r;
         private object _label;
         private object _pane;
+        private string _lastText;
+        private bool _visible;
 
         public FightOverlayController(IFightOverlayReflector reflector)
         {
@@ -47,7 +49,7 @@ namespace CombatOddsMod
         /// <summary>标签是否已创建(测试/诊断用)。</summary>
         public bool HasLabel { get { return _label != null; } }
 
-        /// <summary>每次战斗更新调用。enabled=false 或窗口不可见即隐藏。</summary>
+        /// <summary>每次战斗更新或窗口同步时调用。enabled=false 或窗口不可见即隐藏。</summary>
         public void Update(bool enabled, string text)
         {
             if (!enabled) { HideInternal(); return; }
@@ -62,6 +64,8 @@ namespace CombatOddsMod
             {
                 _label = null;
                 _pane = null;
+                _lastText = null;
+                _visible = false;
             }
 
             if (_label == null)
@@ -70,10 +74,20 @@ namespace CombatOddsMod
                 if (_label == null) { _pane = null; return; }   // 建失败: 下次重试
                 _r.AddChildToPane(pane, _label);
                 _pane = pane;
+                _lastText = null;
+                _visible = false;
             }
 
-            _r.SetText(_label, text);
-            _r.SetVisible(_label, true);
+            if (!string.Equals(_lastText, text, StringComparison.Ordinal))
+            {
+                _r.SetText(_label, text);
+                _lastText = text;
+            }
+            if (!_visible)
+            {
+                _r.SetVisible(_label, true);
+                _visible = true;
+            }
         }
 
         /// <summary>主动隐藏(战斗结束/关窗)。</summary>
@@ -82,6 +96,7 @@ namespace CombatOddsMod
         private void HideInternal()
         {
             if (_label != null) _r.SetVisible(_label, false);
+            _visible = false;
         }
     }
 }

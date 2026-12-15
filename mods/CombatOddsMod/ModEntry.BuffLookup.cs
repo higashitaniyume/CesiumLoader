@@ -57,12 +57,19 @@ namespace CombatOddsMod
         /// 仅用于投牌战斗预测（非投牌/实际伤害日志），且只在赛克斯系打怪时参与。
         /// 返回需要追加到 Delta 的量（0 或 1）。
         /// </summary>
-        private static int SeaxEntryMarkExtra(long targetId, int attackerHeroId, bool targetIsMonster, bool targetImmune, long battleId, CombatMath.BuffAdjustment badj)
+        private static int SeaxEntryMarkExtra(long targetId, int attackerHeroId, bool targetIsMonster, bool targetImmune, long battleId, CombatMath.BuffAdjustment badj, bool previewEntryMark = false)
         {
             try
             {
                 if (!CombatMath.IsSeaxDamageCause(attackerHeroId)) return 0;
-                if (!targetIsMonster || targetImmune || battleId <= 0) return 0;
+                if (!targetIsMonster || targetImmune) return 0;
+                if (previewEntryMark)
+                {
+                    if (badj.Applied != null)
+                        badj.Applied.Add("渊蚀印记 入战+1");
+                    return 1;
+                }
+                if (battleId <= 0) return 0;
                 int cur = 0;
                 var tb = TargetBuffsOf(targetId);
                 if (tb != null)

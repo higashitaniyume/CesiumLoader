@@ -76,7 +76,8 @@ namespace CombatOddsMod
                 var cards = CardsField?.GetValue(window) as List<UIHandCard_Button_Card>;
                 if (cards == null || cards.Count == 0) return;
 
-                var atkRolled = _lastBattle?.BattleId == live.battleId && GameEvents.AttackerPoint >= 0;
+                var atkRolled = _lastBattle?.BattleId == live.battleId
+                    && BattleRollState.IsAttackerRollSynced(GameEvents.AttackerPoint, SafeInt(() => atk.Point));
                 if (attacking && atkRolled) return;
                 bool powerfulAttackActive = !atkRolled && CardPointHelper.HasPlayedCard(atk, CombatMath.PowerfulAttackCardId);
                 int hp = HpOf(def.PlayerId);
