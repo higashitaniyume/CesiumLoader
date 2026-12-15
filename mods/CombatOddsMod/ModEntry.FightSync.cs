@@ -1,5 +1,6 @@
 using System;
 using System.Reflection;
+using CesiumLoader.SDK.Gameplay;
 using CesiumLoader.SDK.Logging;
 using FairyGUI;
 using GameLogic;
@@ -87,6 +88,7 @@ namespace CombatOddsMod
                 bool hiddenByUser = uiWin?.com_LaunchPK?.Hide != null && uiWin.com_LaunchPK.Hide.selectedIndex != 0;
 
                 var mode = BattleRollState.ResolveChallengePreviewMode(
+                    previewEnabled: _cfg.ShowPreBattlePreview,
                     hasActiveBattle: false,
                     fightWindowShowing: showing,
                     fightStep: step,
@@ -133,18 +135,19 @@ namespace CombatOddsMod
                 long defId = defData.player.Id;
                 if (atkId == 0 || defId == 0) return;
 
+                bool atkIsMonster = atkData.characterType == CharacterType.Monster || IsMonster(atkId);
                 bool defIsMonster = defData.characterType == CharacterType.Monster || IsMonster(defId);
                 int atkPanel = atkData.Property?.ATK != null ? Math.Max(0, atkData.Property.ATK.Value) : PanelAtkOf(atkId);
-                int relicAtkBonus = atkData.characterType != CharacterType.Monster
-                    ? BattleRollState.EvaluateChallengeRelicAtkBonus(ReadAtkInput(atkData), defIsMonster)
-                    : 0;
-                int atkBase = atkPanel + relicAtkBonus;
                 int defBase = defData.Property?.DEF != null ? Math.Max(0, defData.Property.DEF.Value) : PanelDefOf(defId, 0);
                 int defHp = defData.Property?.HP != null ? defData.Property.HP.Value : HpOf(defId);
-                bool cannotFightBack = defIsMonster && defData.Property?.Counter != null && !defData.Property.Counter.Value;
+                bool baseCannotFightBack = defIsMonster && defData.Property?.Counter != null && !defData.Property.Counter.Value;
 
                 int atkHeroId = atkData.player.Hero != null ? atkData.player.Hero.HeroId : 0;
                 int defHeroId = defData.player.Hero != null ? defData.player.Hero.HeroId : 0;
+
+                var simInput = BuildPreBattleSimInput(atkData, defData, atkId, defId, atkHeroId, defHeroId,
+                    atkIsMonster, defIsMonster, atkPanel, baseCannotFightBack);
+                var sim = BattleRollState.SimulatePreBattle(simInput);
 
                 string defBuffFp = BuffFingerprint(defId);
                 string atkBuffFp = BuffFingerprint(atkId);
@@ -152,10 +155,12 @@ namespace CombatOddsMod
                     ? (zhaoId + ":" + zhaoAtk + ":" + rawFox)
                     : string.Empty;
 
-                string key = atkId + "|" + defId + "|" + atkBase + "|" + defBase + "|" + defHp + "|"
-                    + cannotFightBack + "|" + defBuffFp + "|" + atkBuffFp + "|" + zhaoKey + "|"
-                    + _cfg.ShowForOthers + "|" + _cfg.ShowBuffBreakdown + "|" + _cfg.ShowMosesDodge + "|"
-                    + _cfg.ShowZhaoPursuit + "|" + _cfg.ShowMonsterKillGold;
+                string key = atkId + "|" + defId + "|" + sim.SimulatedAtk + "|" + sim.ExtraMarkLayers + "|"
+                    + defBase + "|" + defHp + "|" + sim.CannotFightBack + "|"
+                    + string.Join(",", sim.BonusItems) + "|" + defBuffFp + "|" + atkBuffFp + "|" + zhaoKey + "|"
+                    + _cfg.ShowForOthers + "|" + _cfg.ShowPreBattlePreview + "|" + _cfg.ShowBuffBreakdown + "|"
+                    + _cfg.ShowMosesDodge + "|" + _cfg.ShowZhaoPursuit + "|" + _cfg.ShowMonsterKillGold + "|"
+                    + _cfg.ColorHighlight + "|" + _cfg.DodgeKeepsBaseDefense;
 
                 if (string.Equals(key, _challengePreviewKey, StringComparison.Ordinal))
                 {
@@ -171,10 +176,10 @@ namespace CombatOddsMod
                     {
                         PlayerId = atkId,
                         HeroId = atkHeroId,
-                        InitAtk = atkBase,
-                        Atk = atkBase,
-                        MinAtk = atkBase,
-                        MaxAtk = atkBase,
+                        InitAtk = sim.SimulatedAtk,
+                        Atk = sim.SimulatedAtk,
+                        MinAtk = sim.SimulatedAtk,
+                        MaxAtk = sim.SimulatedAtk,
                         Point = 0,
                     },
                     Defender = new BattleRole
@@ -186,15 +191,81 @@ namespace CombatOddsMod
                         MinDef = defBase,
                         MaxDef = defBase,
                         Point = 0,
-                        CanNotFightBack = cannotFightBack,
+                        CanNotFightBack = sim.CannotFightBack,
                     },
                     IsEnd = false,
                 };
 
-                RenderBattle(synthetic, isChallengePreview: true);
+                RenderBattle(synthetic, isChallengePreview: true, preBattleSim: sim);
                 _challengePreviewActive = !string.IsNullOrEmpty(_lastOverlayText);
                 // 尊重 ShowForOthers=false：若 RenderBattle 跳过并清掉了 _challengePreviewKey，重新记下指纹避免每 0.15s 重跑。
                 if (!_challengePreviewActive) _challengePreviewKey = key;
+            }
+
+            private static PreBattleSimInput BuildPreBattleSimInput(
+                BattlePlayerData atkData, BattlePlayerData defData,
+                long atkId, long defId, int atkHeroId, int defHeroId,
+                bool atkIsMonster, bool defIsMonster, int atkPanel, bool baseCannotFightBack)
+            {
+                var input = new PreBattleSimInput
+                {
+                    AttackerPanelAtk = atkPanel,
+                    AttackerHeroId = atkHeroId,
+                    AttackerIsMonster = atkIsMonster,
+                    AttackerHp = atkData.Property?.HP != null ? atkData.Property.HP.Value : HpOf(atkId),
+                    AttackerMaxHp = atkData.Property != null ? atkData.Property.maxHP : 0,
+                    AttackerHandCount = atkIsMonster ? 0 : Math.Max(0, Players.HandCount(atkId)),
+
+                    DefenderHeroId = defHeroId,
+                    DefenderIsMonster = defIsMonster,
+                    DefenderHandCount = defIsMonster ? 0 : Math.Max(0, Players.HandCount(defId)),
+                    DefenderMarkLayers = MarkLayersOf(defId),
+                    DefenderMoveSpeedAffected = IsMoveSpeedAffected(defData),
+                    DefenderCannotFightBack = baseCannotFightBack,
+
+                    AttackerHasMosesPrecisionAtk = HasBuffId(atkId, CombatMath.MosesPrecisionAtkBuffId),
+                    AttackerHasChaoFanDebuff = HasBuffId(atkId, BattleRollState.ChaoFanBuff1Id) || HasBuffId(atkId, BattleRollState.ChaoFanBuff2Id),
+                    DefenderHasHero307PvpMark = HasBuffId(defId, BattleRollState.Hero307PvpMarkBuffId),
+                    DefenderHasHero307PveMark = HasBuffId(defId, BattleRollState.Hero307PveMarkBuffId),
+                };
+
+                if (!atkIsMonster)
+                {
+                    input.AttackerRelicInput = ReadAtkInput(atkData);
+                    try
+                    {
+                        var ids = atkData.GetRelicIds();
+                        if (ids != null)
+                        {
+                            for (int i = 0; i < ids.Count; i++)
+                            {
+                                switch (ids[i])
+                                {
+                                    case BattleRollState.NormalScopeRelicId: input.HasNormalScope = true; break;
+                                    case BattleRollState.HawkScopeRelicId: input.HasHawkScope = true; break;
+                                    case BattleRollState.SportBandRelicId: input.HasSportBand = true; break;
+                                    case BattleRollState.TeaCakeRelicId: input.HasTeaCake = true; break;
+                                    case BattleRollState.AdrenalineHighRelicId: input.HasAdrenalineHigh = true; break;
+                                }
+                            }
+                        }
+                    }
+                    catch { }
+                }
+
+                return input;
+            }
+
+            private static bool IsMoveSpeedAffected(BattlePlayerData pd)
+            {
+                try
+                {
+                    if (pd?.Property == null) return false;
+                    int add = pd.Property.ExtraAddMovePoint != null ? pd.Property.ExtraAddMovePoint.Value : 0;
+                    int minus = pd.Property.ExtraMinusMovePoint != null ? pd.Property.ExtraMinusMovePoint.Value : 0;
+                    return add != 0 || minus != 0;
+                }
+                catch { return false; }
             }
         }
     }

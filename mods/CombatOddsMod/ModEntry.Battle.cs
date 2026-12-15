@@ -47,7 +47,7 @@ namespace CombatOddsMod
             }
         }
 
-        private static void RenderBattle(Battle b, bool isChallengePreview)
+        private static void RenderBattle(Battle b, bool isChallengePreview, PreBattleSimResult preBattleSim = null)
         {
             var atk = b.Attacker;
             var def = b.Defender;
@@ -112,14 +112,17 @@ namespace CombatOddsMod
                 lockedAttackCards = CardPointHelper.TryNarrowPlayedRange(atk, true, out minAtk, out maxAtk);
                 lockedDefenseCards = CardPointHelper.TryNarrowPlayedRange(def, false, out minDef, out maxDef);
             }
-            int bonnieBonus = BonnieMarkedMonsterBonus(atk, def);
-            finalAtk += bonnieBonus;
+            int previewExtraMarks = isChallengePreview && preBattleSim != null ? preBattleSim.ExtraMarkLayers : 0;
+            // 正式战斗中服务器下发的 BattleRole.Atk/MinAtk/MaxAtk 已包含邦妮标记+3 与各类筹码/被动进战加攻；
+            // 确认前预览（isChallengePreview）已由 BattleRollState.SimulatePreBattle 统一算入 SimulatedAtk。
             bool attackerThrew = !isChallengePreview && BattleRollState.IsAttackerRollSynced(atkPoint, snapshotAtkPoint);
 
             // 目标(防守方/被击中者)身上的实时 buff → 受伤修正(易伤/减伤/免疫)。
             // 攻、守两个视角命中的都是同一个"被击中者"= 防守方, 故只求一次。
             // 攻方 HeroId 一并传进去: 渊蚀印记只对赛克斯(129)打出的伤害生效。
             int attackerHeroId = HeroIdOf(atk);
+            int defenderHeroId = HeroIdOf(def);
+            bool attackerIsMonster = IsMonster(atk.PlayerId);
             bool defenderIsMonster = IsMonster(def.PlayerId);
             var badj = BuffAdjOf(def.PlayerId, CombatMath.DamageContext.NormalBattle, 0, defenderIsMonster, attackerHeroId);
 #if COMBATODDS_DEBUG_PROBES
@@ -132,10 +135,32 @@ namespace CombatOddsMod
             // 进入叠层还没落盘时按 baseline+1 预期，不重复叠加。
             int seaxExtra = SeaxEntryMarkExtra(def.PlayerId, attackerHeroId, defenderIsMonster, targetImmune, b.BattleId, badj, previewEntryMark: isChallengePreview);
             dmgAdjust += seaxExtra;
+            if (previewExtraMarks > 0 && !targetImmune)
+            {
+                dmgAdjust += previewExtraMarks;
+                if (badj.Applied != null) badj.Applied.Add("瞄具标记 +" + previewExtraMarks);
+            }
 
-            // 攻方身上的实时 buff：森秋幻境【多刺】(8000501) 与照 PVE【降神】(1240202)。
+            // 攻方身上的实时 buff：森秋幻境【多刺】(8000501)、照 PVE【降神】(1240202) 与摩西【破绽】(1250201/1250101)。
             var atkBuffs = TargetBuffsOf(atk.PlayerId);
             bool thorny = CombatMath.HasThornyIgnoreDefense(atkBuffs);
+            bool atkHasMosesPveFlaw = HasBuffId(atk.PlayerId, CombatMath.MosesPveFlawBuffId);
+            bool defHasMosesPveFlaw = HasBuffId(def.PlayerId, CombatMath.MosesPveFlawBuffId);
+            bool atkHasMosesPvpFlaw = HasBuffId(atk.PlayerId, CombatMath.MosesPvpFlawBuffId);
+            bool defHasMosesPvpFlaw = HasBuffId(def.PlayerId, CombatMath.MosesPvpFlawBuffId);
+            bool monsterMarkedVsMoses = BattleRollState.IsMonsterWithMosesMarkAttackingMoses(attackerIsMonster, defenderHeroId, atkHasMosesPveFlaw);
+            bool mosesVsMarkedMonster = BattleRollState.IsMosesAttackingMonsterWithMosesMark(attackerHeroId, defenderIsMonster, defHasMosesPveFlaw);
+
+            int baseFaces = JudgeFaces();
+            int? atkKnownDie = monsterMarkedVsMoses ? 0 : (int?)null;
+            int atkDieFaces = atkHasMosesPvpFlaw ? Math.Min(baseFaces, 3) : baseFaces;
+            int? defKnownDie = mosesVsMarkedMonster ? 0 : (int?)null;
+            int defDieFaces = defHasMosesPvpFlaw ? Math.Min(baseFaces, 3) : baseFaces;
+            string mosesFlawBanner = monsterMarkedVsMoses
+                ? (attackerThrew ? "🎯 怪物带摩西【破绽】：攻骰为0（必闪）· 摩西将反击" : "🎯 怪物带摩西【破绽】：攻骰必为0（必闪）· 摩西将反击")
+                : (mosesVsMarkedMonster ? "🎯 目标带摩西【破绽】：怪物防骰为0" : null);
+            bool mosesFlawShown = false;
+
             int defenderDodgeBonus = isChallengePreview ? 0 : CardPointHelper.EffectiveDodgeBonus(def);
             string dodgeBonusLine = defenderDodgeBonus > 0 ? ("💨 闪避点数 +" + defenderDodgeBonus) : null;
 
@@ -153,7 +178,7 @@ namespace CombatOddsMod
                 int mosesStacks = ReadMosesDodgeInfo(def, out bool mosesHasPrecision);
                 string mosesLine = null;
                 if (mosesStacks > 0)
-                    mosesLine = "🔫 精密技巧×" + mosesStacks + " → 闪避骰 " + (mosesStacks + 1) + "~" + JudgeFaces();
+                    mosesLine = "🔫 精密技巧×" + mosesStacks + " → 闪避骰 " + (mosesStacks + 1) + "~" + baseFaces;
                 else if (mosesHasPrecision)
                     mosesLine = "🔫 精密技巧×0（无闪避加成）";
                 int dodgeMinPoint = mosesStacks > 0 ? mosesStacks + 1 : 0;
@@ -163,17 +188,17 @@ namespace CombatOddsMod
                 if (dodgeBonusLine != null) feed.Notes.Add(dodgeBonusLine);
 
                 // 防御 = MinDef..MaxDef 的范围随机值 + 一颗判定骰。
-                // 若攻方带有【多刺】(8000501)，无视防御力且只保留一颗判定骰。
+                // 若攻方带有【多刺】(8000501)，无视防御力且只保留一颗判定骰；若摩西打带【破绽】怪则防骰为 0。
                 int flat; int[] dice;
-                if (thorny) { flat = 0; dice = new[] { JudgeFaces() }; }
-                else CombatMath.RangeWithJudgeDice(minDef, maxDef, out flat, out dice, JudgeFaces());
+                if (thorny) { flat = 0; dice = defKnownDie.HasValue ? new int[0] : new[] { defDieFaces }; }
+                else CombatMath.RangeWithJudgeDice(minDef, maxDef, out flat, out dice, defDieFaces, defKnownDie);
 
                 if (attackerThrew)
                 {
                     var d = CombatMath.Defend(finalAtk, hp, flat, dice, 1, dmgAdjust, targetImmune, dmgCap);
                     int effInitDef = thorny ? 0 : initDef;
                     int dodgeFailDmg = _cfg.DodgeKeepsBaseDefense ? Math.Max(1, finalAtk - effInitDef) : Math.Max(1, finalAtk);
-                    var dodge = CombatMath.Dodge(finalAtk, hp, atkPoint, JudgeFaces(), dodgeFailDmg, dmgAdjust, targetImmune, dmgCap, dodgeMinPoint, defenderDodgeBonus);
+                    var dodge = CombatMath.Dodge(finalAtk, hp, atkPoint, baseFaces, dodgeFailDmg, dmgAdjust, targetImmune, dmgCap, dodgeMinPoint, defenderDodgeBonus);
                     bool dodgeSure = dodge.SuccessProb >= 1.0 - 1e-9;
 
                     bool defBetter = d.KnockdownProb < dodge.KnockdownProb - 1e-4;
@@ -198,22 +223,38 @@ namespace CombatOddsMod
                     // 第 3 行: 摩西的精技巧层数与闪避骰范围(单行, 只在有层数时出现)及闪避点数加成。
                     if (mosesLine != null) sb.Append('\n').Append(C(mosesLine, Yellow));
                     if (dodgeBonusLine != null) sb.Append('\n').Append(C(dodgeBonusLine, Yellow));
+                    if (monsterMarkedVsMoses && mosesFlawBanner != null)
+                    {
+                        mosesFlawShown = true;
+                        feed.Notes.Add(mosesFlawBanner);
+                        sb.Append('\n').Append(C(mosesFlawBanner, Orange));
+                    }
 
                     // 第 4 行: 情境小字。
                     sb.Append('\n').Append(Dim(defName + " " + hp + "血  <  " + atkName + " " + finalAtk + "攻"));
                 }
                 else
                 {
-                    // 攻方未投：最大范围值 + 判定骰上限，作为最坏攻击。
+                    // 攻方未投：最大范围值 + 判定骰上限（带摩西 PVE 破绽时攻骰必为 0），作为最坏攻击。
                     // 蓄力一击(10010)已确认时，最终攻击再 ×1.5 向上取整，
                     // 口径与 CombatMath.Attack 的 finalAttackBonusPercent 一致。
-                    int atkMax = maxAtk + bonnieBonus + JudgeFaces();
+                    int atkDieMax = atkKnownDie.HasValue ? atkKnownDie.Value : atkDieFaces;
+                    int atkMax = maxAtk + atkDieMax;
                     if (!isChallengePreview && CardPointHelper.HasPlayedCard(atk, CombatMath.PowerfulAttackCardId))
                         atkMax += (int)Math.Ceiling(atkMax * (50 / 100.0));
                     var d = CombatMath.Defend(atkMax, hp, flat, dice, 1, dmgAdjust, targetImmune, dmgCap);
                     feed.WorstKnockProb = d.KnockdownProb;
-                    sb.Append(Big(C(isChallengePreview ? "⏳ 等确认战斗" : "⏳ 等对方投骰", Gray)));
-                    sb.Append('\n').Append(Dim(defName + " " + hp + "血, 最坏被击倒 " + PctPlain(d.KnockdownProb)));
+                    sb.Append(Big(C(isChallengePreview ? "⏳ 等确认战斗" : (monsterMarkedVsMoses ? "💨 必闪（破绽0点）" : "⏳ 等对方投骰"), monsterMarkedVsMoses && !isChallengePreview ? Green : Gray)));
+                    if (monsterMarkedVsMoses && mosesFlawBanner != null)
+                    {
+                        mosesFlawShown = true;
+                        feed.Notes.Add(mosesFlawBanner);
+                        sb.Append('\n').Append(C(mosesFlawBanner, Orange));
+                    }
+                    if (isChallengePreview)
+                        sb.Append('\n').Append(Dim(defName + " " + hp + "血 " + minDef + "防  <  " + atkName + " " + minAtk + "攻 · 最坏被击倒 " + PctPlain(d.KnockdownProb)));
+                    else
+                        sb.Append('\n').Append(Dim(defName + " " + hp + "血, 最坏被击倒 " + PctPlain(d.KnockdownProb)));
                     if (mosesLine != null) sb.Append('\n').Append(C(mosesLine, Yellow));
                     if (dodgeBonusLine != null) sb.Append('\n').Append(C(dodgeBonusLine, Yellow));
                 }
@@ -238,14 +279,14 @@ namespace CombatOddsMod
                 if (attackerThrew) { aFlat = finalAtk; aDice = new int[0]; }
                 else
                 {
-                    CombatMath.RangeWithJudgeDice(minAtk + bonnieBonus,
-                        maxAtk + bonnieBonus, out aFlat, out aDice, JudgeFaces());
+                    CombatMath.RangeWithJudgeDice(minAtk,
+                        maxAtk, out aFlat, out aDice, atkDieFaces, atkKnownDie);
                 }
 
                 // 目标选择防御：防御范围随机值 + 单颗判定骰；攻方【多刺】时无视防御力，只留防御骰。
                 int dFlat; int[] dDice;
-                if (thorny) { dFlat = 0; dDice = new[] { JudgeFaces() }; }
-                else CombatMath.RangeWithJudgeDice(minDef, maxDef, out dFlat, out dDice, JudgeFaces());
+                if (thorny) { dFlat = 0; dDice = defKnownDie.HasValue ? new int[0] : new[] { defDieFaces }; }
+                else CombatMath.RangeWithJudgeDice(minDef, maxDef, out dFlat, out dDice, defDieFaces, defKnownDie);
 
                 // 照 PVE【降神】(1240202)追击：主攻未击杀时，照以 面板攻击 + 狐光层数 - 目标面板防御 追击一次。
                 int pursuitDmg = 0;
@@ -260,7 +301,7 @@ namespace CombatOddsMod
                         !HasBuffId(def.PlayerId, CombatMath.DragonRoarDebuffId))
                         targetPanelDef -= Math.Min(3, targetPanelDef);
                     var pursuitBadj = BuffAdjOf(def.PlayerId, CombatMath.DamageContext.NormalBattle, 0, defenderIsMonster, attackerHeroId, excludeOneShot: true);
-                    int pursuitAdjDelta = pursuitBadj.Delta + (pursuitBadj.Immune ? 0 : seaxExtra);
+                    int pursuitAdjDelta = pursuitBadj.Delta + (pursuitBadj.Immune ? 0 : seaxExtra + previewExtraMarks);
                     pursuitDmg = CombatMath.ZhaoPursuitDamage(zhaoAtk, fox, targetPanelDef, pursuitAdjDelta, pursuitBadj.Immune, pursuitBadj.MaxDamagePerHit);
                     zhaoHasFox = fox > 0;
                     if (zhaoHasFox)
@@ -287,7 +328,6 @@ namespace CombatOddsMod
                 feed.TargetHp = targetHp;
                 feed.TypicalDamage = r.TypicalDamage;
                 if (SafeBool(() => def.CanNotFightBack)) feed.CannotFightBack = true;
-                if (bonnieBonus > 0) { feed.Notes.Add("邦妮标记目标攻击+3"); sb.Append('\n').Append(C("邦妮标记目标攻击+3", Orange)); }
                 if (powerfulActive) { feed.Notes.Add("蓄力一击 最终攻击+50%"); sb.Append('\n').Append(C("蓄力一击 最终攻击+50%", Orange)); }
                 if (thorny)
                 {
@@ -298,7 +338,10 @@ namespace CombatOddsMod
                 if (showDefender) sb.Append('\n');
                 sb.Append(Big("🎯 击杀 " + C(PctPlain(r.KillProb), KillColor(r.KillProb))));
                 sb.Append(Dim("（目标防御）"));
-                sb.Append('\n').Append(Dim(atkName + " > " + defName + " " + targetHp + "血 · 预计伤害 " + r.TypicalDamage));
+                if (isChallengePreview)
+                    sb.Append('\n').Append(Dim(atkName + " " + minAtk + "攻 > " + defName + " " + targetHp + "血 " + minDef + "防 · 预计伤害 " + r.TypicalDamage));
+                else
+                    sb.Append('\n').Append(Dim(atkName + " > " + defName + " " + targetHp + "血 · 预计伤害 " + r.TypicalDamage));
                 if (SafeBool(() => def.CanNotFightBack)) sb.Append(Dim("  (无法反击)"));
                 if (zhaoLine != null)
                 {
@@ -323,6 +366,24 @@ namespace CombatOddsMod
                 }
             }
 
+            if (mosesFlawBanner != null && !mosesFlawShown)
+            {
+                feed.Notes.Add(mosesFlawBanner);
+                sb.Append('\n').Append(C(mosesFlawBanner, Orange));
+            }
+            if (atkHasMosesPvpFlaw && !attackerThrew)
+            {
+                const string pvpAtkFlaw = "🎯 攻方【破绽】：攻骰上限3";
+                feed.Notes.Add(pvpAtkFlaw);
+                sb.Append('\n').Append(C(pvpAtkFlaw, Yellow));
+            }
+            if (defHasMosesPvpFlaw)
+            {
+                const string pvpDefFlaw = "🎯 守方【破绽】：防骰上限3";
+                feed.Notes.Add(pvpDefFlaw);
+                sb.Append('\n').Append(C(pvpDefFlaw, Yellow));
+            }
+
             // --------- buff: 一行短句说清"目标更容易/更难被打死"(数值已计入上面) ---------
             if (_cfg.ShowBuffBreakdown)
             {
@@ -341,7 +402,18 @@ namespace CombatOddsMod
             }
 
             if (lockedAttackCards || lockedDefenseCards) { feed.Notes.Add("已计入实际牌点"); sb.Append("\n").Append(Dim("已计入实际牌点")); }
-            if (isChallengePreview) { const string previewNote = "尚未确认战斗（未计入战斗牌）"; feed.Notes.Add(previewNote); sb.Append('\n').Append(Dim(previewNote)); }
+            if (isChallengePreview)
+            {
+                if (preBattleSim != null && preBattleSim.BonusItems.Count > 0)
+                {
+                    string simLine = "⚡ 模拟进战加成：" + string.Join(" / ", preBattleSim.BonusItems.ToArray());
+                    feed.Notes.Add(simLine);
+                    sb.Append('\n').Append(C(simLine, Yellow));
+                }
+                const string previewNote = "尚未确认战斗（未计入战斗牌）";
+                feed.Notes.Add(previewNote);
+                sb.Append('\n').Append(Dim(previewNote));
+            }
             BattleOddsFeed.Publish(feed);
             Publish(sb.ToString());
         }
@@ -413,30 +485,6 @@ namespace CombatOddsMod
                 return f > 0 ? f : CombatMath.DefaultJudgeDiceFaces;
             }
             catch { return CombatMath.DefaultJudgeDiceFaces; }
-        }
-
-        private static int BonnieMarkedMonsterBonus(BattleRole attacker, BattleRole defender)
-        {
-            try
-            {
-                var pd = Players.Get(attacker.PlayerId);
-                if (pd?.player?.Hero == null) return 0;
-                var target = Players.Get(defender.PlayerId);
-                bool isMonster = target != null && target.characterType == CharacterType.Monster;
-                if (!isMonster)
-                {
-                    foreach (var roster in Players.Roster())
-                        if (roster.Id == defender.PlayerId && roster.IsMonster) { isMonster = true; break; }
-                }
-                if (!isMonster) return 0;
-                bool marked = false;
-                // 用原始进度: 标记归零后图标仍可能在, 不能算"带标记"。
-                var buffs = TargetBuffsOf(defender.PlayerId);
-                foreach (var buff in buffs)
-                    if (buff.BuffId == 10006 && buff.Layers > 0) { marked = true; break; }
-                return CombatMath.BonnieMarkedMonsterAttackBonus(pd.player.Hero.HeroId, isMonster, marked);
-            }
-            catch { return 0; }
         }
 
         private static bool IsMonster(long playerId)

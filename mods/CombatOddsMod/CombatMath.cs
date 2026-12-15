@@ -27,6 +27,15 @@ namespace CombatOddsMod
         /// <summary>摩西(枪匠)的角色 id。</summary>
         public const int MosesHeroId = 125;
 
+        /// <summary>摩西 PVP【破绽】的 buff id（下次交战攻防骰点最大为 3）。</summary>
+        public const int MosesPvpFlawBuffId = 1250101;
+
+        /// <summary>摩西 PVE【破绽】的 buff id（与摩西交战时攻防骰点变为 0；带此印记的怪物挑战摩西时摩西反击）。</summary>
+        public const int MosesPveFlawBuffId = 1250201;
+
+        /// <summary>摩西 PVP【精密攻击】的 buff id（下次交战时攻击力 +4）。</summary>
+        public const int MosesPrecisionAtkBuffId = 1251102;
+
         /// <summary>摩西 PVE 被动【精密技巧】的 buff id。</summary>
         public const int PrecisionBuffId = 1251201;
 
@@ -458,9 +467,11 @@ namespace CombatOddsMod
             int judgeFaces = DefaultJudgeDiceFaces, int dodgeFailBaseDefense = 0,
             int damageAdjust = 0, bool immune = false, int maxDamage = 0,
             int dodgeMinPoint = 0, bool powerfulAttackActive = false,
-            bool attackerRolled = false, int rolledAttackerPoint = 0, int rolledFinalAttack = 0)
+            bool attackerRolled = false, int rolledAttackerPoint = 0, int rolledFinalAttack = 0,
+            int attackerJudgeFaces = 0)
         {
             if (judgeFaces <= 0) judgeFaces = DefaultJudgeDiceFaces;
+            int atkFaces = attackerJudgeFaces > 0 ? Math.Min(judgeFaces, attackerJudgeFaces) : judgeFaces;
             int totalDodgeBonus = existingDodgeBonus + cardDodgeBonus;
             if (attackerRolled)
             {
@@ -472,10 +483,10 @@ namespace CombatOddsMod
 
             if (maxAtkRange < minAtkRange) { int t = minAtkRange; minAtkRange = maxAtkRange; maxAtkRange = t; }
             int rangeWidth = maxAtkRange - minAtkRange + 1;
-            double pOutcome = 1.0 / (judgeFaces * (double)rangeWidth);
+            double pOutcome = 1.0 / (atkFaces * (double)rangeWidth);
             double survive = 0.0;
 
-            for (int a = 1; a <= judgeFaces; a++)
+            for (int a = 1; a <= atkFaces; a++)
             {
                 double dodgeProb = Dodge(1, targetHp, a, judgeFaces, 1, 0, false, 0, dodgeMinPoint, totalDodgeBonus).SuccessProb;
                 for (int r = minAtkRange; r <= maxAtkRange; r++)

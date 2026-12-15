@@ -7,6 +7,8 @@ namespace CombatOddsMod
         public bool Enabled = true;
         /// <summary>是否也为非自己的战斗显示(观战/队友打怪与防御)。默认开启, 满足"别人打怪防御也要有显示"。</summary>
         public bool ShowForOthers = true;
+        /// <summary>遇到目标弹出「是否发起战斗」确认窗口时，是否提前显示模拟开战后的胜率预估（如遮挡左侧目标属性可关闭）。</summary>
+        public bool ShowPreBattlePreview = true;
         /// <summary>是否弹出游戏内通知(有渲染后端时可见; 无后端时进日志)。</summary>
         public bool PopupNotification = true;
         /// <summary>通知存活秒数。</summary>

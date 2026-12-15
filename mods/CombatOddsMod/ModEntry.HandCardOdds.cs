@@ -85,22 +85,31 @@ namespace CombatOddsMod
 
                 CardPointHelper.TryNarrowPlayedRange(atk, true, out int minAtk, out int maxAtk);
                 CardPointHelper.TryNarrowPlayedRange(def, false, out int minDef, out int maxDef);
-                int bonnie = BonnieMarkedMonsterBonus(atk, def);
+                bool handAtkIsMonster = IsMonster(atk.PlayerId);
                 bool handDefIsMonster = IsMonster(def.PlayerId);
                 int handAtkHeroId = HeroIdOf(atk);
+                int handDefHeroId = HeroIdOf(def);
                 var adjust = BuffAdjOf(def.PlayerId, CombatMath.DamageContext.NormalBattle, 0, handDefIsMonster, handAtkHeroId);
                 int seaxExtra = SeaxEntryMarkExtra(def.PlayerId, handAtkHeroId, handDefIsMonster, adjust.Immune, live.battleId, adjust);
                 int handAdjustDelta = adjust.Delta + seaxExtra;
                 var atkBuffs = TargetBuffsOf(atk.PlayerId);
                 bool thorny = CombatMath.HasThornyIgnoreDefense(atkBuffs);
                 int faces = JudgeFaces();
-                int aFlat = atk.Atk + bonnie;
+                bool monsterMarkedVsMoses = BattleRollState.IsMonsterWithMosesMarkAttackingMoses(
+                    handAtkIsMonster, handDefHeroId, HasBuffId(atk.PlayerId, CombatMath.MosesPveFlawBuffId));
+                bool mosesVsMarkedMonster = BattleRollState.IsMosesAttackingMonsterWithMosesMark(
+                    handAtkHeroId, handDefIsMonster, HasBuffId(def.PlayerId, CombatMath.MosesPveFlawBuffId));
+                int? atkKnownDie = monsterMarkedVsMoses ? 0 : (int?)null;
+                int atkDieFaces = HasBuffId(atk.PlayerId, CombatMath.MosesPvpFlawBuffId) ? Math.Min(faces, 3) : faces;
+                int? defKnownDie = mosesVsMarkedMonster ? 0 : (int?)null;
+                int defDieFaces = HasBuffId(def.PlayerId, CombatMath.MosesPvpFlawBuffId) ? Math.Min(faces, 3) : faces;
+                int aFlat = atk.Atk;
                 int[] aDice = Array.Empty<int>();
                 if (!atkRolled)
-                    CombatMath.RangeWithJudgeDice(minAtk + bonnie, maxAtk + bonnie, out aFlat, out aDice, faces);
+                    CombatMath.RangeWithJudgeDice(minAtk, maxAtk, out aFlat, out aDice, atkDieFaces, atkKnownDie);
                 int dFlat; int[] dDice;
-                if (thorny) { dFlat = 0; dDice = new[] { faces }; }
-                else CombatMath.RangeWithJudgeDice(minDef, maxDef, out dFlat, out dDice, faces);
+                if (thorny) { dFlat = 0; dDice = defKnownDie.HasValue ? Array.Empty<int>() : new[] { defDieFaces }; }
+                else CombatMath.RangeWithJudgeDice(minDef, maxDef, out dFlat, out dDice, defDieFaces, defKnownDie);
                 int previewBaseDef = thorny ? 0 : def.InitDef;
 
                 int zhaoAtk = 0;
@@ -167,10 +176,13 @@ namespace CombatOddsMod
                     {
                         double odds = isDodgeCard
                             ? CombatMath.PreviewDodgeCardOdds(cardDodgeBonus, existingDodgeBonus,
-                                minAtk + bonnie, maxAtk + bonnie, hp, faces, dodgeFailBaseDef,
+                                minAtk, maxAtk, hp, faces, dodgeFailBaseDef,
                                 handAdjustDelta, adjust.Immune, adjust.MaxDamagePerHit,
                                 dodgeMinPoint, powerfulAttackActive,
-                                atkRolled, GameEvents.AttackerPoint, atk.Atk + bonnie)
+                                atkRolled || monsterMarkedVsMoses,
+                                monsterMarkedVsMoses ? 0 : GameEvents.AttackerPoint,
+                                atkRolled ? atk.Atk : maxAtk,
+                                atkDieFaces)
                             : CombatMath.PreviewCardOdds(attacking, range.Min, range.Max, aFlat, aDice, dFlat, dDice,
                                 hp, handAdjustDelta, adjust.Immune, adjust.MaxDamagePerHit, config.Id, previewBaseDef, powerfulAttackActive,
                                 hasZhaoPursuit, zhaoAtk, fox, cardCost, targetPanelDef, pAdjDelta, pImmune, pMaxDmg);

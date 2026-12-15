@@ -120,6 +120,7 @@ namespace CombatOddsMod
                     }
                     _cfg.Enabled               = c.GetBool("Enabled", d.Enabled);
                     _cfg.ShowForOthers         = c.GetBool("ShowForOthers", d.ShowForOthers);
+                    _cfg.ShowPreBattlePreview  = c.GetBool("ShowPreBattlePreview", d.ShowPreBattlePreview);
                     _cfg.PopupNotification     = c.GetBool("PopupNotification", d.PopupNotification);
                     _cfg.NotificationTtl       = c.GetFloat("NotificationTtl", d.NotificationTtl);
                     _cfg.DodgeKeepsBaseDefense = c.GetBool("DodgeKeepsBaseDefense", d.DodgeKeepsBaseDefense);
@@ -169,7 +170,7 @@ namespace CombatOddsMod
 
                     // 仅初始化时补齐缺失键, 避免热重载写坏外部文件。
                     // 已有配置也补: 新版本新增的显示项(如 ShowHandCount)要在 Toys 配置页里能看到。
-                    if (isInitial && (!c.Has("Enabled") || !c.Has("ShowHandCount") || !c.Has("LogHandDetail") ||
+                    if (isInitial && (!c.Has("Enabled") || !c.Has("ShowPreBattlePreview") || !c.Has("ShowHandCount") || !c.Has("LogHandDetail") ||
                         !c.Has("ShowMegasDamage") || !c.Has("MegasDamageOffsetX") || !c.Has("PlayerAttrOffsetX") ||
                         !c.Has("ShowMonsterSkillCooldown") || !c.Has("ShowMonsterCdForAllMonsters") ||
                         !c.Has("ShowMonsterKillGold") ||
@@ -178,6 +179,7 @@ namespace CombatOddsMod
                     {
                         c.Set("Enabled", _cfg.Enabled);
                         c.Set("ShowForOthers", _cfg.ShowForOthers);
+                        c.Set("ShowPreBattlePreview", _cfg.ShowPreBattlePreview);
                         c.Set("PopupNotification", _cfg.PopupNotification);
                         c.Set("NotificationTtl", _cfg.NotificationTtl);
                         c.Set("DodgeKeepsBaseDefense", _cfg.DodgeKeepsBaseDefense);
@@ -240,6 +242,7 @@ namespace CombatOddsMod
             if (!_cfg.Enabled) { StopFeatures(); return; }
             if (!_featuresStarted) StartFeatures();
             if (!_cfg.InGameOverlay) _overlay?.Hide();
+            if (!_cfg.ShowPreBattlePreview && _challengePreviewActive) Clear();
             if (_skillCooldown != null)
             {
                 _skillCooldown.SetEnabled(_cfg.ShowSkillCooldown);

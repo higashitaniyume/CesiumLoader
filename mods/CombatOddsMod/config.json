@@ -3,6 +3,8 @@
   "Enabled": true,
   // 也为队友或观战对象的战斗显示读数。
   "ShowForOthers": true,
+  // 遇到目标弹出「是否挑战」确认窗口时，提前显示模拟开战属性后的胜率预估；若遮挡左侧怪物属性信息可关闭。
+  "ShowPreBattlePreview": true,
   // 用游戏内通知显示战斗结论。
   "PopupNotification": true,
   // 通知停留的秒数，默认 8。
@@ -98,6 +100,12 @@
       "zh-Hant": "也為隊友或觀戰對象的戰鬥顯示讀數。",
       "en": "Also show odds for teammates' and spectated players' battles.",
       "ja": "味方や観戦対象の戦闘でも勝率を表示します。"
+    },
+    "ShowPreBattlePreview": {
+      "zh-Hans": "遇到目标弹出「是否挑战」确认窗口时，提前显示模拟开战属性后的胜率预估；若遮挡左侧怪物属性信息可关闭。",
+      "zh-Hant": "遇到目標彈出「是否挑戰」確認視窗時，提前顯示模擬開戰屬性後的勝率預估；若遮擋左側怪物屬性資訊可關閉。",
+      "en": "Show simulated pre-battle combat odds on the challenge confirmation screen before confirming; turn off if it overlaps target stats on the left.",
+      "ja": "戦闘確認（挑戦選択）画面で交戦時ステータスを反映した事前勝率を表示します。左側のモンスター情報と重なる場合はオフにしてください。"
     },
     "PopupNotification": {
       "zh-Hans": "用游戏内通知显示战斗结论。",

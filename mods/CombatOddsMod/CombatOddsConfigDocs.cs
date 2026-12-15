@@ -19,6 +19,11 @@ namespace CombatOddsMod
                 "也為隊友或觀戰對象的戰鬥顯示讀數。",
                 "Also show odds for teammates' and spectated players' battles.",
                 "味方や観戦対象の戦闘でも勝率を表示します。"));
+            changed |= config.Describe("ShowPreBattlePreview", D(
+                "遇到目标弹出「是否挑战」确认窗口时，提前显示模拟开战属性后的胜率预估；若遮挡左侧怪物属性信息可关闭。",
+                "遇到目標彈出「是否挑戰」確認視窗時，提前顯示模擬開戰屬性後的勝率預估；若遮擋左側怪物屬性資訊可關閉。",
+                "Show simulated pre-battle combat odds on the challenge confirmation screen before confirming; turn off if it overlaps target stats on the left.",
+                "戦闘確認（挑戦選択）画面で交戦時ステータスを反映した事前勝率を表示します。左側のモンスター情報と重なる場合はオフにしてください。"));
             changed |= config.Describe("PopupNotification", D(
                 "用游戏内通知显示战斗结论。",
                 "用遊戲內通知顯示戰鬥結論。",

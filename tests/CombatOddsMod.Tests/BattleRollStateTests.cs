@@ -88,33 +88,173 @@ namespace CombatOddsMod.Tests
         }
 
         [Fact]
-        public void ChallengePreviewMode_TransitionsCleanlyAcrossSteps()
+        public void SimulatePreBattle_Hero307WithBothScopesMatchesReplayNumbers()
         {
+            // 对拍真实回放 1796960978487486 F3510：
+            // 希罗(307)面板 26 攻，持有普通瞄具(50052) + 鹰眼瞄具(50044)，打带【不正确】(3071402) 0 标记怪物：
+            // 进战先上 2 层标记 → 鹰眼 +4、希罗 +2 → 模拟进战攻击 32 攻，附加 2 层标记！
+            var sim = BattleRollState.SimulatePreBattle(new PreBattleSimInput
+            {
+                AttackerPanelAtk = 26,
+                AttackerHeroId = BattleRollState.Hero307Id,
+                AttackerIsMonster = false,
+                DefenderIsMonster = true,
+                DefenderMarkLayers = 0,
+                HasNormalScope = true,
+                HasHawkScope = true,
+                DefenderHasHero307PveMark = true,
+            });
+
+            Assert.Equal(32, sim.SimulatedAtk);
+            Assert.Equal(2, sim.ExtraMarkLayers);
+            Assert.Contains("瞄具+2标记", sim.BonusItems);
+            Assert.Contains("鹰眼+4", sim.BonusItems);
+            Assert.Contains("不正确+2", sim.BonusItems);
+        }
+
+        [Fact]
+        public void SimulatePreBattle_HandlesSportBandTeaCakeNadisAdrenalineAndChaoFan()
+        {
+            // 娜蒂斯(116) 满手牌差 + 运动手环 + 佐茶蛋糕打茶壶 + 肾上腺素低血禁反击
+            var sim = BattleRollState.SimulatePreBattle(new PreBattleSimInput
+            {
+                AttackerPanelAtk = 5,
+                AttackerHeroId = BattleRollState.NadisHeroId,
+                AttackerHp = 4,
+                AttackerMaxHp = 10,
+                AttackerHandCount = 5,
+                DefenderHeroId = BattleRollState.MagicTeapotMonsterId,
+                DefenderIsMonster = true,
+                DefenderMoveSpeedAffected = true,
+                HasSportBand = true,
+                HasTeaCake = true,
+                HasAdrenalineHigh = true,
+            });
+
+            // 5 + 4(运动手环) + 1(佐茶蛋糕) + 3(威压上限3) = 13，且触发肾上腺素无法反击
+            Assert.Equal(13, sim.SimulatedAtk);
+            Assert.True(sim.CannotFightBack);
+
+            // 带粉丝 debuff 怪物攻击超天酱(301) → 攻击 -1
+            var fanSim = BattleRollState.SimulatePreBattle(new PreBattleSimInput
+            {
+                AttackerPanelAtk = 6,
+                AttackerIsMonster = true,
+                DefenderHeroId = BattleRollState.ChaoTianJiangHeroId,
+                AttackerHasChaoFanDebuff = true,
+            });
+            Assert.Equal(5, fanSim.SimulatedAtk);
+            Assert.Contains("粉丝-1", fanSim.BonusItems);
+        }
+
+        [Fact]
+        public void MosesMarkDetection_IdentifiesMonsterAttackingMosesAndMosesAttackingMonster()
+        {
+            Assert.True(BattleRollState.IsMonsterWithMosesMarkAttackingMoses(
+                attackerIsMonster: true, defenderHeroId: CombatMath.MosesHeroId, attackerHasMosesPveFlaw: true));
+            Assert.False(BattleRollState.IsMonsterWithMosesMarkAttackingMoses(
+                attackerIsMonster: true, defenderHeroId: 102, attackerHasMosesPveFlaw: true));
+            Assert.False(BattleRollState.IsMonsterWithMosesMarkAttackingMoses(
+                attackerIsMonster: true, defenderHeroId: CombatMath.MosesHeroId, attackerHasMosesPveFlaw: false));
+
+            Assert.True(BattleRollState.IsMosesAttackingMonsterWithMosesMark(
+                attackerHeroId: CombatMath.MosesHeroId, defenderIsMonster: true, defenderHasMosesPveFlaw: true));
+            Assert.False(BattleRollState.IsMosesAttackingMonsterWithMosesMark(
+                attackerHeroId: 102, defenderIsMonster: true, defenderHasMosesPveFlaw: true));
+        }
+
+        [Fact]
+        public void SimulatePreBattle_BonnieWithScopesMatchesReplayNumbers()
+        {
+            // 对拍真实回放 1797323479784228 F3035：
+            // 邦妮(127)面板 12 攻，持有普通瞄具(50052) + 鹰眼瞄具(50044)，打 0 标记怪物：
+            // 进战先上 2 层标记 → 鹰眼 +4、邦妮标记 +3 → 模拟进战攻击 19 攻，附加 2 层标记。
+            var sim = BattleRollState.SimulatePreBattle(new PreBattleSimInput
+            {
+                AttackerPanelAtk = 12,
+                AttackerHeroId = BattleRollState.BonnieHeroId,
+                AttackerIsMonster = false,
+                DefenderIsMonster = true,
+                DefenderMarkLayers = 0,
+                HasNormalScope = true,
+                HasHawkScope = true,
+            });
+
+            Assert.Equal(19, sim.SimulatedAtk);
+            Assert.Equal(2, sim.ExtraMarkLayers);
+            Assert.Contains("瞄具+2标记", sim.BonusItems);
+            Assert.Contains("鹰眼+4", sim.BonusItems);
+            Assert.Contains("邦妮标记+3", sim.BonusItems);
+
+            // 邦妮无瞄具打 0 标记怪不触发 +3；打已有 1 层标记怪触发 +3（对应回放 F338/F355）
+            var unmarked = BattleRollState.SimulatePreBattle(new PreBattleSimInput
+            {
+                AttackerPanelAtk = 2,
+                AttackerHeroId = BattleRollState.BonnieHeroId,
+                DefenderIsMonster = true,
+                DefenderMarkLayers = 0,
+            });
+            Assert.Equal(2, unmarked.SimulatedAtk);
+
+            var marked = BattleRollState.SimulatePreBattle(new PreBattleSimInput
+            {
+                AttackerPanelAtk = 2,
+                AttackerHeroId = BattleRollState.BonnieHeroId,
+                DefenderIsMonster = true,
+                DefenderMarkLayers = 1,
+            });
+            Assert.Equal(5, marked.SimulatedAtk);
+            Assert.Contains("邦妮标记+3", marked.BonusItems);
+        }
+
+        [Fact]
+        public void PreviewDodgeCardOdds_RespectsAttackerPvpFlawCap()
+        {
+            // 闪避反击(+2) 面对 10 攻必致命攻击，攻方带摩西 PVP 破绽（攻骰 1..3）：
+            // a=1 -> 100%(6/6), a=2 -> 100%(6/6), a=3 -> 5/6；平均存活率 = (1 + 1 + 5/6) / 3 = 17/18。
+            double survive = CombatMath.PreviewDodgeCardOdds(
+                cardDodgeBonus: 2,
+                existingDodgeBonus: 0,
+                minAtkRange: 10,
+                maxAtkRange: 10,
+                targetHp: 5,
+                judgeFaces: 6,
+                attackerJudgeFaces: 3);
+            Assert.Equal(17.0 / 18.0, survive, 10);
+        }
+
+        [Fact]
+        public void ChallengePreviewMode_RespectsToggleAndTransitionsCleanlyAcrossSteps()
+        {
+            // 关闭开关时即使在 STEP_CHALLENGE 也必须清理隐藏
+            Assert.Equal(ChallengePreviewMode.Clear,
+                BattleRollState.ResolveChallengePreviewMode(previewEnabled: false, hasActiveBattle: false, fightWindowShowing: true, fightStep: 1, challengeWindowHiddenByUser: false));
+
             // 队友/自己未确认战斗（STEP_CHALLENGE=1）→ 展示预览
             Assert.Equal(ChallengePreviewMode.Show,
-                BattleRollState.ResolveChallengePreviewMode(hasActiveBattle: false, fightWindowShowing: true, fightStep: 1, challengeWindowHiddenByUser: false));
+                BattleRollState.ResolveChallengePreviewMode(previewEnabled: true, hasActiveBattle: false, fightWindowShowing: true, fightStep: 1, challengeWindowHiddenByUser: false));
 
             // 玩家点「隐藏窗口看棋盘」→ 临时隐藏覆层
             Assert.Equal(ChallengePreviewMode.HideTemporarily,
-                BattleRollState.ResolveChallengePreviewMode(hasActiveBattle: false, fightWindowShowing: true, fightStep: 1, challengeWindowHiddenByUser: true));
+                BattleRollState.ResolveChallengePreviewMode(previewEnabled: true, hasActiveBattle: false, fightWindowShowing: true, fightStep: 1, challengeWindowHiddenByUser: true));
 
             // 点「战斗」后进入开场动画（STEP_SHOWTIME=2）→ 保持已有预览直到首帧 BattleS2C
             Assert.Equal(ChallengePreviewMode.Hold,
-                BattleRollState.ResolveChallengePreviewMode(hasActiveBattle: false, fightWindowShowing: true, fightStep: 2, challengeWindowHiddenByUser: false));
+                BattleRollState.ResolveChallengePreviewMode(previewEnabled: true, hasActiveBattle: false, fightWindowShowing: true, fightStep: 2, challengeWindowHiddenByUser: false));
 
             // 收到正式 BattleS2C 后 → 退出预览，由正式战斗接管
             Assert.Equal(ChallengePreviewMode.Clear,
-                BattleRollState.ResolveChallengePreviewMode(hasActiveBattle: true, fightWindowShowing: true, fightStep: 1, challengeWindowHiddenByUser: false));
+                BattleRollState.ResolveChallengePreviewMode(previewEnabled: true, hasActiveBattle: true, fightWindowShowing: true, fightStep: 1, challengeWindowHiddenByUser: false));
 
             // 点「离开」关闭窗口 → 清空预览
             Assert.Equal(ChallengePreviewMode.Clear,
-                BattleRollState.ResolveChallengePreviewMode(hasActiveBattle: false, fightWindowShowing: false, fightStep: 1, challengeWindowHiddenByUser: false));
+                BattleRollState.ResolveChallengePreviewMode(previewEnabled: true, hasActiveBattle: false, fightWindowShowing: false, fightStep: 1, challengeWindowHiddenByUser: false));
 
             // 战斗结算（STEP_RESULT=6）或无步骤（0）→ 清空预览
             Assert.Equal(ChallengePreviewMode.Clear,
-                BattleRollState.ResolveChallengePreviewMode(hasActiveBattle: false, fightWindowShowing: true, fightStep: 6, challengeWindowHiddenByUser: false));
+                BattleRollState.ResolveChallengePreviewMode(previewEnabled: true, hasActiveBattle: false, fightWindowShowing: true, fightStep: 6, challengeWindowHiddenByUser: false));
             Assert.Equal(ChallengePreviewMode.Clear,
-                BattleRollState.ResolveChallengePreviewMode(hasActiveBattle: false, fightWindowShowing: true, fightStep: 0, challengeWindowHiddenByUser: false));
+                BattleRollState.ResolveChallengePreviewMode(previewEnabled: true, hasActiveBattle: false, fightWindowShowing: true, fightStep: 0, challengeWindowHiddenByUser: false));
         }
     }
 }
