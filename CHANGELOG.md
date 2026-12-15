@@ -2,6 +2,19 @@
 
 欢迎您使用 **CesiumLoader** 模组加载器，衷心感谢您的信任与支持！如果您在游戏或模组加载过程中遇到任何异常、兼容问题或有改进建议，非常欢迎前往 [GitHub Issues](https://github.com/higashitaniyume/CesiumLoader/issues) 反馈，也可以加入企鹅群 **1078464597**（[点击加群](https://qm.qq.com/cgi-bin/qm/qr?k=tYrqev4U2Xr2PPAA4EkILA0NKmP3zgeU&jump_from=webapi&authKey=jHiIqsg0jEV53dBtQ9V3qXohKKHwLDGmfWprcrg7gueM9pU9iz+ST/QHR6d1j3wa)）或 [Discord 频道](https://discord.gg/SZaYSwGX94) 与我们联系交流，我们会认真倾听并尽力协助处理。
 
+## [4.4.4] - 2026-12-15
+
+### 内置模组
+
+- `CombatOddsMod`（`3.0.5`）战斗胜率显示与投骰同步修复：
+  - 新增确认战斗弹窗（`STEP_CHALLENGE`）开战前胜率预估：自己或队友踩到目标尚未点击「战斗」确认时，即基于双方实时面板攻防、条件筹码加攻（星币锤、满血美工刀及对怪手电筒）、实时血量与 Buff/照追击/怪物击杀星币显示胜率预估，并同步输出至 `BattleOddsFeed`；隐藏窗口看棋盘时自动暂隐，点击「离开」关窗后立刻清空，确认开战后无缝过渡至正式战斗读数。
+  - 修复 `BattleS2C` 早于 `FightWindow` 打开到达时覆盖层首帧漏显的问题，窗口可见后自动挂载覆层。
+  - 修复攻方比骰点动画期间因 `BattleThrowDiceS2C` 早于 `BattleS2C` 到达而误用未加骰点的旧快照按 0 骰点计算、导致击杀率骤降后再回弹的问题：正数骰点待 `BattleS2C` 同步最终攻击后再切换为已投骰状态，投骰动画期间保持期望分布计算（同时保留摩西【破绽】有效 0 点的即时识别）。
+
+### 独立工坊模组
+
+- `McpBridgeMod`（`2.2.0`）补全卡牌、角色技能、怪物、筹码与 Buff 描述信息，并新增 `aptmcp_lookup` 查询工具。
+
 ## [4.4.3] - 2026-12-14
 
 ### 原生崩溃转储与看门狗
