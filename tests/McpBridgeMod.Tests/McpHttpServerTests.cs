@@ -139,7 +139,7 @@ namespace AstralParty.Toys.MCP.Mod.Tests
             {
                 Assert.True(healthDoc.RootElement.GetProperty("ok").GetBoolean());
                 Assert.Equal("streamable-http", healthDoc.RootElement.GetProperty("transport").GetString());
-                Assert.Equal(49, healthDoc.RootElement.GetProperty("tools").GetInt32());
+                Assert.Equal(50, healthDoc.RootElement.GetProperty("tools").GetInt32());
             }
 
             // 2. POST /mcp initialize
@@ -170,13 +170,13 @@ namespace AstralParty.Toys.MCP.Mod.Tests
             var notifyResp = await http.SendAsync(notifyMsg);
             Assert.Equal(HttpStatusCode.Accepted, notifyResp.StatusCode);
 
-            // 4. tools/list -> 49 个工具与完整 schema/annotations
+            // 4. tools/list -> 50 个工具与完整 schema/annotations
             var listResp = await http.PostAsync(host.Server.McpUrl,
                 new StringContent("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/list\"}", Encoding.UTF8, "application/json"));
             using (var doc = JsonDocument.Parse(await listResp.Content.ReadAsStringAsync()))
             {
                 var tools = doc.RootElement.GetProperty("result").GetProperty("tools");
-                Assert.Equal(49, tools.GetArrayLength());
+                Assert.Equal(50, tools.GetArrayLength());
             }
 
             // 5. 默认只读时调用对局动作应返回 isError=true + rejected
@@ -442,6 +442,33 @@ namespace AstralParty.Toys.MCP.Mod.Tests
 
             var all = journal.RecentEventLines(500);
             Assert.Equal(500, all.Count);
+        }
+
+        [Fact]
+        public async Task LookupTool_只读模式下放行且校验必填参数()
+        {
+            using var host = new RunningServer();
+            using var http = new HttpClient();
+
+            // 缺少 id/ids 时直接返回参数错误
+            var badResp = await http.PostAsync(host.Server.McpUrl,
+                new StringContent("{\"jsonrpc\":\"2.0\",\"id\":10,\"method\":\"tools/call\",\"params\":{\"name\":\"aptmcp_lookup\",\"arguments\":{\"kind\":\"card\"}}}", Encoding.UTF8, "application/json"));
+            using (var doc = JsonDocument.Parse(await badResp.Content.ReadAsStringAsync()))
+            {
+                var res = doc.RootElement.GetProperty("result");
+                Assert.True(res.GetProperty("isError").GetBoolean());
+                Assert.Contains("id", res.GetProperty("content")[0].GetProperty("text").GetString());
+            }
+
+            // 完整参数在默认只读模式下也放行
+            var okResp = await http.PostAsync(host.Server.McpUrl,
+                new StringContent("{\"jsonrpc\":\"2.0\",\"id\":11,\"method\":\"tools/call\",\"params\":{\"name\":\"aptmcp_lookup\",\"arguments\":{\"kind\":\"monster\",\"id\":1071}}}", Encoding.UTF8, "application/json"));
+            using (var doc = JsonDocument.Parse(await okResp.Content.ReadAsStringAsync()))
+            {
+                var res = doc.RootElement.GetProperty("result");
+                Assert.False(res.GetProperty("isError").GetBoolean());
+                Assert.Contains("lookup", res.GetProperty("content")[0].GetProperty("text").GetString());
+            }
         }
 
         private static async Task<string> SendRawTcpAsync(int port, string payload)

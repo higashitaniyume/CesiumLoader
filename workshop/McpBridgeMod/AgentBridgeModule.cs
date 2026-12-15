@@ -36,7 +36,7 @@ namespace McpBridgeMod
     /// </summary>
     public sealed class AgentBridgeModule : ModBase, IMcpToolRuntime
     {
-        private const string ModVersion = "2.1.1";
+        private const string ModVersion = "2.2.0";
 
         private BridgeSettings _settings;
         private BridgeJournal _journal;

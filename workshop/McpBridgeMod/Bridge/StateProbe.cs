@@ -77,6 +77,19 @@ namespace AstralParty.Toys.MCP.Mod.Bridge
                         u.Gold = Players.Gold(r.Id);
                         u.HandCount = Players.HandCount(r.Id);
                     }
+                    int charId;
+                    string charName;
+                    string unitDesc;
+                    List<AgentUnitSkill> unitSkills;
+                    List<AgentBuff> unitBuffs;
+                    if (GameDescriptionProbe.TryReadUnitDetails(r.Id, out charId, out charName, out unitDesc, out unitSkills, out unitBuffs))
+                    {
+                        u.CharacterId = charId;
+                        u.CharacterName = charName;
+                        u.Description = unitDesc;
+                        u.Skills = unitSkills;
+                        u.Buffs = unitBuffs;
+                    }
                     st.Units.Add(u);
                     if (r.IsSelf && SelfId == 0) SelfId = r.Id;
                 }
@@ -132,6 +145,7 @@ namespace AstralParty.Toys.MCP.Mod.Bridge
                     if (c == null) continue;
                     string name = null;
                     try { name = Names.Card(c.CardId); } catch { }
+                    string desc = GameDescriptionProbe.ResolveCardDescription(SelfId, c.CardId, c);
                     string cardType;
                     string effectType;
                     int? battleCost;
@@ -141,6 +155,7 @@ namespace AstralParty.Toys.MCP.Mod.Bridge
                         Guid = c.Guid,
                         CardId = c.CardId,
                         Name = name,
+                        Description = desc,
                         CardType = cardType,
                         EffectType = effectType,
                         IsTemp = c.IsTemp,
@@ -162,7 +177,17 @@ namespace AstralParty.Toys.MCP.Mod.Bridge
                 for (int i = 0; i < buffs.Count; i++)
                 {
                     var b = buffs[i];
-                    st.SelfBuffs.Add(new AgentBuff { BuffId = b.BuffId, Layers = b.Layers, KeepRound = b.KeepRound });
+                    string bName;
+                    string bDesc;
+                    GameDescriptionProbe.TryResolveBuffInfo(b.BuffId, out bName, out bDesc);
+                    st.SelfBuffs.Add(new AgentBuff
+                    {
+                        BuffId = b.BuffId,
+                        Name = bName,
+                        Description = bDesc,
+                        Layers = b.Layers,
+                        KeepRound = b.KeepRound
+                    });
                 }
             }
             catch { }
@@ -262,7 +287,61 @@ namespace AstralParty.Toys.MCP.Mod.Bridge
             if (_tracker.WindowKind == AgentPendingKind.StopOrContinue)
                 _tracker.SetStandLand(GameProbe.SelfStandLand());
 
-            st.Pending = _tracker.Build(SelfId, canThrowDice, activeThrowSn, now, DeadlineProbe.RemainingMs, ResolveName, GameProbe.IsSnFinished);
+            st.Pending = _tracker.Build(
+                SelfId,
+                canThrowDice,
+                activeThrowSn,
+                now,
+                DeadlineProbe.RemainingMs,
+                ResolveName,
+                GameProbe.IsSnFinished,
+                (kind, id) => ResolveDescription(SelfId, kind, id));
+        }
+
+        /// <summary>候选项说明解析（纯展示/决策辅助，读不到返回 null）。</summary>
+        public static string ResolveDescription(long selfId, string kind, long id)
+        {
+            if (id == 0) return null;
+            try
+            {
+                switch (kind)
+                {
+                    case "relic":
+                        return id > 0 && id <= int.MaxValue ? GameDescriptionProbe.ResolveRelicDescription((int)id) : null;
+                    case "divination":
+                        return id > 0 && id <= int.MaxValue ? GameDescriptionProbe.ResolveDivinationDescription((int)id) : null;
+                    case "event":
+                        return id > 0 && id <= int.MaxValue ? GameDescriptionProbe.ResolveEventDescription((int)id) : null;
+                    case "shopCard":
+                    case "rewardCard":
+                    case "card":
+                        return id > 0 && id <= int.MaxValue ? GameDescriptionProbe.ResolveCardDescription(selfId, (int)id, null) : null;
+                    case "handCard":
+                        {
+                            try
+                            {
+                                var hand = Players.MyHandCards();
+                                if (hand != null)
+                                {
+                                    for (int i = 0; i < hand.Count; i++)
+                                    {
+                                        if (hand[i] != null && hand[i].Guid == id)
+                                            return GameDescriptionProbe.ResolveCardDescription(selfId, hand[i].CardId, hand[i]);
+                                    }
+                                }
+                            }
+                            catch { }
+                            return null;
+                        }
+                    case "monster":
+                        return GameDescriptionProbe.ResolveUnitCandidateSummary(id, isMonsterHint: true);
+                    case "player":
+                        return GameDescriptionProbe.ResolveUnitCandidateSummary(id, isMonsterHint: false);
+                    default:
+                        return null;
+                }
+            }
+            catch { return null; }
         }
 
         /// <summary>候选项显示名解析(纯展示用, 读不到就退回 #id)。</summary>

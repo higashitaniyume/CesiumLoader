@@ -11,7 +11,7 @@ using CesiumLoader.SDK.Speed;
 //   FileWrite     —— 写自己的 config.json;
 //   FileSystem    —— 写轻量端点发现文件(%LocalAppData%\AstralParty_ModLoader\agent\endpoints\<pid>.json)、
 //                    读取加载器日志(aptmcp_dev_logs)及可选旧版文件通道。
-[assembly: ModManifest("AstralParty.Toys MCP 服务", "2.1.1", "CesiumLoader",
+[assembly: ModManifest("AstralParty.Toys MCP 服务", "2.2.0", "CesiumLoader",
     "在游戏进程内直接提供本机 Streamable HTTP MCP 服务(http://127.0.0.1:24810/mcp)，无需外部 MCP 进程即可让 AI agent 观测/接管对局与执行开发诊断（默认只读，enableActions=false）",
     Permissions = ModPermission.ReadGameState | ModPermission.GameActions | ModPermission.SpeedHack | ModPermission.FileWrite | ModPermission.FileSystem,
     SdkVersion = "4.4.0",

@@ -32,6 +32,7 @@
   <ItemGroup>
     <Compile Include="..\..\workshop\McpBridgeMod\Shared\AgentBridgeLayout.cs" Link="Bridge\AgentBridgeLayout.cs" />
     <Compile Include="..\..\workshop\McpBridgeMod\Bridge\AgentStateModels.cs" Link="Bridge\AgentStateModels.cs" />
+    <Compile Include="..\..\workshop\McpBridgeMod\Bridge\DescriptionText.cs" Link="Bridge\DescriptionText.cs" />
     <Compile Include="..\..\workshop\McpBridgeMod\Bridge\PendingTracker.cs" Link="Bridge\PendingTracker.cs" />
     <Compile Include="..\..\workshop\McpBridgeMod\Bridge\PendingTracker.Queries.cs" Link="Bridge\PendingTracker.Queries.cs" />
     <Compile Include="..\..\workshop\McpBridgeMod\Bridge\PendingTracker.Offers.cs" Link="Bridge\PendingTracker.Offers.cs" />

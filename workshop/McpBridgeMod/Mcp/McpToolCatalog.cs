@@ -100,14 +100,14 @@ namespace AstralParty.Toys.MCP.Mod.Mcp
     }
 
     /// <summary>
-    /// 游戏内直出 MCP 服务的全部 49 个工具目录（唯一数据源）。
-    /// 涵盖 5 个观测工具 + 10 个回合/移动/技能/战斗/手牌/弹窗工具 + 12 个筹码/商店/选卡工具
+    /// 游戏内直出 MCP 服务的全部 50 个工具目录（唯一数据源）。
+    /// 涵盖 6 个观测/查询工具 + 10 个回合/移动/技能/战斗/手牌/弹窗工具 + 12 个筹码/商店/选卡工具
     /// + 14 个地块事件工具 + 4 个变速/控制开关工具 + 4 个开发态只读诊断工具。
     /// </summary>
     internal static class McpToolCatalog
     {
         public const string ServerName = "astralparty-toys-mcp";
-        public const string ServerVersion = "2.1.1";
+        public const string ServerVersion = "2.2.0";
 
         public const string ServerInstructions =
             "《吉星派对 / Astral Party》游戏内直出 Streamable HTTP MCP 服务(派对模式, 服务器权威)。\n" +
@@ -124,10 +124,10 @@ namespace AstralParty.Toys.MCP.Mod.Mcp
             "       aptmcp_select_mechanism / aptmcp_hospital_check / aptmcp_battery_pick / aptmcp_divination_pick /\n" +
             "       aptmcp_gamble_guess / aptmcp_gamble_dice / aptmcp_lottery_pick / aptmcp_pursue_player /\n" +
             "       aptmcp_assist_vote_select / aptmcp_assist_vote_sure / aptmcp_shop_buy / aptmcp_buy_relic / aptmcp_atm_transfer …\n" +
-            "       (pending.Options 里会列出本窗口可用的操作);\n" +
-            "  4) 重复 2-3。需要手牌/场上数值/技能冷却时用 aptmcp_state; 想复盘刚发生了什么用 aptmcp_events / aptmcp_actions。\n" +
+            "       (pending.Options 里会列出本窗口可用的操作，候选卡牌/筹码/事件/占卜/怪物已附带效果描述);\n" +
+            "  4) 重复 2-3。需要手牌/场上单位技能与怪物描述/Buff 说明时用 aptmcp_state; 需要按 ID 查任意卡牌/技能/怪物/筹码/Buff/事件/占卜说明用 aptmcp_lookup; 想复盘刚发生了什么用 aptmcp_events / aptmcp_actions。\n" +
             "注意:\n" +
-            "  - 默认只读(enableActions=false), 仅放行观测与开发诊断工具; 如需执行对局动作或关闭弹窗需先由 aptmcp_control 或 config.json 开启;\n" +
+            "  - 默认只读(enableActions=false), 仅放行观测、词条查询与开发诊断工具; 如需执行对局动作或关闭弹窗需先由 aptmcp_control 或 config.json 开启;\n" +
             "  - 桥接只发\"和玩家手动点 UI 完全相同\"的 C2S 请求, 不修改内存、不伪造结果, 服务器照常校验;\n" +
             "  - 战斗类窗口都有倒计时(10/20/40 秒), **超时会被服务器按默认值代答** —— 别拖到超时;\n" +
             "  - 要立刻停手用 aptmcp_emergency_stop。";
@@ -200,16 +200,23 @@ namespace AstralParty.Toys.MCP.Mod.Mcp
         {
             return new[]
             {
-                // ==================== 只读观测 (5) ====================
+                // ==================== 只读观测与词条查询 (6) ====================
                 Read("aptmcp_status", "桥接状态",
                     "检查游戏内 MCP 服务运行状态、当前场景/房间/战斗、三个安全开关以及此刻待响应的窗口摘要。**每次接管前先调它**。"),
 
                 Read("aptmcp_state", "完整局面快照",
-                    "按需在游戏主线程采集完整局面快照 JSON: 自己(星币/手牌数)、全体单位(玩家+怪物: 攻/防/血/星币)、自己的手牌(CardId/Guid/CardType/EffectType；仅战斗牌有 BattleCost，效果牌无费用为 null)、本回合效果牌出牌次数限制(EffectCardQuota)、自己的 buff、当前待响应窗口、最近原始动作。"),
+                    "按需在游戏主线程采集完整局面快照 JSON: 自己(星币/手牌数)、主动技能(含描述与 CD)、全体单位(玩家+怪物: 攻/防/血/星币/机制描述/技能列表及描述/Buff 及描述)、自己的手牌(CardId/Guid/Name/Description/CardType/EffectType；仅战斗牌有 BattleCost，效果牌无费用为 null)、本回合效果牌出牌次数限制(EffectCardQuota)、自己的 buff(含名称与描述)、当前待响应窗口(含候选描述)、最近原始动作。"),
 
                 Read("aptmcp_pending", "等我响应的窗口",
-                    "只取\"现在服务器在等我做什么\"(kind/候选/sn/已等待多久/可用操作), 可带 waitMs 事件驱动长轮询等待窗口出现或变化。轮到你时通常第一步就调它。",
+                    "只取\"现在服务器在等我做什么\"(kind/候选及效果描述/技能说明/sn/已等待多久/可用操作), 可带 waitMs 事件驱动长轮询等待窗口出现或变化。轮到你时通常第一步就调它。",
                     P("waitMs", "integer", "非 0 时长轮询等待, 直到窗口出现/变化或超时(毫秒, 上限 60000)")),
+
+                Read("aptmcp_lookup", "查询卡牌/技能/怪物/筹码等描述",
+                    "按配置 ID 从游戏本地配置表只读查询名称、属性与效果描述（自动清理富文本并按当前难度展开数值，enableActions=false 时也可用）。适合查阅事件流里出现的未知卡牌/Buff/筹码，或提前查看怪物/角色技能。",
+                    P("kind", "string", "查询类型（必填）: card / skill / relic / buff / monster / hero / event / divination"),
+                    P("id", "integer", "单个配置 ID（与 ids 二选一）"),
+                    P("ids", "array", "批量查询配置 ID 列表（最多 50 个）", "integer"),
+                    P("difficulty", "integer", "可选: 指定 PVE 难度（用于怪物属性与技能血量缩放，默认取当前房间难度）")),
 
                 Read("aptmcp_events", "事件流(尾部)",
                     "从内存环形缓冲读取 SDK 强类型事件的最后 N 条(CardUsed/EffectCardUsed/QuickCardUsed/DiceResult/Move/BattleDice/RelicCandidates/RelicSelected/ShopCandidates/RewardCardSelected/HandChanged/RelicsSynced/BattleUpdate/SceneLoaded)。",

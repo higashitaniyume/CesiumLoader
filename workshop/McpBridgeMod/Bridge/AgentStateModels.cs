@@ -84,6 +84,10 @@ namespace AstralParty.Toys.MCP.Mod.Bridge
     {
         public long Id;
         public string Name;
+        /// <summary>角色/怪物配置 id（HeroId / MonsterId；未知为 0）。</summary>
+        public int CharacterId;
+        /// <summary>角色/怪物配置名（用于区分玩家昵称与所选角色/怪物名）。</summary>
+        public string CharacterName;
         public bool IsSelf;
         public bool IsMonster;
         public bool IsBot;
@@ -93,6 +97,23 @@ namespace AstralParty.Toys.MCP.Mod.Bridge
         public int MaxHp;
         public int Gold;
         public int HandCount;
+        /// <summary>怪物/角色机制说明（来自配置表 MechanismID / BiographyID，已清理富文本）。</summary>
+        public string Description;
+        /// <summary>该单位的主动/被动/突破技能及描述列表（按当前 PVE 难度解析）。</summary>
+        public List<AgentUnitSkill> Skills;
+        /// <summary>该单位当前身上的 Buff 及描述列表。</summary>
+        public List<AgentBuff> Buffs;
+    }
+
+    /// <summary>单位（玩家角色或怪物）的一项技能说明。</summary>
+    public sealed class AgentUnitSkill
+    {
+        public int SkillId;
+        public string Name;
+        /// <summary>Active / Passive / Talent</summary>
+        public string Type;
+        public int Cooldown;
+        public string Description;
     }
 
     /// <summary>手牌(只有自己的能看到; 队友手牌被服务器掩码)。</summary>
@@ -103,6 +124,8 @@ namespace AstralParty.Toys.MCP.Mod.Bridge
         /// <summary>卡牌配置 id。</summary>
         public int CardId;
         public string Name;
+        /// <summary>卡牌效果描述（包含当前属性加成替换并已清理富文本标签）。</summary>
+        public string Description;
         /// <summary>卡牌大类(Attack / Defend / Effect / Counter / Build 等；未知为 null)。</summary>
         public string CardType;
         /// <summary>卡牌子类型(Attack / Defense / Dodge / Direct / Reply / Quick / Trap / Normal / Choose 等；未知为 null)。</summary>
@@ -162,6 +185,8 @@ namespace AstralParty.Toys.MCP.Mod.Bridge
     public sealed class AgentBuff
     {
         public int BuffId;
+        public string Name;
+        public string Description;
         public int Layers;
         public int KeepRound;
     }
@@ -171,6 +196,7 @@ namespace AstralParty.Toys.MCP.Mod.Bridge
     {
         public int SkillId;
         public string Name;
+        public string Description;
         public int Cooldown;
         /// <summary>客户端 <c>Skill.SkillUsable(selfId)</c> 判定结果。</summary>
         public bool Usable;
@@ -197,7 +223,9 @@ namespace AstralParty.Toys.MCP.Mod.Bridge
         /// <summary>候选 id 的 64 位版本(怪物/玩家 id 走这个; 其余为 0)。</summary>
         public long LongId;
         public string Name;
-        /// <summary>relic | rewardCard | shopCard | card | land | player</summary>
+        /// <summary>候选项的效果/机制说明（卡牌、筹码、事件、占卜、怪物、英雄等；无说明为 null）。</summary>
+        public string Description;
+        /// <summary>relic | rewardCard | shopCard | card | land | player | monster | event | divination</summary>
         public string Kind;
         /// <summary>商店卡价格(其他类型为 0)。</summary>
         public int Price;
@@ -238,6 +266,10 @@ namespace AstralParty.Toys.MCP.Mod.Bridge
         public string Land;
         /// <summary>5323 商人买卡: 要买的卡牌配置 id(客户端窗口其实不展示, 只给 agent 做参考)。</summary>
         public long VendorCardId;
+        /// <summary>5323 商人买卡: 卡牌名称。</summary>
+        public string VendorCardName;
+        /// <summary>5323 商人买卡: 卡牌效果描述。</summary>
+        public string VendorCardDescription;
         /// <summary>5323 商人买卡: 价格(星币)。</summary>
         public int VendorPrice;
         /// <summary>5067 控制移动卡选点: 可选点数上限(应答 Point ∈ 1..MaxPoint)。</summary>
@@ -264,6 +296,10 @@ namespace AstralParty.Toys.MCP.Mod.Bridge
         public long QuickPrevPlayerId;
         /// <summary>5073 跟牌窗口: 触发跟牌的卡牌 id。</summary>
         public int QuickPrevCardId;
+        /// <summary>5073 跟牌窗口: 触发跟牌的卡牌名称。</summary>
+        public string QuickPrevCardName;
+        /// <summary>5073 跟牌窗口: 触发跟牌的卡牌效果描述。</summary>
+        public string QuickPrevCardDescription;
         /// <summary>阻塞性模态弹窗(Kind=messageBox 时有值)。</summary>
         public AgentDialogState Dialog;
         /// <summary>可用来应答它的工具名(自解释, 让 agent 不必猜)。</summary>

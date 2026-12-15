@@ -361,10 +361,14 @@ namespace AstralParty.Toys.MCP.Mod.Bridge
             string name = null;
             try { name = Names.Skill(skillId, withId: false); } catch { }
 
+            string desc = null;
+            try { desc = GameDescriptionProbe.ResolveSkillDescription(skillId, isMonster: false); } catch { }
+
             skillState = new AgentSkillState
             {
                 SkillId = skillId,
                 Name = name,
+                Description = desc,
                 Cooldown = cd,
                 Usable = usable,
                 NotUseSkill = notUseSkill

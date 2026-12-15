@@ -15,7 +15,7 @@ namespace AstralParty.Toys.MCP.Mod.Bridge
             Func<string, long, long> remainingOf,
             Func<string, int, string> nameOf)
         {
-            return Build(selfId, canThrowDice, currentSn, nowMs, remainingOf, nameOf, null);
+            return Build(selfId, canThrowDice, currentSn, nowMs, remainingOf, nameOf, null, null);
         }
 
         public AgentPending Build(
@@ -25,7 +25,8 @@ namespace AstralParty.Toys.MCP.Mod.Bridge
             long nowMs,
             Func<string, long, long> remainingOf,
             Func<string, int, string> nameOf,
-            Func<long, bool> isSnFinished)
+            Func<long, bool> isSnFinished,
+            Func<string, long, string> descOf = null)
         {
             var p = new AgentPending();
 
@@ -120,6 +121,11 @@ namespace AstralParty.Toys.MCP.Mod.Bridge
                 p.IsAttacker = w.IsAttacker;
                 p.Land = w.Land;
                 p.VendorCardId = w.VendorCardId;
+                if (w.VendorCardId > 0 && w.VendorCardId <= int.MaxValue)
+                {
+                    if (nameOf != null) p.VendorCardName = nameOf("card", (int)w.VendorCardId);
+                    if (descOf != null) p.VendorCardDescription = descOf("card", w.VendorCardId);
+                }
                 p.VendorPrice = w.VendorPrice;
                 p.MaxPoint = w.MaxPoint;
                 p.TargetNum = w.TargetNum;
@@ -128,7 +134,12 @@ namespace AstralParty.Toys.MCP.Mod.Bridge
                 p.BetGold = w.BetGold;
                 p.QuickPrevPlayerId = w.QuickPrevPlayerId;
                 p.QuickPrevCardId = w.QuickPrevCardId;
-                FillCandidates(p, w, nameOf);
+                if (w.QuickPrevCardId > 0)
+                {
+                    if (nameOf != null) p.QuickPrevCardName = nameOf("card", w.QuickPrevCardId);
+                    if (descOf != null) p.QuickPrevCardDescription = descOf("card", w.QuickPrevCardId);
+                }
+                FillCandidates(p, w, nameOf, descOf);
                 FillOptions(p, w, moveLands, usable, currentSn);
                 FillDeadline(p, nowMs, remainingOf, w.Sn);
                 return p;
@@ -178,7 +189,13 @@ namespace AstralParty.Toys.MCP.Mod.Bridge
                         foreach (int id in usable)
                         {
                             if (id == 0) continue;
-                            p.Candidates.Add(new AgentCandidate { Id = id, Kind = "card", Name = nameOf != null ? nameOf("card", id) : null });
+                            p.Candidates.Add(new AgentCandidate
+                            {
+                                Id = id,
+                                Kind = "card",
+                                Name = nameOf != null ? nameOf("card", id) : null,
+                                Description = descOf != null ? descOf("card", id) : null
+                            });
                         }
                     }
 
@@ -248,7 +265,13 @@ namespace AstralParty.Toys.MCP.Mod.Bridge
                     foreach (int id in usable)
                     {
                         if (id == 0) continue;
-                        p.Candidates.Add(new AgentCandidate { Id = id, Kind = "card", Name = nameOf != null ? nameOf("card", id) : null });
+                        p.Candidates.Add(new AgentCandidate
+                        {
+                            Id = id,
+                            Kind = "card",
+                            Name = nameOf != null ? nameOf("card", id) : null,
+                            Description = descOf != null ? descOf("card", id) : null
+                        });
                     }
                     p.Options.Add("aptmcp_use_effect_card {\"cardId\":<候选里的 id>}   当效果牌打出去");
                     p.Options.Add("aptmcp_use_effect_card {\"pass\":true}              结束出牌阶段(CardId=0)");
@@ -275,7 +298,7 @@ namespace AstralParty.Toys.MCP.Mod.Bridge
             return p;
         }
 
-        private void FillCandidates(AgentPending p, Window w, Func<string, int, string> nameOf)
+        private void FillCandidates(AgentPending p, Window w, Func<string, int, string> nameOf, Func<string, long, string> descOf)
         {
             // 移动: 候选是本地算出来的地块
             if (w.Kind == AgentPendingKind.Move)
@@ -295,27 +318,13 @@ namespace AstralParty.Toys.MCP.Mod.Bridge
 
             if (w.Kind == AgentPendingKind.FightCard)
             {
-                if (w.Kind == AgentPendingKind.QuickCard)
-            {
-                int[] quickCards;
-                lock (_lock) { quickCards = _usableCards; }
-                if (quickCards != null)
-                {
-                    foreach (int id in quickCards)
-                    {
-                        if (id == 0) continue;
-                        p.Candidates.Add(new AgentCandidate { Id = id, Kind = "card", Name = nameOf != null ? nameOf("card", id) : null });
-                    }
-                }
-                return;
-            }
-
-            if (w.Ids == null) return;
+                if (w.Ids == null) return;
                 for (int i = 0; i < w.Ids.Length; i++)
                 {
                     if (w.Ids[i] == 0) continue;
                     var fc = new AgentCandidate { Id = w.Ids[i], Kind = "card" };
                     if (nameOf != null) fc.Name = nameOf("handCard", fc.Id);
+                    if (descOf != null) fc.Description = descOf("handCard", fc.Id);
                     if (w.Costs != null && i < w.Costs.Length) fc.Cost = w.Costs[i];
                     p.Candidates.Add(fc);
                 }
@@ -334,7 +343,8 @@ namespace AstralParty.Toys.MCP.Mod.Bridge
                         Id = (int)id,
                         LongId = id,
                         Kind = "monster",
-                        Name = nameOf != null ? nameOf("monster", (int)id) : null
+                        Name = nameOf != null ? nameOf("monster", (int)id) : null,
+                        Description = descOf != null ? descOf("monster", id) : null
                     });
                 }
                 return;
@@ -352,7 +362,8 @@ namespace AstralParty.Toys.MCP.Mod.Bridge
                         Id = (int)id,
                         LongId = id,
                         Kind = "player",
-                        Name = nameOf != null ? nameOf("player", (int)id) : null
+                        Name = nameOf != null ? nameOf("player", (int)id) : null,
+                        Description = descOf != null ? descOf("player", id) : null
                     });
                 }
                 return;
@@ -367,7 +378,13 @@ namespace AstralParty.Toys.MCP.Mod.Bridge
                     foreach (int id in quickCards)
                     {
                         if (id == 0) continue;
-                        p.Candidates.Add(new AgentCandidate { Id = id, Kind = "card", Name = nameOf != null ? nameOf("card", id) : null });
+                        p.Candidates.Add(new AgentCandidate
+                        {
+                            Id = id,
+                            Kind = "card",
+                            Name = nameOf != null ? nameOf("card", id) : null,
+                            Description = descOf != null ? descOf("card", id) : null
+                        });
                     }
                 }
                 return;
@@ -383,6 +400,7 @@ namespace AstralParty.Toys.MCP.Mod.Bridge
                 {
                     Id = id,
                     Name = nameOf != null ? nameOf(kind, id) : null,
+                    Description = descOf != null ? descOf(kind, id) : null,
                     Kind = kind
                 };
                 if (w.Prices != null && i < w.Prices.Length) c.Price = w.Prices[i];

@@ -129,7 +129,9 @@ namespace AstralParty.Toys.MCP.Shared
             /// <summary>筹码争夺确认(动作 5413 第二步, 带 sn)。</summary>
             public const string RelicContendConfirm = "relic_contend_confirm";
 
-            // ---------- 开发态只读诊断工具（不发 C2S 对局指令，EnableActions=false 时也放行） ----------
+            // ---------- 只读查询与开发态诊断工具（不发 C2S 对局指令，EnableActions=false 时也放行） ----------
+            /// <summary>按类型与 ID 查询卡牌/技能/筹码/Buff/怪物/英雄/事件/占卜的名称与描述。</summary>
+            public const string Lookup = "lookup";
             /// <summary>列出游戏内 ModRegistry 中已加载模组的状态、配置与错误。</summary>
             public const string DevMods = "dev_mods";
             /// <summary>在主线程采集 SdkDiagnostics.DumpJson() 完整快照。</summary>
@@ -142,6 +144,7 @@ namespace AstralParty.Toys.MCP.Shared
         public static bool IsReadOnlyTool(string tool)
         {
             return string.Equals(tool, Tool.Ping, StringComparison.Ordinal)
+                || string.Equals(tool, Tool.Lookup, StringComparison.Ordinal)
                 || string.Equals(tool, Tool.DevMods, StringComparison.Ordinal)
                 || string.Equals(tool, Tool.DevDiagnostics, StringComparison.Ordinal)
                 || string.Equals(tool, Tool.DevInspectUi, StringComparison.Ordinal);

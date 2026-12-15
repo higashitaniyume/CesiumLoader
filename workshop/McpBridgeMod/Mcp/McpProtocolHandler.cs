@@ -553,6 +553,12 @@ namespace AstralParty.Toys.MCP.Mod.Mcp
                 case AgentBridgeLayout.Tool.Speed:
                     if (!HasKey(args, "speed")) return "缺少 speed(倍率 1.0-100)";
                     return null;
+                case AgentBridgeLayout.Tool.Lookup:
+                    if (string.IsNullOrEmpty(GetString(args, "kind")))
+                        return "缺少 kind (card / skill / relic / buff / monster / hero / event / divination)";
+                    if (!HasKey(args, "id") && !HasKey(args, "ids"))
+                        return "缺少 id 或 ids (要查询的配置 ID)";
+                    return null;
                 default:
                     return null;
             }
@@ -637,6 +643,8 @@ namespace AstralParty.Toys.MCP.Mod.Mcp
                 sb.AppendLine("主动技能: " + skName + "   可用=" + (p.Skill.Usable ? "是" : "否") +
                               "   CD=" + p.Skill.Cooldown +
                               (p.Skill.NotUseSkill ? "   (NotUseSkill=true)" : ""));
+                if (!string.IsNullOrEmpty(p.Skill.Description))
+                    sb.AppendLine("  技能说明: " + OneLine(p.Skill.Description));
             }
             if (p.EffectCardQuota != null)
             {
@@ -650,9 +658,26 @@ namespace AstralParty.Toys.MCP.Mod.Mcp
             }
             if (p.QuickPrevPlayerId != 0 || p.QuickPrevCardId != 0)
             {
-                sb.AppendLine("跟牌触发源: 玩家=" + p.QuickPrevPlayerId + ", 卡牌=" + p.QuickPrevCardId);
+                string prevCard = !string.IsNullOrEmpty(p.QuickPrevCardName)
+                    ? p.QuickPrevCardName
+                    : p.QuickPrevCardId.ToString();
+                sb.AppendLine("跟牌触发源: 玩家=" + p.QuickPrevPlayerId + ", 卡牌=" + prevCard);
+                if (!string.IsNullOrEmpty(p.QuickPrevCardDescription))
+                    sb.AppendLine("  触发牌说明: " + OneLine(p.QuickPrevCardDescription));
             }
-            if (p.VendorPrice > 0) sb.AppendLine("价格: " + p.VendorPrice + " 星币");
+            if (p.VendorCardId != 0)
+            {
+                string vCard = !string.IsNullOrEmpty(p.VendorCardName)
+                    ? p.VendorCardName
+                    : ("#" + p.VendorCardId);
+                sb.AppendLine("商人卡牌: " + vCard + (p.VendorPrice > 0 ? "   价格: " + p.VendorPrice + " 星币" : string.Empty));
+                if (!string.IsNullOrEmpty(p.VendorCardDescription))
+                    sb.AppendLine("  卡牌说明: " + OneLine(p.VendorCardDescription));
+            }
+            else if (p.VendorPrice > 0)
+            {
+                sb.AppendLine("价格: " + p.VendorPrice + " 星币");
+            }
             if (p.MaxPoint > 0) sb.AppendLine("可选点数: 1.." + p.MaxPoint);
             if (!string.IsNullOrEmpty(p.Land)) sb.AppendLine("当前地块: " + p.Land);
 
@@ -672,6 +697,8 @@ namespace AstralParty.Toys.MCP.Mod.Mcp
                     if (c.Free) line.Append("  (免费)");
                     if (c.SoldOut) line.Append("  (已售罄)");
                     sb.AppendLine(line.ToString());
+                    if (!string.IsNullOrEmpty(c.Description))
+                        sb.AppendLine("      说明: " + OneLine(c.Description));
                 }
             }
 
@@ -696,6 +723,12 @@ namespace AstralParty.Toys.MCP.Mod.Mcp
             if (ageMs < 1000) return ageMs + "ms";
             if (ageMs < 60000) return (ageMs / 1000.0).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + "s";
             return (ageMs / 60000.0).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + "min";
+        }
+
+        private static string OneLine(string text)
+        {
+            if (string.IsNullOrEmpty(text)) return string.Empty;
+            return text.Replace("\r\n", " / ").Replace("\r", " / ").Replace("\n", " / ");
         }
 
         // ============================== JSON-RPC 辅助 ==============================

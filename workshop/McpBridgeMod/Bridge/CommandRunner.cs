@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Text;
 using AstralParty.Toys.MCP.Shared;
+using CesiumLoader.SDK.Configuration;
 using CesiumLoader.SDK.Diagnostics;
 using CesiumLoader.SDK.Gameplay;
 using CesiumLoader.SDK.Mods;
@@ -175,6 +176,9 @@ namespace AstralParty.Toys.MCP.Mod.Bridge
 
                     case AgentBridgeLayout.Tool.RelicContendConfirm:
                         return RelicContendConfirm(cmd, started);
+
+                    case AgentBridgeLayout.Tool.Lookup:
+                        return Lookup(cmd, started);
 
                     case AgentBridgeLayout.Tool.DevMods:
                         return DevMods(cmd, started);
@@ -1447,6 +1451,67 @@ namespace AstralParty.Toys.MCP.Mod.Bridge
             }
             sb.Append("]}");
             return Done(cmd, started, sb.ToString());
+        }
+
+        private BridgeResult Lookup(BridgeCommand cmd, long started)
+        {
+            string kind = cmd.GetString("kind", null);
+            if (string.IsNullOrWhiteSpace(kind))
+                return BadArgs(cmd, "缺少 kind (可选: card / skill / relic / buff / monster / hero / event / divination)");
+
+            string normalizedKind = kind.Trim().ToLowerInvariant();
+            if (normalizedKind != "card" &&
+                normalizedKind != "skill" &&
+                normalizedKind != "relic" &&
+                normalizedKind != "buff" &&
+                normalizedKind != "monster" &&
+                normalizedKind != "hero" &&
+                normalizedKind != "character" &&
+                normalizedKind != "event" &&
+                normalizedKind != "divination")
+            {
+                return BadArgs(cmd, "不支持的 kind=\"" + kind + "\"，可选: card / skill / relic / buff / monster / hero / event / divination");
+            }
+
+            var idList = new List<int>();
+            if (cmd.Has("ids"))
+            {
+                var arr = cmd.GetIntList("ids");
+                for (int i = 0; i < arr.Count; i++)
+                {
+                    if (arr[i] > 0 && !idList.Contains(arr[i]))
+                        idList.Add(arr[i]);
+                }
+            }
+            if (cmd.Has("id"))
+            {
+                int single = cmd.GetInt("id", 0);
+                if (single > 0 && !idList.Contains(single))
+                    idList.Add(single);
+            }
+            if (idList.Count == 0)
+                return BadArgs(cmd, "缺少有效的 id 或 ids（正整数配置 ID）");
+
+            const int MaxBatch = 50;
+            if (idList.Count > MaxBatch)
+                idList = idList.GetRange(0, MaxBatch);
+
+            int? difficulty = cmd.Has("difficulty") ? (int?)cmd.GetInt("difficulty", 0) : null;
+            long selfId = _selfId != null ? _selfId() : 0;
+
+            var items = new List<object>(idList.Count);
+            for (int i = 0; i < idList.Count; i++)
+            {
+                items.Add(GameDescriptionProbe.LookupEntity(normalizedKind, idList[i], selfId, difficulty));
+            }
+
+            var payload = new Dictionary<string, object>(StringComparer.Ordinal)
+            {
+                { "kind", normalizedKind },
+                { "count", items.Count },
+                { "items", items }
+            };
+            return Done(cmd, started, CesiumJson.SerializePretty(payload));
         }
 
         private BridgeResult DevDiagnostics(BridgeCommand cmd, long started)
