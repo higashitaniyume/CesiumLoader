@@ -2,6 +2,12 @@
 
 欢迎您使用 **CesiumLoader** 模组加载器，衷心感谢您的信任与支持！如果您在游戏或模组加载过程中遇到任何异常、兼容问题或有改进建议，非常欢迎前往 [GitHub Issues](https://github.com/higashitaniyume/CesiumLoader/issues) 反馈，也可以加入企鹅群 **1078464597**（[点击加群](https://qm.qq.com/cgi-bin/qm/qr?k=tYrqev4U2Xr2PPAA4EkILA0NKmP3zgeU&jump_from=webapi&authKey=jHiIqsg0jEV53dBtQ9V3qXohKKHwLDGmfWprcrg7gueM9pU9iz+ST/QHR6d1j3wa)）或 [Discord 频道](https://discord.gg/SZaYSwGX94) 与我们联系交流，我们会认真倾听并尽力协助处理。
 
+## [4.4.7] - 2026-12-17
+
+### 加载器
+
+- 更新检查新增 CNB 国内官方镜像源（`cnb.cool/aspatoys/CesiumLoader`）：默认 `updateCheckMirror = "auto"` 策略现优先经 CNB 检查版本清单，失败时自动回退至 GitHub 直连与 `gh-proxy.com`，同时支持显式配置 `"cnb"`。
+
 ## [4.4.6] - 2026-12-15
 
 ### SDK

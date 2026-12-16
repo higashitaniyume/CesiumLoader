@@ -66,11 +66,14 @@ constexpr int kConnectTimeoutMs = 5000;
 constexpr int kDefaultTimeoutSec = 8;
 
 // 默认镜像前缀: 与 AstralParty.Toys 的 GitHubMirrorHelper 保持一致(用户在国内直连
-// GitHub 经常超时, 直连失败后自动换这个前缀再试一次)。
+// GitHub 经常超时, auto 策略下依次尝试 CNB 镜像、GitHub 直连与 gh-proxy 前缀)。
 constexpr char kDefaultMirrorPrefix[] = "https://gh-proxy.com/";
 
 constexpr char kDefaultManifestUrl[] =
     "https://github.com/higashitaniyume/CesiumLoader/releases/latest/download/version.json";
+
+constexpr char kCnbManifestUrl[] =
+    "https://cnb.cool/aspatoys/CesiumLoader/-/releases/latest/download/version.json";
 
 constexpr char kRepo[] = "higashitaniyume/CesiumLoader";
 
@@ -614,19 +617,32 @@ bool fetch_manifest(std::string& body, std::string& source, std::string& error)
 {
     const UpdateState& st = ustate();
     const std::string direct = st.settings.url.empty() ? std::string(kDefaultManifestUrl) : st.settings.url;
+    const bool is_default_url = (lower_ascii(direct) == lower_ascii(kDefaultManifestUrl));
 
     std::vector<std::pair<std::string, std::string>> candidates;   // {url, source}
-    candidates.push_back({ direct, "direct" });
-
     const std::string mirror = lower_ascii(trim_copy(st.settings.mirror));
-    std::string prefix;
-    if (mirror == "auto" || mirror.empty())
-        prefix = kDefaultMirrorPrefix;
-    else if (mirror != "off" && mirror != "none" && mirror != "direct")
-        prefix = trim_copy(st.settings.mirror);
 
-    if (!prefix.empty())
+    if (mirror == "cnb")
     {
+        if (is_default_url)
+            candidates.push_back({ kCnbManifestUrl, "cnb" });
+        candidates.push_back({ direct, "direct" });
+    }
+    else if (mirror == "auto" || mirror.empty())
+    {
+        if (is_default_url)
+            candidates.push_back({ kCnbManifestUrl, "cnb" });
+        candidates.push_back({ direct, "direct" });
+        candidates.push_back({ std::string(kDefaultMirrorPrefix) + direct, "mirror" });
+    }
+    else if (mirror == "off" || mirror == "none" || mirror == "direct")
+    {
+        candidates.push_back({ direct, "direct" });
+    }
+    else
+    {
+        candidates.push_back({ direct, "direct" });
+        std::string prefix = trim_copy(st.settings.mirror);
         if (!prefix.empty() && prefix.back() != '/') prefix.push_back('/');
         if (starts_with_ci(prefix, "https://"))
             candidates.push_back({ prefix + direct, "mirror" });

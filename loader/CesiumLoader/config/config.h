@@ -181,9 +181,10 @@ struct LoaderConfig
         "https://github.com/higashitaniyume/CesiumLoader/releases/latest/download/version.json";
 
     // 镜像策略(国内直连 GitHub 经常超时):
-    //   "auto"(默认) = 先直连, 失败后自动用 https://gh-proxy.com/ 前缀再试一次
+    //   "auto"(默认) = 优先 CNB 国内镜像(cnb.cool/aspatoys/CesiumLoader), 失败后回退直连与 https://gh-proxy.com/
+    //   "cnb" = 优先 CNB 国内镜像, 失败后回退直连
     //   "off" / "none" / "direct" = 只直连
-    //   其它非空字符串 = 当作镜像前缀(自动补尾随 /), 同样先直连再走它
+    //   其它非空字符串 = 当作镜像前缀(自动补尾随 /), 先直连再走它
     std::string updateCheckMirror = "auto";
 
     // 单条请求的超时(秒), 范围 [2, 60]; 越界按默认 8 处理。
@@ -266,11 +267,11 @@ struct LoaderConfig
     // 只受本开关控制。设为 false = 恢复原版行为(退房/解散/被踢时 await 之后的代码仍会被 NRE 跳过)。
     bool steamBypassLobbyQuery = false;
 
-    std::string sdkVersion = "4.4.6";
+    std::string sdkVersion = "4.4.7";
 
     // 加载器自身版本(SemVer)。与发布 tag (modloader-<版本>) 对应, 启动横幅会打印。
     // 与 sdkVersion 独立递增: 改动引导/互操作/打包时递增此值。
-    static constexpr const char* loaderVersion = "4.4.6";
+    static constexpr const char* loaderVersion = "4.4.7";
 };
 
 // 从 config_path 读取配置。文件不存在/解析失败返回默认配置(不抛异常)。

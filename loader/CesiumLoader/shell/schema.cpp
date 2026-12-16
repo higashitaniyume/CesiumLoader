@@ -101,7 +101,7 @@ const Field kFields[] = {
     { "updateCheckUrl", ValueType::String, 0, 0, nullptr, Apply::Restart,
       "版本清单地址(默认 GitHub Release 的 version.json)" },
     { "updateCheckMirror", ValueType::String, 0, 0, nullptr, Apply::Restart,
-      "镜像策略 auto/off/前缀 URL; auto=直连失败后走 gh-proxy" },
+      "镜像策略 auto/cnb/off/前缀 URL; auto=优先 CNB 镜像, 失败依次回退直连与 gh-proxy" },
     { "updateCheckTimeoutSec", ValueType::Int, 2, 60, nullptr, Apply::Restart,
       "单条请求的超时秒数" },
 };
