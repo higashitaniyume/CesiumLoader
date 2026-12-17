@@ -19,6 +19,7 @@
 | `showButton` | bool | `true` | 是否在星币商店标题旁显示「一键购买」按钮 |
 | `buttonOffsetX` | float | `0.0` | 「一键购买」按钮水平微调（像素，负数向左，正数向右） |
 | `notifyOnComplete` | bool | `true` | 购买完成或终止时是否弹出游戏内通知 |
+| `suppressRewardPopup` | bool | `true` | 一键购买期间是否屏蔽物品奖励弹窗（背包与货币数据照常更新） |
 | `buySlot1` | bool | `true` | 自动购买第 1 格商品（通常为每日免费道具 1） |
 | `buySlot2` | bool | `true` | 自动购买第 2 格商品（通常为每日免费道具 2） |
 | `buySlot3` | bool | `false` | 自动购买第 3 格商品（通常为 50 星币道具 1） |

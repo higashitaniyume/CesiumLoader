@@ -11,6 +11,8 @@ namespace StarCoinShopMod
         public bool ShowButton = true;
         public float ButtonOffsetX = 0f;
         public bool NotifyOnComplete = true;
+        // 一键购买期间屏蔽物品奖励弹窗（仅影响本模组的购买流程；背包与货币数据照常更新）
+        public bool SuppressRewardPopup = true;
 
         // 默认自动购买 1, 2, 7, 8 格商品（1、2 为每日免费道具，7、8 为 300 星币徽章）
         public bool BuySlot1 = true;

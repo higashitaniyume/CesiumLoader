@@ -4,10 +4,14 @@ using System.Collections.Generic;
 using CesiumLoader.SDK.Inputs;
 using CesiumLoader.SDK.Logging;
 using CesiumLoader.SDK.Mods;
+using CesiumLoader.SDK.Networking;
 using CesiumLoader.SDK.Scheduling;
 using CesiumLoader.SDK.UserInterface;
+using Core.Net;
+using Cysharp.Threading.Tasks;
 using FairyGUI;
 using GameLogic;
+using party.protocol;
 using Tools;
 using UI;
 using UnityEngine;
@@ -31,9 +35,16 @@ namespace StarCoinShopMod
         private static readonly Color ShadowColor = new Color(0f, 0f, 0f, 0.24f);
         private static readonly Color TextStrokeColor = new Color(0.06f, 0.26f, 0.13f, 0.60f);
 
+        private const string DefaultButtonText = "一键购买";
+        private const double RewardSuppressRequestSeconds = 5.0;
+        private const double RewardSuppressTailSeconds = 2.0;
+
         private readonly StarCoinShopConfig _cfg = new StarCoinShopConfig();
+        private readonly RewardSuppressionWindow _rewardSuppression = new RewardSuppressionWindow();
+        private IDisposable _bagChangeSub;
         private bool _isPurchasing;
         private bool _isHovered;
+        private string _buttonStatusText = DefaultButtonText;
 
         private UIManager _cachedUiManager;
         private object _injectedPanel;
@@ -61,13 +72,17 @@ namespace StarCoinShopMod
         private float _lastOffsetX = float.NaN;
 
         public override string Name => "星币商店助手";
-        public override string Version => "2.0.0";
+        public override string Version => "2.1.0";
         public override string Author => "CesiumLoader";
-        public override string Description => "主界面商城星币商店一键顺序购买所选每日商品，适配新版兑换商店界面，带可配置的冷却间隔与槽位过滤。";
+        public override string Description => "主界面商城星币商店一键顺序购买所选每日商品，适配新版兑换商店界面，带可配置的冷却间隔、槽位过滤与奖励弹窗屏蔽。";
 
         public override void OnInitialize()
         {
             ReadConfig(isInitial: true);
+            _bagChangeSub = RpcCallbackHub.Intercept<BagItemChangeS2CRPC, BagItemChangeS2C>(
+                OnBagItemChangeIntercept,
+                priority: 0,
+                label: nameof(StarCoinShopMod));
             Context?.RegisterCleanup(OnCleanup);
             Log.Info("星币商店助手已启用：进入星币商店（新版兑换商店或推荐商城）可一键顺序购买所选每日商品。");
         }
@@ -76,6 +91,10 @@ namespace StarCoinShopMod
         {
             ReadConfig(isInitial: false);
             _lastOffsetX = float.NaN;
+            if (!_cfg.Enabled || !_cfg.SuppressRewardPopup)
+            {
+                _rewardSuppression.Clear();
+            }
             if (_buttonHost != null && (!_cfg.Enabled || !_cfg.ShowButton))
             {
                 HideButtonHost();
@@ -220,6 +239,7 @@ namespace StarCoinShopMod
                 Config.SetDefault("showButton", true);
                 Config.SetDefault("buttonOffsetX", 0f);
                 Config.SetDefault("notifyOnComplete", true);
+                Config.SetDefault("suppressRewardPopup", true);
                 Config.SetDefault("buySlot1", true);
                 Config.SetDefault("buySlot2", true);
                 Config.SetDefault("buySlot3", false);
@@ -236,6 +256,7 @@ namespace StarCoinShopMod
             _cfg.ShowButton = Config.GetBool("showButton", true);
             _cfg.ButtonOffsetX = Config.GetFloat("buttonOffsetX", 0f);
             _cfg.NotifyOnComplete = Config.GetBool("notifyOnComplete", true);
+            _cfg.SuppressRewardPopup = Config.GetBool("suppressRewardPopup", true);
             _cfg.BuySlot1 = Config.GetBool("buySlot1", Config.GetBool("buyItem1", true));
             _cfg.BuySlot2 = Config.GetBool("buySlot2", Config.GetBool("buyItem2", true));
             _cfg.BuySlot3 = Config.GetBool("buySlot3", Config.GetBool("buyItem3", false));
@@ -419,6 +440,7 @@ namespace StarCoinShopMod
                 {
                     _buttonHost.visible = true;
                 }
+                UpdateButtonUi(_isPurchasing, _buttonStatusText);
                 return;
             }
 
@@ -445,7 +467,7 @@ namespace StarCoinShopMod
                     tf.align = AlignType.Center;
                     tf.verticalAlign = VertAlignType.Middle;
                 }
-                _nativeButton.title = "一键购买";
+                _nativeButton.title = _buttonStatusText;
 
                 _nativeButton.onClick.Add(() => TriggerQuickBuy(fromHotkey: false));
                 _nativeButton.onRollOver.Add(OnButtonHoverEnter);
@@ -473,6 +495,7 @@ namespace StarCoinShopMod
 
             _injectedPanel = panel;
             ShowButtonWithPopIn();
+            UpdateButtonUi(_isPurchasing, _buttonStatusText);
         }
 
         private GButton TryCreateNativeButton()
@@ -497,7 +520,7 @@ namespace StarCoinShopMod
             {
                 name = "title",
                 autoSize = AutoSizeType.None,
-                text = "一键购买",
+                text = _buttonStatusText,
                 align = AlignType.Center,
                 verticalAlign = VertAlignType.Middle,
                 touchable = false,
@@ -635,13 +658,13 @@ namespace StarCoinShopMod
 
         private void RedrawFallbackFill(float[] outerCorners, float[] innerCorners)
         {
-            if (_fallbackBorder != null)
+            if (_fallbackBorder != null && !_fallbackBorder.isDisposed)
             {
                 var borderColor = _isPurchasing ? BorderBusyColor : BorderNormalColor;
                 _fallbackBorder.DrawRoundRect(_buttonWidth, _buttonHeight, borderColor, outerCorners);
             }
 
-            if (_fallbackBg != null)
+            if (_fallbackBg != null && !_fallbackBg.isDisposed)
             {
                 var bgColor = _isPurchasing
                     ? BgBusyColor
@@ -680,146 +703,175 @@ namespace StarCoinShopMod
 
         private IEnumerator RunPurchaseRoutine()
         {
-            _isPurchasing = true;
-            UpdateButtonUi(purchasing: true, "正在检索...");
-
-            var store = SimpleSingletonProvider<GameLogicManager>.inst?.store;
-            var bag = SimpleSingletonProvider<GameLogicManager>.inst?.bag;
-            if (store == null || bag == null)
-            {
-                Notify("无法获取商店或背包数据");
-                UpdateButtonUi(purchasing: false, "一键购买");
-                _isPurchasing = false;
-                yield break;
-            }
-
-            var dailyGoods = store.GetDailyRefresh();
-            if (dailyGoods == null || dailyGoods.Count == 0)
-            {
-                Notify("未获取到星币商店商品数据");
-                UpdateButtonUi(purchasing: false, "一键购买");
-                _isPurchasing = false;
-                yield break;
-            }
-
-            // 规范化货架顺序，使 8 个商品严格对应槽位 1~8：
-            // 格 1,2: 每日免费道具 (Price == 0)
-            // 格 3,4: 50 星币道具 (Price == 50)
-            // 格 5,6: 300 星币礼物 (Price == 300, 非徽章)
-            // 格 7,8: 300 星币徽章 (Price == 300, 徽章)
-            var sortedGoods = new List<DailRefreshGoods>(dailyGoods);
-            sortedGoods.Sort(CanonicalSlotCompare);
-
-            var candidates = new List<ShopItemCandidate>();
-            for (int i = 0; i < sortedGoods.Count; i++)
-            {
-                var g = sortedGoods[i];
-                if (g == null) continue;
-                int slotIndex = i + 1;
-                candidates.Add(new ShopItemCandidate
-                {
-                    SlotIndex = slotIndex,
-                    GoodsId = g.goodsId,
-                    Name = g.GetName(),
-                    ShopTabType = (int)g.shopTabType,
-                    CurrencyId = g.currencyID,
-                    Price = g.SalePrice,
-                    RemainingCount = g.RemainingNum(),
-                    IsSoldOut = g.SellOut(),
-                    IsOwned = g.IsOwn()
-                });
-            }
-
-            var plan = ShopPurchasePlanner.PlanPurchase(
-                candidates,
-                (currencyId) => bag.GetItemCount(currencyId),
-                (slot) => _cfg.IsSlotEnabled(slot));
-
-            if (plan.ItemsToBuy.Count == 0)
-            {
-                if (plan.AlreadyCompleted)
-                {
-                    Notify("星币商店所选商品已全部购买或已售罄");
-                }
-                else if (plan.SkippedDueToBalance.Count > 0)
-                {
-                    Notify("星币余额不足，无法购买所选商品");
-                }
-                else
-                {
-                    Notify("当前未勾选任何待购买的商品槽位");
-                }
-                UpdateButtonUi(purchasing: false, "一键购买");
-                _isPurchasing = false;
-                yield break;
-            }
-
+            bool sentAnyRequest = false;
+            bool completedNormally = false;
             int successCount = 0;
             int failCount = 0;
 
-            for (int i = 0; i < plan.ItemsToBuy.Count; i++)
+            try
             {
-                var item = plan.ItemsToBuy[i];
-                UpdateButtonUi(purchasing: true, $"购买中 ({i + 1}/{plan.ItemsToBuy.Count})");
+                _isPurchasing = true;
+                UpdateButtonUi(purchasing: true, "正在检索...");
 
-                if (item.Price > 0 && item.CurrencyId > 0)
+                var store = SimpleSingletonProvider<GameLogicManager>.inst?.store;
+                var bag = SimpleSingletonProvider<GameLogicManager>.inst?.bag;
+                if (store == null || bag == null)
                 {
-                    int currentBalance = bag.GetItemCount(item.CurrencyId);
-                    if (currentBalance < item.Price * item.RemainingCount)
+                    Notify("无法获取商店或背包数据");
+                    yield break;
+                }
+
+                var dailyGoods = store.GetDailyRefresh();
+                if (dailyGoods == null || dailyGoods.Count == 0)
+                {
+                    Notify("未获取到星币商店商品数据");
+                    yield break;
+                }
+
+                // 规范化货架顺序，使 8 个商品严格对应槽位 1~8：
+                // 格 1,2: 每日免费道具 (Price == 0)
+                // 格 3,4: 50 星币道具 (Price == 50)
+                // 格 5,6: 300 星币礼物 (Price == 300, 非徽章)
+                // 格 7,8: 300 星币徽章 (Price == 300, 徽章)
+                var sortedGoods = new List<DailRefreshGoods>(dailyGoods);
+                sortedGoods.Sort(CanonicalSlotCompare);
+
+                var candidates = new List<ShopItemCandidate>();
+                for (int i = 0; i < sortedGoods.Count; i++)
+                {
+                    var g = sortedGoods[i];
+                    if (g == null) continue;
+                    int slotIndex = i + 1;
+                    candidates.Add(new ShopItemCandidate
                     {
-                        Log.Warn($"星币不足，跳过购买 {item.Name} (需要 {item.Price * item.RemainingCount}，持有 {currentBalance})");
+                        SlotIndex = slotIndex,
+                        GoodsId = g.goodsId,
+                        Name = g.GetName(),
+                        ShopTabType = (int)g.shopTabType,
+                        CurrencyId = g.currencyID,
+                        Price = g.SalePrice,
+                        RemainingCount = g.RemainingNum(),
+                        IsSoldOut = g.SellOut(),
+                        IsOwned = g.IsOwn()
+                    });
+                }
+
+                var plan = ShopPurchasePlanner.PlanPurchase(
+                    candidates,
+                    (currencyId) => bag.GetItemCount(currencyId),
+                    (slot) => _cfg.IsSlotEnabled(slot));
+
+                if (plan.ItemsToBuy.Count == 0)
+                {
+                    if (plan.AlreadyCompleted)
+                    {
+                        Notify("星币商店所选商品已全部购买或已售罄");
+                    }
+                    else if (plan.SkippedDueToBalance.Count > 0)
+                    {
+                        Notify("星币余额不足，无法购买所选商品");
+                    }
+                    else
+                    {
+                        Notify("当前未勾选任何待购买的商品槽位");
+                    }
+                    yield break;
+                }
+
+                if (_cfg.SuppressRewardPopup)
+                {
+                    try { RpcCallbackHub.EnsureAllHooked(); } catch { }
+                }
+
+                for (int i = 0; i < plan.ItemsToBuy.Count; i++)
+                {
+                    var item = plan.ItemsToBuy[i];
+                    UpdateButtonUi(purchasing: true, $"购买中 ({i + 1}/{plan.ItemsToBuy.Count})");
+
+                    if (item.Price > 0 && item.CurrencyId > 0)
+                    {
+                        int currentBalance = bag.GetItemCount(item.CurrencyId);
+                        if (currentBalance < item.Price * item.RemainingCount)
+                        {
+                            Log.Warn($"星币不足，跳过购买 {item.Name} (需要 {item.Price * item.RemainingCount}，持有 {currentBalance})");
+                            failCount++;
+                            continue;
+                        }
+                    }
+
+                    // 发包前开启/续期屏蔽窗，覆盖服务端推送的 BagItemChangeS2C（可能早于或晚于回包到达）
+                    _rewardSuppression.ExtendForPurchase(DateTime.UtcNow, RewardSuppressRequestSeconds);
+                    sentAnyRequest = true;
+
+                    var req = store.RequestMallBuy(item.ShopTabType, item.GoodsId, item.RemainingCount, 0);
+
+                    var deadline = DateTime.UtcNow.AddSeconds(5);
+                    while (req != null && req.keepWaiting && DateTime.UtcNow < deadline)
+                    {
+                        yield return null;
+                    }
+
+                    if (req != null && !req.keepWaiting && req.errId == 0)
+                    {
+                        successCount++;
+                        Log.Info($"成功购买商品: {item.Name} (id={item.GoodsId}) x{item.RemainingCount}");
+                    }
+                    else
+                    {
                         failCount++;
-                        continue;
+                        int err = req != null ? req.errId : -1;
+                        Log.Warn($"购买商品失败: {item.Name} (id={item.GoodsId}), errId={err}");
+                    }
+
+                    if (_cfg.CooldownSeconds > 0f)
+                    {
+                        yield return new RoutineWaitSeconds(_cfg.CooldownSeconds);
                     }
                 }
 
-                var req = store.RequestMallBuy(item.ShopTabType, item.GoodsId, item.RemainingCount, 0);
+                try
+                {
+                    store.signal.refreshCurShelf.Dispatch(0);
+                }
+                catch { }
 
-                var deadline = DateTime.UtcNow.AddSeconds(5);
-                while (req != null && req.keepWaiting && DateTime.UtcNow < deadline)
-                {
-                    yield return null;
-                }
-
-                if (req != null && !req.keepWaiting && req.errId == 0)
-                {
-                    successCount++;
-                    Log.Info($"成功购买商品: {item.Name} (id={item.GoodsId}) x{item.RemainingCount}");
-                }
-                else
-                {
-                    failCount++;
-                    int err = req != null ? req.errId : -1;
-                    Log.Warn($"购买商品失败: {item.Name} (id={item.GoodsId}), errId={err}");
-                }
-
-                if (_cfg.CooldownSeconds > 0f)
-                {
-                    yield return new RoutineWaitSeconds(_cfg.CooldownSeconds);
-                }
+                completedNormally = true;
             }
-
-            try
+            finally
             {
-                store.signal.refreshCurShelf.Dispatch(0);
+                _rewardSuppression.FinishBatch(DateTime.UtcNow, sentAnyRequest, RewardSuppressTailSeconds);
+                _isPurchasing = false;
+                UpdateButtonUi(purchasing: false, DefaultButtonText);
             }
-            catch { }
 
-            UpdateButtonUi(purchasing: false, "一键购买");
-            _isPurchasing = false;
-            PlayPulse(1.08f, 0.24f);
-
-            if (_cfg.NotifyOnComplete)
+            if (completedNormally)
             {
-                string msg = $"星币商店购买完成：成功 {successCount} 件";
-                if (failCount > 0) msg += $"，跳过/失败 {failCount} 件";
-                Notify(msg);
+                PlayPulse(1.08f, 0.24f);
+
+                if (_cfg.NotifyOnComplete)
+                {
+                    string msg = $"星币商店购买完成：成功 {successCount} 件";
+                    if (failCount > 0) msg += $"，跳过/失败 {failCount} 件";
+                    Notify(msg);
+                }
             }
+        }
+
+        private UniTask OnBagItemChangeIntercept(RpcCallbackContext<BagItemChangeS2C> context, Func<UniTask> next)
+        {
+            if (context?.Model != null
+                && _rewardSuppression.ShouldSuppress(_cfg.Enabled, _cfg.SuppressRewardPopup, context.ErrorId, DateTime.UtcNow))
+            {
+                context.Model.IsNotShow = true;
+            }
+            return next();
         }
 
         private void UpdateButtonUi(bool purchasing, string text)
         {
-            if (_nativeButton != null)
+            _buttonStatusText = string.IsNullOrEmpty(text) ? DefaultButtonText : text;
+
+            if (_nativeButton != null && !_nativeButton.isDisposed)
             {
                 _nativeButton.touchable = !purchasing;
                 _nativeButton.grayed = purchasing;
@@ -827,7 +879,7 @@ namespace StarCoinShopMod
                 if (tf != null)
                 {
                     // 较长进度文本（如“购买中 (4/8)”）略微缩小字号，保证单行居中不溢出
-                    int targetSize = (!string.IsNullOrEmpty(text) && text.Length > 5)
+                    int targetSize = _buttonStatusText.Length > 5
                         ? Math.Max(28, _nativeBaseFontSize - 10)
                         : _nativeBaseFontSize;
                     var fmt = tf.textFormat;
@@ -840,17 +892,17 @@ namespace StarCoinShopMod
                     tf.align = AlignType.Center;
                     tf.verticalAlign = VertAlignType.Middle;
                 }
-                _nativeButton.title = text;
+                _nativeButton.title = _buttonStatusText;
                 return;
             }
 
-            if (_buttonHost != null)
+            if (_buttonHost != null && !_buttonHost.isDisposed)
             {
                 _buttonHost.touchable = !purchasing;
             }
-            if (_fallbackText != null)
+            if (_fallbackText != null && !_fallbackText.isDisposed)
             {
-                _fallbackText.text = text;
+                _fallbackText.text = _buttonStatusText;
             }
             RedrawFallbackFill();
         }
@@ -896,6 +948,12 @@ namespace StarCoinShopMod
 
         private void OnCleanup()
         {
+            try { _bagChangeSub?.Dispose(); } catch { }
+            _bagChangeSub = null;
+            _rewardSuppression.Clear();
+            _isPurchasing = false;
+            _buttonStatusText = DefaultButtonText;
+
             if (_buttonHost != null)
             {
                 if (!_buttonHost.isDisposed)

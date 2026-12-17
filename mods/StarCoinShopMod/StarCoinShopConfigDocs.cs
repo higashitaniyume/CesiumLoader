@@ -39,6 +39,11 @@ namespace StarCoinShopMod
                 "購買全部完成或終止時是否彈出遊戲內通知提示。",
                 "Whether to show in-game notification when batch purchase completes.",
                 "一括購入の完了または中断時にゲーム内通知を表示するかどうか。"));
+            changed |= config.Describe("suppressRewardPopup", D(
+                "一键购买期间是否屏蔽物品奖励弹窗（仅影响本模组的购买流程，背包与货币数据照常更新；默认开启）。",
+                "一鍵購買期間是否屏蔽物品獎勵彈窗（僅影響本模組的購買流程，背包與貨幣資料照常更新；預設開啟）。",
+                "Whether to suppress item reward popups during one-click purchase (only affects this mod's purchase flow; bag/currency data still updates). Default on.",
+                "一括購入中にアイテム報酬ポップアップを抑制するか（この mod の購入フローのみ対象、バッグ/通貨データは通常通り更新）。既定は有効。"));
             changed |= config.Describe("buySlot1", D(
                 "自动购买第 1 格商品（通常为每日免费道具 1，默认开启）。",
                 "自動購買第 1 格商品（通常為每日免費道具 1，預設開啟）。",
