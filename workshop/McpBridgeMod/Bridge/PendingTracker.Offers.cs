@@ -51,17 +51,58 @@ namespace AstralParty.Toys.MCP.Mod.Bridge
         /// <summary>移动动作(5027): 服务器只通知"该你走", 候选地块稍后由主线程算出来。</summary>
         public void OnMoveAction(long playerId, long sn, long nowMs)
         {
+            if (sn > 0)
+            {
+                lock (_lock)
+                {
+                    if ((_selfId == 0 || playerId == _selfId) && !_answeredSn.Contains(sn))
+                    {
+                        _lastSelfMoveOfferSn = sn;
+                        _lastSelfMoveOfferAtMs = nowMs;
+                    }
+                }
+            }
             SetWindow(new Window { Kind = AgentPendingKind.Move, PlayerId = playerId, Sn = sn, SinceMs = nowMs });
         }
 
         public void OnRelicSelected(long playerId, int relicId, long nowMs) { ClearIf(AgentPendingKind.SelectRelic, playerId); }
         public void OnRewardSelected(long playerId, int cardId, long nowMs) { ClearIf(AgentPendingKind.RewardCard, playerId); }
 
-        /// <summary>移动回执(S2C Move): 窗口关闭。</summary>
+        /// <summary>移动回执(S2C Move): 窗口关闭（保留 _lastSelfMoveOfferSn 供 MoveArrowManager 实时自愈竞态）。</summary>
         public void OnMoved(long playerId, long nowMs)
         {
-            ClearIf(AgentPendingKind.Move, playerId);
-            lock (_lock) { _moveLands = null; }
+            OnMoved(playerId, 0, nowMs);
+        }
+
+        /// <summary>
+        /// 移动回执/回声关闭窗口。
+        /// 若带明确 <paramref name="sn"/>(&gt;0)，仅当当前 Move 窗口的 Sn 一致时才清窗，避免旧步骤回声误杀新分叉 MoveOffer。
+        /// </summary>
+        public void OnMoved(long playerId, long sn, long nowMs)
+        {
+            lock (_lock)
+            {
+                if (sn > 0)
+                {
+                    if (_lastSelfMoveOfferSn == sn)
+                    {
+                        _lastSelfMoveOfferSn = 0;
+                        _lastSelfMoveOfferAtMs = 0;
+                    }
+                    if (_window == null || _window.Kind != AgentPendingKind.Move) return;
+                    if (_window.Sn != sn) return;
+                    if (playerId != 0 && _window.PlayerId != 0 && _window.PlayerId != playerId) return;
+                    _window = null;
+                    _moveLands = null;
+                    return;
+                }
+                if (_window != null && _window.Kind == AgentPendingKind.Move &&
+                    (playerId == 0 || _window.PlayerId == 0 || _window.PlayerId == playerId))
+                {
+                    _window = null;
+                }
+                _moveLands = null;
+            }
         }
 
         /// <summary>商店购买回执 / 进店未买: 窗口关闭。</summary>
@@ -115,14 +156,14 @@ namespace AstralParty.Toys.MCP.Mod.Bridge
         // ---------- 战斗询问窗口(5047 / 回执 5048) ----------
 
         /// <summary>
-        /// "要不要打这一场"(5047 = <c>FightLogic.AskFight</c>)。offer = <c>AskBattleC2S</c>,
-        /// 其中 <c>AskPlayerId</c> = 挑战者, <c>FightBack</c> = 服务器已经知道答案(客户端会自己以
-        /// <c>IsBattle=true</c> 自动应答, 真人玩家根本没有选择机会) —— **FightBack=true 时不要开这个窗口**,
-        /// 否则桥接会跟客户端抢答同一条 sn。
+        /// "路过怪物/敌方角色时要不要主动发起战斗"(5047 = <c>FightLogic.AskFight</c>)。offer = <c>AskBattleC2S</c>,
+        /// 其中 <c>action.PlayerId</c> = 主动进攻方(我方), <c>AskPlayerId</c> = 被挑战的目标(防守方，怪物或敌方英雄),
+        /// <c>FightBack</c> = 反击成立(客户端会自己以 <c>IsBattle=true</c> 自动应答, 真人玩家根本没有选择机会) ——
+        /// **FightBack=true 时不要开这个窗口**, 否则桥接会跟客户端抢答同一条 sn。
         ///
-        /// 依据(反编译 <c>UI.FightWindow.OpenChallengeWin/SureLaunch/RequestClosePKWin</c>):
-        /// 归属 = <c>action.PlayerId</c>(只对本人注册超时); 超时回调点的是 <c>btn_Leave</c> →
-        /// <c>IsBattle=false</c>, 即**不答 = 不打**。
+        /// 依据(反编译 <c>FightLogic.AskFight</c> → <c>UI.FightWindow.OpenChallengeWin(action.PlayerId, _battleData.AskPlayerId, action.Sn)</c>):
+        /// 归属 = <c>action.PlayerId</c>(先手攻击方); 超时回调点的是 <c>btn_Leave</c> →
+        /// <c>IsBattle=false</c>, 即**不答 = 放过不打**。
         /// </summary>
         public void OnAskFightOffer(long playerId, long askPlayerId, long sn, long nowMs)
         {
@@ -146,7 +187,7 @@ namespace AstralParty.Toys.MCP.Mod.Bridge
         ///
         /// 这条动作**没有可解码的负载**(反编译 <c>UI.FightWindow.RefreshPKCard</c> 只用了 action.PlayerId 与 action.Sn)。
         /// 候选牌由客户端本地算: <c>GetVailCard()</c> = 我方手牌里 <c>Config.EffectType</c> 匹配我方角色的那些
-        /// (我是攻击方 → <c>EffectType.Attack</c>, 我是防守方 → <c>EffectType.Defense</c>),
+        /// (我是攻击方 → <c>EffectType.Attack</c>, 我是防守方 → <c>EffectType.Defense</c> 或 <c>EffectType.Dodge</c>),
         /// 再由 <c>RefreshCardUsability</c> 按剩余战斗点数把买不起的牌置灰 —— 这两步由
         /// <see cref="SetFightCardCandidates"/> 从主线程喂进来。
         ///
@@ -163,13 +204,14 @@ namespace AstralParty.Toys.MCP.Mod.Bridge
         // ---------- 战斗闪避窗口(5039 / 回执 5040) ----------
 
         /// <summary>
-        /// 防守方选"闪避 / 硬吃"(5039 = <c>FightLogic.ReadyFightChoice</c>)。offer = <c>BattleChoiceC2S</c>,
+        /// 防守方选"防御 / 闪避"(5039 = <c>FightLogic.ReadyFightChoice</c>)。offer = <c>BattleChoiceC2S</c>,
         /// 只需要读它的 <c>NoDodge</c>。
         ///
         /// 依据(反编译 <c>UI.FightWindow.RefreshDefendReadyChoice/ChooseActive</c>):
-        /// 归属 = <c>action.PlayerId</c>; <c>NoDodge=true</c> 时客户端**直接拒绝闪避请求**(只弹个提示、不发包),
-        /// 所以这时 agent 只能回 <c>dodge=false</c>; 超时回调点的是 <c>btn_Defend</c> → <c>Dodge=false</c>,
-        /// 即**不答 = 不闪避**。
+        /// 归属 = <c>action.PlayerId</c>; <c>btn_Defend</c> → <c>Dodge=false</c>(投防御骰，结算防御力与防御牌减伤),
+        /// <c>btn_Dodge</c> → <c>Dodge=true</c>(投闪避骰，成功无伤但失败无视防御吃全额伤害);
+        /// <c>NoDodge=true</c> 时客户端**直接拒绝闪避请求**(只弹个提示、不发包), 所以这时 agent 只能回 <c>dodge=false</c>;
+        /// 超时回调点的是 <c>btn_Defend</c> → <c>Dodge=false</c>, 即**不答 = 防御(不闪避)**。
         /// </summary>
         public void OnFightChoiceOffer(long playerId, bool noDodge, long sn, long nowMs)
         {

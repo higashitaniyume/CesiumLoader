@@ -107,7 +107,7 @@ namespace AstralParty.Toys.MCP.Mod.Mcp
     internal static class McpToolCatalog
     {
         public const string ServerName = "astralparty-toys-mcp";
-        public const string ServerVersion = "2.2.0";
+        public const string ServerVersion = "2.2.1";
 
         public const string ServerInstructions =
             "《吉星派对 / Astral Party》游戏内直出 Streamable HTTP MCP 服务(派对模式, 服务器权威)。\n" +
@@ -247,14 +247,14 @@ namespace AstralParty.Toys.MCP.Mod.Mcp
                     P("pass", "boolean", "true=这一轮不出牌(CardUid=0)"),
                     SnParam()),
 
-                Action("aptmcp_ask_battle", "战斗询问: 打不打",
-                    "别人对你发起战斗时的询问(5047)。accept=true 接受这场战斗, false 拒绝。注意**服务器超时代答 = 拒绝(不打)**。",
-                    P("accept", "boolean", "true=接受战斗, false=不打（必填）"),
+                Action("aptmcp_ask_battle", "战斗询问: 是否主动发起战斗",
+                    "你路过怪物或敌方角色时的战斗询问(5047)：**你是先手攻击方**，AskPlayerId 是路过的被挑战目标(防守方)，询问你是否要主动进攻对方（不是你被攻击）。accept=true 主动发起战斗，false 放过不打并继续移动。注意**超时不答 = 放过不打**。",
+                    P("accept", "boolean", "true=主动发起战斗(先手进攻对方), false=放过不打（必填）"),
                     SnParam()),
 
-                Action("aptmcp_battle_choice", "战斗闪避选择",
-                    "战斗结算前问你要不要闪避(5039)。dodge=true 闪避(消耗防守点), false 硬吃。**超时代答 = 不闪避**; 若 pending 里 noDodge=true 则只能 dodge=false。",
-                    P("dodge", "boolean", "true=闪避, false=不闪避"),
+                Action("aptmcp_battle_choice", "战斗防守选择: 防御或闪避",
+                    "作为防守方在攻方投骰后选择防守方式(5039)。dodge=false 选择**防御**（投防御骰，按 当前防御力+已出防御牌加成+防御骰点 减伤）；dodge=true 选择**闪避**（投闪避骰，需严格大于攻方骰点[攻方6点时需=6]才无伤，**闪避失败会无视防御力与防御牌承受全额攻击伤害**）。**超时默认选择防御(dodge=false)**；若 pending 里 noDodge=true 则只能选防御(dodge=false)。",
+                    P("dodge", "boolean", "false=防御(投防御骰并结算防御力与防御牌减伤), true=闪避(赌无伤，失败无视防御吃全额伤害)"),
                     SnParam()),
 
                 Action("aptmcp_use_effect_card", "使用棋盘效果牌 / 结束出牌阶段",

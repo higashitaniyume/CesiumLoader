@@ -15,6 +15,7 @@ namespace AstralParty.Toys.MCP.Mod.Bridge
     internal sealed class StateProbe
     {
         private readonly PendingTracker _tracker;
+        private object _lastRoomInfoRef;
 
         /// <summary>我方 playerId(主线程最近一次采集的结果, 供网络线程只读)。</summary>
         public long SelfId { get; private set; }
@@ -195,6 +196,20 @@ namespace AstralParty.Toys.MCP.Mod.Bridge
 
         private void CaptureTurn(AgentState st, long now)
         {
+            // 断线重连后 OnSyncRoomS2CServerCallBack 会重建 RoomInfo（清空 _finishSn）：
+            // 若检测到 RoomInfo 对象引用切换，同步清理 _answeredSn，避免重连重推同 sn 时被旧挡板吞掉。
+            object curRoomInfo = GameProbe.GetCurrentRoomInfoRef();
+            if (curRoomInfo != null)
+            {
+                if (_lastRoomInfoRef != null && !ReferenceEquals(curRoomInfo, _lastRoomInfoRef))
+                    _tracker.ClearAnsweredSns();
+                _lastRoomInfoRef = curRoomInfo;
+            }
+            else if (st.Units.Count == 0)
+            {
+                _lastRoomInfoRef = null;
+            }
+
             long curPlayerId = 0;
             bool isCurrentPlayer = false;
             string playerAction = "NONE";
@@ -255,12 +270,55 @@ namespace AstralParty.Toys.MCP.Mod.Bridge
             _tracker.SetDialog(dialog, now);
             _tracker.SetTurnContext(isMyTurn, playerAction, notMove, selfSkill, effectCardQuota);
             _tracker.SetRuntimeHints(canThrowDice, activeThrowSn, activeCardSn, usable, now);
+            _tracker.PruneFinishedWindow(GameProbe.IsSnFinished);
 
-            // 轮到我移动时, 本地按棋盘拓扑算出可走的地块(与客户端建箭头用的是同一个方法)
-            if (_tracker.WindowKind == AgentPendingKind.Move)
+            // 轮到我移动时，优先从 MoveArrowManager.ArrowPool 读取屏幕上实时显示的箭头目标：
+            // 1) 兼容 ForceDir=true 反向可走地块；
+            // 2) 若 MoveS2C 竞态 / 重连导致事件窗口被提前清空或持有已过期的旧 sn，但屏幕仍显示移动箭头，则当帧自动恢复 Move 窗口。
+            int[] activeArrowLands;
+            if (GameProbe.TryReadActiveMoveArrows(out activeArrowLands) && activeArrowLands != null && activeArrowLands.Length > 0)
+            {
+                long curMoveSn;
+                if (_tracker.TryGetWindowSn(AgentPendingKind.Move, out curMoveSn) && !GameProbe.IsSnFinished(curMoveSn))
+                {
+                    _tracker.SetMoveCandidates(activeArrowLands);
+                }
+                else if (SelfId != 0)
+                {
+                    long recoveredMoveSn = ResolveLiveMoveSn(activeThrowSn, activeCardSn);
+                    if (recoveredMoveSn > 0)
+                        _tracker.EnsureMoveWindow(SelfId, recoveredMoveSn, activeArrowLands, now);
+                }
+            }
+            else if (_tracker.WindowKind == AgentPendingKind.Move)
             {
                 var lands = GameProbe.SelfMoveTargets();
                 if (lands != null) _tracker.SetMoveCandidates(lands);
+            }
+
+            // 战斗询问(5047): 写入被挑战目标(防守方)的名称、是否怪物与攻防血摘要，避免 AI 误以为自己被攻击
+            if (_tracker.WindowKind == AgentPendingKind.AskFight)
+            {
+                long targetId = _tracker.AskFightTargetId;
+                string targetName;
+                bool targetIsMonster;
+                string targetSummary;
+                if (targetId != 0 && GameProbe.TryReadAskFightTarget(targetId, out targetName, out targetIsMonster, out targetSummary))
+                    _tracker.SetAskFightTargetInfo(targetName, targetIsMonster, targetSummary);
+            }
+
+            // 战斗防守选择(5039): 写入攻方总攻/骰点与我方防御/已出牌数/闪避加成/血量，帮助 AI 正确选择防御或闪避
+            if (_tracker.WindowKind == AgentPendingKind.FightChoice)
+            {
+                int atkTotal, atkPoint, defVal, defCards, defDodgeBonus, defHp, defMaxHp;
+                bool defHasDefBonus;
+                if (GameProbe.TryReadFightChoiceContext(
+                    SelfId,
+                    out atkTotal, out atkPoint, out defVal, out defCards,
+                    out defDodgeBonus, out defHasDefBonus, out defHp, out defMaxHp))
+                {
+                    _tracker.SetFightChoiceContext(atkTotal, atkPoint, defVal, defCards, defHp, defMaxHp, defDodgeBonus, defHasDefBonus);
+                }
             }
 
             // 战斗出牌窗口(5035): 候选牌过滤口径与客户端 GetVailCard() 一致
@@ -296,6 +354,27 @@ namespace AstralParty.Toys.MCP.Mod.Bridge
                 ResolveName,
                 GameProbe.IsSnFinished,
                 (kind, id) => ResolveDescription(SelfId, kind, id));
+        }
+
+        private long ResolveLiveMoveSn(long activeThrowSn, long activeCardSn)
+        {
+            long lastOffer = _tracker.LastSelfMoveOfferSn;
+            if (lastOffer > 0 && !_tracker.HasAnswered(lastOffer) && !GameProbe.IsSnFinished(lastOffer))
+                return lastOffer;
+
+            long[] activeTimers = GameProbe.ActiveOperationSns();
+            if (activeTimers != null)
+            {
+                for (int i = activeTimers.Length - 1; i >= 0; i--)
+                {
+                    long sn = activeTimers[i];
+                    if (sn <= 0) continue;
+                    if (sn == activeThrowSn || sn == activeCardSn) continue;
+                    if (_tracker.HasAnswered(sn) || GameProbe.IsSnFinished(sn)) continue;
+                    return sn;
+                }
+            }
+            return 0;
         }
 
         /// <summary>候选项说明解析（纯展示/决策辅助，读不到返回 null）。</summary>

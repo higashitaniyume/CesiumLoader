@@ -1,9 +1,11 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.Reflection;
 using System.Runtime.CompilerServices;
 using CesiumLoader.SDK.Gameplay;
 using CesiumLoader.SDK.UserInterface;
+using Core;
 using FairyGUI;
 using GameLogic;
 using Tools;
@@ -21,7 +23,43 @@ namespace AstralParty.Toys.MCP.Mod.Bridge
 
         public static long RemainingMs(long sn) => GameOperationProbe.GetRemainingMs(sn);
 
-        public static long[] ActiveOperationSns() => GameOperationProbe.GetActiveOperationSns();
+        private static bool _localTimerFieldInit;
+        private static FieldInfo _localTimerDictField;
+
+        public static long[] ActiveOperationSns()
+        {
+            // 直接读取 OperationTimer.timerDict 的 IDictionary.Keys（兼容已安装旧版 SDK 中按 IEnumerable 遍历返回空数组的缺陷）
+            try
+            {
+                if (!_localTimerFieldInit)
+                {
+                    _localTimerFieldInit = true;
+                    const BindingFlags Flags = BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic;
+                    _localTimerDictField = typeof(OperationTimer).GetField("timerDict", Flags)
+                                           ?? typeof(OperationTimer).GetField("_timerDict", Flags);
+                }
+                if (_localTimerDictField != null && _localTimerDictField.GetValue(null) is IDictionary idict)
+                {
+                    var result = new List<long>(idict.Count);
+                    foreach (object key in idict.Keys)
+                    {
+                        if (key is long l && l > 0) result.Add(l);
+                        else
+                        {
+                            try
+                            {
+                                long parsed = Convert.ToInt64(key);
+                                if (parsed > 0) result.Add(parsed);
+                            }
+                            catch { }
+                        }
+                    }
+                    return result.ToArray();
+                }
+            }
+            catch { }
+            return GameOperationProbe.GetActiveOperationSns();
+        }
 
         public static void CancelOperationTimer(long sn) => GameOperationProbe.CancelOperationTimer(sn);
 
@@ -31,7 +69,87 @@ namespace AstralParty.Toys.MCP.Mod.Bridge
         public static int[] SelfMoveTargets() => GameOperationProbe.GetMovableLandIds();
 
         public static bool TrySelfFightCards(out int[] cardUids, out int[] costs, out int residueCost, out bool isAttacker)
-            => GameOperationProbe.TryGetFightCards(out cardUids, out costs, out residueCost, out isAttacker);
+        {
+            cardUids = null;
+            costs = null;
+            residueCost = -1;
+            isAttacker = false;
+            try
+            {
+                if (SimpleSingletonProvider<GameLogicManager>.hasInstance &&
+                    TrySelfFightCardsCore(out cardUids, out costs, out residueCost, out isAttacker))
+                {
+                    return true;
+                }
+            }
+            catch { }
+            return GameOperationProbe.TryGetFightCards(out cardUids, out costs, out residueCost, out isAttacker);
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static bool TrySelfFightCardsCore(out int[] cardUids, out int[] costs, out int residueCost, out bool isAttacker)
+        {
+            cardUids = null;
+            costs = null;
+            residueCost = -1;
+            isAttacker = false;
+
+            var gm = SimpleSingletonProvider<GameLogicManager>.inst;
+            var fight = gm?.fight;
+            if (fight == null) return false;
+
+            var attacker = fight.attackData;
+            var defender = fight.defendData;
+            if (attacker == null || defender == null) return false;
+
+            long self = 0;
+            try { self = gm.account.GetPlayerID(); } catch { }
+            if (self == 0) return false;
+
+            bool iAmAttacker = attacker.PlayerId == self;
+            bool iAmDefender = defender.PlayerId == self;
+            if (!iAmAttacker && !iAmDefender) return false;
+            isAttacker = iAmAttacker;
+            residueCost = iAmAttacker ? attacker.Cost : defender.Cost;
+
+            var hand = Players.MyHandCards();
+            if (hand == null) return false;
+
+            var cardActions = gm.card?.cardActions;
+            var uids = new List<int>();
+            var cs = new List<int>();
+            for (int i = 0; i < hand.Count; i++)
+            {
+                var hc = hand[i];
+                if (hc == null || hc.Guid == 0) continue;
+                try
+                {
+                    var cfg = hc.Config;
+                    if (cfg == null) continue;
+                    // 与原版 UI.FightWindow.GetVailCard() 保持完全一致：攻方 Attack，守方 Defense 或 Dodge
+                    bool matched = iAmAttacker
+                        ? cfg.EffectType == EffectType.Attack
+                        : (cfg.EffectType == EffectType.Defense || cfg.EffectType == EffectType.Dodge);
+                    if (!matched) continue;
+                }
+                catch { continue; }
+
+                int cost = hc.BattleCost;
+                try
+                {
+                    if (cardActions != null && cardActions.TryGetValue(hc.CardId, out var act) && act != null)
+                        cost = act.GetCostValue(self, hc);
+                }
+                catch { }
+                if (cost < 0) cost = 0;
+
+                uids.Add(hc.Guid);
+                cs.Add(cost);
+            }
+            cardUids = uids.ToArray();
+            costs = cs.ToArray();
+            return true;
+        }
 
         public static bool TrySelfPursuitMonsters(out long[] monsterIds)
             => GameOperationProbe.TryGetPursuitMonsters(out monsterIds);
@@ -52,6 +170,246 @@ namespace AstralParty.Toys.MCP.Mod.Bridge
             => GameOperationProbe.TryGetAssistVoteSlots(out rightId, out leftId, out centerId);
 
         public static string SelfStandLand() => GameOperationProbe.GetStandLandKind();
+
+        /// <summary>
+        /// 返回当前 <c>RoomInfo</c> 对象引用（用于检测断线重连后重建房间实例，及时清理陈旧的 <c>_answeredSn</c>）。
+        /// </summary>
+        public static object GetCurrentRoomInfoRef()
+        {
+            try
+            {
+                if (!SimpleSingletonProvider<GameLogicManager>.hasInstance) return null;
+                return GetCurrentRoomInfoRefCore();
+            }
+            catch { return null; }
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static object GetCurrentRoomInfoRefCore()
+        {
+            return SimpleSingletonProvider<GameLogicManager>.inst?.room?.curRoomInfo;
+        }
+
+        /// <summary>
+        /// 从客户端 <c>MoveArrowManager.ArrowPool</c> 读取屏幕上正在显示的可点击移动箭头目标地块 ID。
+        /// 相比纯拓扑计算，直接读取实时箭头既兼容 <c>ForceDir=true</c>，也能在事件竞态或重连后自愈缺失的 Move 窗口。
+        /// </summary>
+        public static bool TryReadActiveMoveArrows(out int[] landIds)
+        {
+            landIds = null;
+            try
+            {
+                if (!SimpleSingletonProvider<MoveArrowManager>.hasInstance) return false;
+                return TryReadActiveMoveArrowsCore(out landIds);
+            }
+            catch { return false; }
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static bool TryReadActiveMoveArrowsCore(out int[] landIds)
+        {
+            landIds = null;
+            var mgr = SimpleSingletonProvider<MoveArrowManager>.inst;
+            if (mgr == null || !mgr.IsSelectDir()) return false;
+            var pool = mgr.ArrowPool;
+            if (pool == null || pool.Count == 0) return false;
+
+            var result = new List<int>(pool.Count);
+            for (int i = 0; i < pool.Count; i++)
+            {
+                var arrow = pool[i];
+                if (arrow == null || arrow.EndLandId == 0) continue;
+                if (!IsArrowGameObjectActive(arrow)) continue;
+                if (!result.Contains(arrow.EndLandId))
+                    result.Add(arrow.EndLandId);
+            }
+            if (result.Count < 2) return false;
+            landIds = result.ToArray();
+            return true;
+        }
+
+        private static bool IsArrowGameObjectActive(MoveArrow arrow)
+        {
+            try { return IsArrowGameObjectActiveCore(arrow); }
+            catch { return false; }
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static bool IsArrowGameObjectActiveCore(MoveArrow arrow)
+        {
+            var go = arrow.gameObject;
+            return go != null && go.activeInHierarchy;
+        }
+
+        /// <summary>读取 5047 战斗询问的目标(防守方)基础信息（名称、是否怪物、攻防血摘要）。</summary>
+        public static bool TryReadAskFightTarget(long targetId, out string targetName, out bool isMonster, out string summary)
+        {
+            targetName = null;
+            isMonster = false;
+            summary = null;
+            if (targetId == 0) return false;
+            try
+            {
+                if (!SimpleSingletonProvider<GameLogicManager>.hasInstance) return false;
+                return TryReadAskFightTargetCore(targetId, out targetName, out isMonster, out summary);
+            }
+            catch { return false; }
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static bool TryReadAskFightTargetCore(long targetId, out string targetName, out bool isMonster, out string summary)
+        {
+            targetName = null;
+            isMonster = false;
+            summary = null;
+
+            var battle = SimpleSingletonProvider<GameLogicManager>.inst?.battle;
+            var pd = battle?.GetPlayerDataById(targetId);
+            if (pd == null) return false;
+
+            isMonster = pd.characterType == CharacterType.Monster;
+            if (isMonster)
+            {
+                int cid = pd.player?.Hero != null ? pd.player.Hero.HeroId : 0;
+                int diff = SimpleSingletonProvider<GameLogicManager>.inst?.room?.curRoomInfo?.Difficulty ?? 0;
+                if (cid > 0)
+                {
+                    try { targetName = CharacterHandle.GetCharacterName(cid, diff, CharacterType.Monster); } catch { }
+                    if (string.IsNullOrEmpty(targetName))
+                    {
+                        try { targetName = CharacterHandle.GetCharacterName(cid); } catch { }
+                    }
+                }
+            }
+            if (string.IsNullOrEmpty(targetName) && pd.player != null)
+            {
+                try { targetName = pd.player.GetNick(); } catch { }
+            }
+
+            var prop = pd.Property;
+            if (prop != null)
+            {
+                int hp = prop.HP != null ? prop.HP.Value : 0;
+                int maxHp = prop.maxHP;
+                int atk = prop.ATK != null ? prop.ATK.Value : 0;
+                int def = prop.DEF != null ? prop.DEF.Value : 0;
+                bool counter = prop.Counter != null && prop.Counter.Value;
+                summary = (isMonster ? "怪物" : "英雄") +
+                          " HP=" + hp + "/" + maxHp +
+                          " ATK=" + atk +
+                          " DEF=" + def +
+                          (counter ? " (可反击)" : " (无法反击)");
+            }
+            return !string.IsNullOrEmpty(targetName) || !string.IsNullOrEmpty(summary);
+        }
+
+        /// <summary>读取 5039 战斗防守选择阶段的实时战况（攻方总攻/骰点，我方防御/已出牌数/闪避加成/血量）。</summary>
+        public static bool TryReadFightChoiceContext(
+            long selfId,
+            out int attackerAtk,
+            out int attackerPoint,
+            out int defenderDef,
+            out int defenderCardCount,
+            out int defenderDodgeBonus,
+            out bool defenderHasDefBonus,
+            out int defenderHp,
+            out int defenderMaxHp)
+        {
+            attackerAtk = 0;
+            attackerPoint = -1;
+            defenderDef = -1;
+            defenderCardCount = 0;
+            defenderDodgeBonus = 0;
+            defenderHasDefBonus = false;
+            defenderHp = 0;
+            defenderMaxHp = 0;
+            try
+            {
+                if (!SimpleSingletonProvider<GameLogicManager>.hasInstance) return false;
+                return TryReadFightChoiceContextCore(
+                    selfId,
+                    out attackerAtk, out attackerPoint,
+                    out defenderDef, out defenderCardCount,
+                    out defenderDodgeBonus, out defenderHasDefBonus,
+                    out defenderHp, out defenderMaxHp);
+            }
+            catch { return false; }
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static bool TryReadFightChoiceContextCore(
+            long selfId,
+            out int attackerAtk,
+            out int attackerPoint,
+            out int defenderDef,
+            out int defenderCardCount,
+            out int defenderDodgeBonus,
+            out bool defenderHasDefBonus,
+            out int defenderHp,
+            out int defenderMaxHp)
+        {
+            attackerAtk = 0;
+            attackerPoint = -1;
+            defenderDef = -1;
+            defenderCardCount = 0;
+            defenderDodgeBonus = 0;
+            defenderHasDefBonus = false;
+            defenderHp = 0;
+            defenderMaxHp = 0;
+
+            var gm = SimpleSingletonProvider<GameLogicManager>.inst;
+            var fightData = gm?.fight?.battleFightData;
+            if (fightData == null) return false;
+
+            var atkRole = fightData.attackerInfo;
+            var defRole = fightData.defenderInfo;
+            if (atkRole == null || defRole == null) return false;
+            if (selfId != 0 && defRole.PlayerId != 0 && defRole.PlayerId != selfId) return false;
+
+            // 兼容 5038 先于 1007 到达的窗口期：若快照 Point 仍为 0 而 GameEvents.AttackerPoint 已收到正数骰点，补加上骰点。
+            int sdkPoint = -1;
+            try { sdkPoint = GameEvents.AttackerPoint; } catch { }
+            int snapPoint = atkRole.Point;
+            if (snapPoint > 0)
+            {
+                attackerPoint = snapPoint;
+                attackerAtk = atkRole.Atk;
+            }
+            else if (sdkPoint > 0)
+            {
+                attackerPoint = sdkPoint;
+                attackerAtk = atkRole.Atk + sdkPoint;
+            }
+            else if (sdkPoint == 0)
+            {
+                // 0 点是有效攻方骰点（如摩西【破绽】压制攻骰为 0）
+                attackerPoint = 0;
+                attackerAtk = atkRole.Atk;
+            }
+            else
+            {
+                attackerPoint = -1;
+                attackerAtk = atkRole.Atk;
+            }
+
+            defenderDef = defRole.Def != 0 ? defRole.Def : defRole.InitDef;
+            if (defRole.MinDef > defenderDef) defenderDef = defRole.MinDef;
+            defenderCardCount = defRole.UseCards != null ? defRole.UseCards.Count : 0;
+            defenderDodgeBonus = defRole.DodgePoint;
+            defenderHasDefBonus = defRole.Def > defRole.InitDef || defRole.MaxDef > defRole.InitDef;
+
+            long defPid = defRole.PlayerId != 0 ? defRole.PlayerId : selfId;
+            if (defPid != 0)
+            {
+                var prop = gm.battle?.GetPlayerDataById(defPid)?.Property;
+                if (prop != null)
+                {
+                    defenderHp = prop.HP != null ? prop.HP.Value : 0;
+                    defenderMaxHp = prop.maxHP;
+                }
+            }
+            return true;
+        }
 
         // ============================== 回合归属 / 阶段 / _finishSn ==============================
 

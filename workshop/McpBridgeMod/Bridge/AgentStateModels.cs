@@ -254,10 +254,32 @@ namespace AstralParty.Toys.MCP.Mod.Bridge
         /// <summary>剩余毫秒(-1 = 未知)。到点游戏会自己代打(选第一项/空购买离店), 所以别拖。</summary>
         public long RemainingMs = -1;
         public List<AgentCandidate> Candidates = new List<AgentCandidate>();
-        /// <summary>5047 战斗询问: 是谁在挑战我(AskBattleC2S.AskPlayerId); 其它窗口为 0。</summary>
+        /// <summary>5047 战斗询问: 被挑战目标(防守方)的 playerId(AskBattleC2S.AskPlayerId；我方是先手攻击方); 其它窗口为 0。</summary>
         public long AskPlayerId;
-        /// <summary>5039 闪避窗口: true = 这一击不能闪避(反编译 FightWindow.ChooseActive 里会直接拒绝闪避请求)。</summary>
+        /// <summary>5047 战斗询问: 被挑战目标(防守方)显示名称。</summary>
+        public string AskTargetName;
+        /// <summary>5047 战斗询问: 被挑战目标(防守方)是否为怪物。</summary>
+        public bool AskTargetIsMonster;
+        /// <summary>5047 战斗询问: 被挑战目标(防守方)属性与机制摘要。</summary>
+        public string AskTargetSummary;
+        /// <summary>5039 战斗防守选择: true = 这一击不能闪避(反编译 FightWindow.ChooseActive 里会直接拒绝闪避请求，只能防御)。</summary>
         public bool NoDodge;
+        /// <summary>5039 战斗防守选择: 攻方当前总攻击力(含骰点/攻击牌加成；0 = 未读到)。</summary>
+        public int FightAttackerAtk;
+        /// <summary>5039 战斗防守选择: 攻方已投出的攻击骰点(-1 = 未读到；0..6 均为有效点数)。</summary>
+        public int FightAttackerPoint = -1;
+        /// <summary>5039 战斗防守选择: 我方当前防御力(含已打出的防御牌加成；-1 = 未读到)。</summary>
+        public int FightDefenderDef = -1;
+        /// <summary>5039 战斗防守选择: 我方本场已打出的战斗牌张数（含防御牌/闪避牌）。</summary>
+        public int FightDefenderCardCount;
+        /// <summary>5039 战斗防守选择: 我方当前闪避点数加成（来自闪避牌/被动）。</summary>
+        public int FightDefenderDodgeBonus;
+        /// <summary>5039 战斗防守选择: 本场是否已通过卡牌获得防御力加成（选防御 dodge=false 才会生效）。</summary>
+        public bool FightDefenderHasDefBonus;
+        /// <summary>5039 战斗防守选择: 我方当前血量。</summary>
+        public int FightDefenderHp;
+        /// <summary>5039 战斗防守选择: 我方最大血量。</summary>
+        public int FightDefenderMaxHp;
         /// <summary>5035 战斗用牌: 我方剩余战斗点数(超额的牌服务器会拒)。-1 = 未读到。</summary>
         public int ResidueCost = -1;
         /// <summary>5035 战斗用牌: 我在这场战斗里是攻击方(true)还是防守方; 决定哪些手牌可用。only 该窗口有意义。</summary>
@@ -329,11 +351,11 @@ namespace AstralParty.Toys.MCP.Mod.Bridge
         public const string BuyRelic = "buyRelic";
         /// <summary>棋盘事件弹窗: 从若干个事件里选一个(5317, 候选 = SelectEventC2S.Events)。</summary>
         public const string SelectEvent = "selectEvent";
-        /// <summary>战斗询问 5047(AskFight): 要不要接这一场。超时不答 = 不打。</summary>
+        /// <summary>战斗询问 5047(AskFight): 你路过目标(怪物/敌方角色)，作为先手攻击方决定是否主动发起战斗。超时不答 = 放过不打。</summary>
         public const string AskFight = "askFight";
         /// <summary>战斗准备阶段用牌 5035(ReadyFightUseCard)。候选 = 手牌里 EffectType 匹配我方角色的牌; 超时 = 不出牌。</summary>
         public const string FightCard = "fightCard";
-        /// <summary>战斗内闪避 5039(ReadyFightChoice)。超时 = 不闪避。</summary>
+        /// <summary>战斗防守选择 5039(ReadyFightChoice): 防御(dodge=false, 投防御骰+防御力/防牌减伤)或闪避(dodge=true, 成功无伤但失败吃全额伤害)。超时 = 防御。</summary>
         public const string FightChoice = "fightChoice";
         /// <summary>加油站/出生点 5077(StopOrContinue): 停留还是继续走。超时 = 继续走。</summary>
         public const string StopOrContinue = "stopOrContinue";

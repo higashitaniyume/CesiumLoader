@@ -106,15 +106,29 @@ namespace CesiumLoader.SDK.Gameplay
             try
             {
                 object dict = _timerDictField.GetValue(null);
-                var enumerable = dict as IEnumerable;
-                if (enumerable == null) return Array.Empty<long>();
+                if (dict == null) return Array.Empty<long>();
                 var result = new List<long>();
-                foreach (object key in enumerable)
+                if (dict is IDictionary idict)
                 {
-                    if (key is long l) result.Add(l);
-                    else
+                    foreach (object key in idict.Keys)
                     {
-                        try { result.Add(Convert.ToInt64(key)); } catch { }
+                        if (key is long l) result.Add(l);
+                        else
+                        {
+                            try { result.Add(Convert.ToInt64(key)); } catch { }
+                        }
+                    }
+                    return result.ToArray();
+                }
+                if (dict is IEnumerable enumerable)
+                {
+                    foreach (object item in enumerable)
+                    {
+                        if (item is long l) result.Add(l);
+                        else
+                        {
+                            try { result.Add(Convert.ToInt64(item)); } catch { }
+                        }
                     }
                 }
                 return result.ToArray();
@@ -230,7 +244,6 @@ namespace CesiumLoader.SDK.Gameplay
                 var hand = Players.MyHandCards();
                 if (hand == null) return false;
 
-                EffectType want = iAmAttacker ? EffectType.Attack : EffectType.Defense;
                 var uids = new List<int>();
                 var cs = new List<int>();
                 for (int i = 0; i < hand.Count; i++)
@@ -240,7 +253,12 @@ namespace CesiumLoader.SDK.Gameplay
                     try
                     {
                         var cfg = hc.Config;
-                        if (cfg == null || cfg.EffectType != want) continue;
+                        if (cfg == null) continue;
+                        // 与原版 FightWindow.GetVailCard() 一致：攻方仅 Attack，守方包含 Defense 与 Dodge
+                        bool matched = iAmAttacker
+                            ? cfg.EffectType == EffectType.Attack
+                            : (cfg.EffectType == EffectType.Defense || cfg.EffectType == EffectType.Dodge);
+                        if (!matched) continue;
                     }
                     catch { continue; }
                     if (hc.Guid == 0) continue;

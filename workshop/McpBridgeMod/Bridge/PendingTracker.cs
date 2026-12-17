@@ -33,6 +33,8 @@ namespace AstralParty.Toys.MCP.Mod.Bridge
         private long _cardSinceMs;
         private int[] _usableCards;
         private int[] _moveLands;
+        private long _lastSelfMoveOfferSn;
+        private long _lastSelfMoveOfferAtMs;
         private bool _isMyTurn;
         private string _playerAction;
         private bool _notMove;
@@ -72,10 +74,31 @@ namespace AstralParty.Toys.MCP.Mod.Bridge
             public int DivinationGold;
             /// <summary>商店类窗口: true=PVE(5215), false=PVP(5029)。</summary>
             public bool PveShop;
-            /// <summary>5047 战斗询问: 挑战者 id(AskBattleC2S.AskPlayerId)。</summary>
+            /// <summary>5047 战斗询问: 被挑战目标(防守方) id(AskBattleC2S.AskPlayerId；我方是先手攻击方)。</summary>
             public long AskPlayerId;
-            /// <summary>5039 闪避窗口: true = 这一击不能闪避。</summary>
+            /// <summary>5047 战斗询问: 被挑战目标显示名。</summary>
+            public string AskTargetName;
+            /// <summary>5047 战斗询问: 被挑战目标是否为怪物。</summary>
+            public bool AskTargetIsMonster;
+            /// <summary>5047 战斗询问: 被挑战目标属性与机制摘要。</summary>
+            public string AskTargetSummary;
+            /// <summary>5039 战斗防守选择: true = 这一击不能闪避。</summary>
             public bool NoDodge;
+            /// <summary>5039 战斗防守选择: 攻方当前总攻击力。</summary>
+            public int FightAttackerAtk;
+            /// <summary>5039 战斗防守选择: 攻方已投骰点(-1 = 未读到)。</summary>
+            public int FightAttackerPoint = -1;
+            /// <summary>5039 战斗防守选择: 我方当前防御力(-1 = 未读到)。</summary>
+            public int FightDefenderDef = -1;
+            /// <summary>5039 战斗防守选择: 我方本场已出战斗牌数量。</summary>
+            public int FightDefenderCardCount;
+            /// <summary>5039 战斗防守选择: 我方当前闪避点数加成。</summary>
+            public int FightDefenderDodgeBonus;
+            /// <summary>5039 战斗防守选择: 是否已有防御牌加成。</summary>
+            public bool FightDefenderHasDefBonus;
+            /// <summary>5039 战斗防守选择: 我方当前血量 / 最大血量。</summary>
+            public int FightDefenderHp;
+            public int FightDefenderMaxHp;
             /// <summary>战斗用牌候选的消耗(与 Ids 同序; 可能为 null)。</summary>
             public int[] Costs;
             /// <summary>5035: 我方剩余战斗点数(-1 = 没读到)。</summary>
@@ -109,6 +132,27 @@ namespace AstralParty.Toys.MCP.Mod.Bridge
 
         public string WindowKind { get { lock (_lock) { return _window == null ? AgentPendingKind.None : _window.Kind; } } }
 
+        public long LastSelfMoveOfferSn { get { lock (_lock) { return _lastSelfMoveOfferSn; } } }
+
+        public long AskFightTargetId
+        {
+            get
+            {
+                lock (_lock)
+                {
+                    return _window != null && _window.Kind == AgentPendingKind.AskFight ? _window.AskPlayerId : 0;
+                }
+            }
+        }
+
+        public bool IsCurrentWindow(string kind, long sn)
+        {
+            if (sn == 0) return false;
+            lock (_lock)
+            {
+                return _window != null && _window.Kind == kind && _window.Sn == sn;
+            }
+        }
 
         public void Reset()
         {
@@ -116,6 +160,8 @@ namespace AstralParty.Toys.MCP.Mod.Bridge
             {
                 _window = null;
                 _moveLands = null;
+                _lastSelfMoveOfferSn = 0;
+                _lastSelfMoveOfferAtMs = 0;
                 _usableCards = null;
                 _cardSn = 0;
                 _cardSinceMs = 0;
@@ -135,6 +181,74 @@ namespace AstralParty.Toys.MCP.Mod.Bridge
             }
         }
 
+        /// <summary>
+        /// 断线重连同步房间（SyncRoomS2C）时调用：清空已应答 sn 挡板与旧窗口，但保留 <c>_selfId</c>。
+        /// 避免失败的 C2S（如效果牌报错弹窗触发重连）在重连后服务端重推同一个 sn 时被 <c>_answeredSn</c> 永久拦截。
+        /// </summary>
+        public void ResetForReconnect()
+        {
+            lock (_lock)
+            {
+                _window = null;
+                _moveLands = null;
+                _lastSelfMoveOfferSn = 0;
+                _lastSelfMoveOfferAtMs = 0;
+                _usableCards = null;
+                _cardSn = 0;
+                _cardSinceMs = 0;
+                _throwDiceSn = 0;
+                _throwDiceSinceMs = 0;
+                _canThrowDice = false;
+                _dialog = null;
+                _dialogKey = null;
+                _dialogSinceMs = 0;
+                _answeredSn.Clear();
+                _answeredOrder.Clear();
+            }
+        }
+
+        /// <summary>
+        /// 仅清空已应答 sn 集合（不清除刚到达的活跃窗口），用于 RoomInfo 引用切换或关闭错误弹窗后的自愈。
+        /// </summary>
+        public void ClearAnsweredSns()
+        {
+            lock (_lock)
+            {
+                _answeredSn.Clear();
+                _answeredOrder.Clear();
+            }
+        }
+
+        /// <summary>
+        /// 清理已被客户端标记完成（<c>RoomInfo._finishSn</c>）或已应答的陈旧事件窗口，
+        /// 供主线程探针在执行实时箭头自愈前先腾出槽位。
+        /// </summary>
+        public void PruneFinishedWindow(Func<long, bool> isSnFinished)
+        {
+            long sn = 0;
+            lock (_lock)
+            {
+                if (_window == null) return;
+                sn = _window.Sn;
+            }
+            bool finished = IsAnswered(sn);
+            if (!finished && isSnFinished != null)
+            {
+                try { finished = isSnFinished(sn); }
+                catch { finished = false; }
+            }
+            if (!finished) return;
+
+            lock (_lock)
+            {
+                if (_window != null && _window.Sn == sn)
+                {
+                    if (_window.Kind == AgentPendingKind.Move) _moveLands = null;
+                    _window = null;
+                }
+            }
+        }
+
         /// <summary>记下"这个 sn 的窗口已经被我们应答过了"(由 CommandRunner 在真正发出请求后调用)。</summary>
         public void NoteAnswered(long sn)
         {
@@ -148,6 +262,11 @@ namespace AstralParty.Toys.MCP.Mod.Bridge
                 {
                     if (_window.Kind == AgentPendingKind.Move) _moveLands = null;
                     _window = null;
+                }
+                if (_lastSelfMoveOfferSn == sn)
+                {
+                    _lastSelfMoveOfferSn = 0;
+                    _lastSelfMoveOfferAtMs = 0;
                 }
                 if (_cardSn == sn)
                 {
@@ -247,9 +366,17 @@ namespace AstralParty.Toys.MCP.Mod.Bridge
             {
                 if (dialog == null)
                 {
+                    bool hadDialog = _dialog != null;
                     _dialog = null;
                     _dialogKey = null;
                     _dialogSinceMs = 0;
+                    if (hadDialog)
+                    {
+                        // 模态弹窗（含玩家手动点击关闭的报错/重连弹窗）消失时，清空 _answeredSn 挡板，
+                        // 避免被服务端拒绝后保留的同一 sn 或重连重推的同一 sn 永久被旧挡板吞掉。
+                        _answeredSn.Clear();
+                        _answeredOrder.Clear();
+                    }
                     return;
                 }
                 string key = (dialog.Mode ?? string.Empty) + "|" + (dialog.Title ?? string.Empty) + "|" + (dialog.Content ?? string.Empty);
@@ -262,10 +389,75 @@ namespace AstralParty.Toys.MCP.Mod.Bridge
             }
         }
 
-        /// <summary>移动候选地块(本地棋盘拓扑算出来的)。</summary>
+        /// <summary>移动候选地块(本地棋盘拓扑或 MoveArrowManager 实时箭头算出来的)。</summary>
         public void SetMoveCandidates(int[] lands)
         {
             lock (_lock) { _moveLands = lands; }
+        }
+
+        /// <summary>
+        /// 当客户端 <c>MoveArrowManager.IsSelectDir()</c> 为真（屏幕正显示可点方向箭头）而事件窗口缺失时，
+        /// 用实时箭头目标与未完成的移动 sn 恢复移动窗口（自愈竞态/重连丢窗）。
+        /// </summary>
+        public void EnsureMoveWindow(long selfId, long sn, int[] lands, long nowMs)
+        {
+            if (selfId == 0 || sn <= 0 || lands == null || lands.Length == 0) return;
+            lock (_lock)
+            {
+                if (_answeredSn.Contains(sn)) return;
+                if (_window == null || _window.Kind == AgentPendingKind.Move ||
+                    (_selfId != 0 && _window.PlayerId != _selfId))
+                {
+                    long since = (_window != null && _window.Kind == AgentPendingKind.Move && _window.Sn == sn && _window.SinceMs > 0)
+                        ? _window.SinceMs
+                        : ((_lastSelfMoveOfferSn == sn && _lastSelfMoveOfferAtMs > 0) ? _lastSelfMoveOfferAtMs : nowMs);
+                    _window = new Window
+                    {
+                        Kind = AgentPendingKind.Move,
+                        PlayerId = selfId,
+                        Sn = sn,
+                        SinceMs = since
+                    };
+                    _moveLands = lands;
+                }
+            }
+        }
+
+        /// <summary>5047 战斗询问: 写入被挑战目标(防守方)的名称、是否怪物与属性摘要（主线程每 tick 刷新）。</summary>
+        public void SetAskFightTargetInfo(string targetName, bool isMonster, string summary)
+        {
+            lock (_lock)
+            {
+                if (_window == null || _window.Kind != AgentPendingKind.AskFight) return;
+                _window.AskTargetName = targetName;
+                _window.AskTargetIsMonster = isMonster;
+                _window.AskTargetSummary = summary;
+            }
+        }
+
+        /// <summary>5039 战斗防守选择: 写入攻方总攻/骰点与我方防御/已出牌数/闪避加成/血量，辅助 AI 权衡防御 vs 闪避。</summary>
+        public void SetFightChoiceContext(
+            int attackerAtk,
+            int attackerPoint,
+            int defenderDef,
+            int defenderCardCount,
+            int defenderHp,
+            int defenderMaxHp,
+            int defenderDodgeBonus = 0,
+            bool defenderHasDefBonus = false)
+        {
+            lock (_lock)
+            {
+                if (_window == null || _window.Kind != AgentPendingKind.FightChoice) return;
+                _window.FightAttackerAtk = attackerAtk;
+                _window.FightAttackerPoint = attackerPoint;
+                _window.FightDefenderDef = defenderDef;
+                _window.FightDefenderCardCount = defenderCardCount;
+                _window.FightDefenderDodgeBonus = defenderDodgeBonus;
+                _window.FightDefenderHasDefBonus = defenderHasDefBonus;
+                _window.FightDefenderHp = defenderHp;
+                _window.FightDefenderMaxHp = defenderMaxHp;
+            }
         }
 
         /// <summary>

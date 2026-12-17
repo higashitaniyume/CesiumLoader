@@ -147,6 +147,41 @@ namespace AstralParty.Toys.MCP.Mod.Tests
         }
 
         [Fact]
+        public void DescriptionText_Clean_保留筹码体系与Buff内嵌图标词条()
+        {
+            // 电流剑 50085（充能）
+            string sword = DescriptionText.Clean(
+                "攻击命中后，获得[color=#91e1ff]2[/color]层<img src='ui://xuaw6o8jy4hks8r' width='32' height='32'/>，<img src='ui://xuaw6o8jy4hks8r' width='32' height='32'/>层数大于7时，攻击力[color=#94FF46]+2[/color]。");
+            Assert.Equal("攻击命中后，获得2层【充能】，【充能】层数大于7时，攻击力+2。", sword);
+
+            // 友情徽章 50041（治愈）
+            string badge = DescriptionText.Clean(
+                "转账或治疗友方角色时，自身与目标同时获得[color=#91e1ff]2[/color]层<img src='ui://xuaw6o8jkva0b0' width='32' height='32'/>。");
+            Assert.Equal("转账或治疗友方角色时，自身与目标同时获得2层【治愈】。", badge);
+
+            // 银行卡-余额少 50015（星光）
+            string card = DescriptionText.Clean(
+                "获得[color=#91e1ff]4[/color]<img src='ui://xuaw6o8jkva0b2' width='32' height='32'/>。");
+            Assert.Equal("获得4【星光】。", card);
+
+            // 标记系筹码
+            string mark = DescriptionText.Clean(
+                "对6格内的怪物施加[color=#91e1ff]1[/color]层<img src='ui://xuaw6o8jkva0b1' width='32' height='32'/>。");
+            Assert.Equal("对6格内的怪物施加1层【标记】。", mark);
+
+            // 高升炮（效果牌内嵌怪物 Buff 图标）
+            string cannon = DescriptionText.Clean(
+                "指定{range=10}格内的一个怪物，造成{damage=3}点伤害，移除目标<img src='ui://xuaw6o8jkva0ay' width='140' height='140'/> <img src='ui://xuaw6o8jkva0az' width='140' height='140'/>且本轮目标无法反击");
+            Assert.Equal("指定10格内的一个怪物，造成3点伤害，移除目标【炒热气氛】 【越战越勇】且本轮目标无法反击", cannon);
+
+            // 运行时自定义解析器优先于静态表，支持未来新图标或英文/日文环境
+            string custom = DescriptionText.Clean(
+                "Gain 2 <img src=\"ui://future/new_icon\" width=\"32\" height=\"32\"/> and [img]UT_Custom[/img].",
+                src => src == "ui://future/new_icon" ? "Charge" : (src == "UT_Custom" ? "【自定义】" : null));
+            Assert.Equal("Gain 2 【Charge】 and 【自定义】.", custom);
+        }
+
+        [Fact]
         public void LookupTool_已注册为只读工具并在目录中声明()
         {
             Assert.True(AgentBridgeLayout.IsReadOnlyTool(AgentBridgeLayout.Tool.Lookup));

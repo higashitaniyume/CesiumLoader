@@ -9,7 +9,10 @@ using CesiumLoader.SDK.Configuration;
 using CesiumLoader.SDK.Gameplay;
 using CesiumLoader.SDK.Manifests;
 using CesiumLoader.SDK.Mods;
+using CesiumLoader.SDK.Networking;
 using CesiumLoader.SDK.Scenes;
+using Core.Net;
+using party.protocol;
 using UnityEngine.SceneManagement;
 
 namespace McpBridgeMod
@@ -36,7 +39,7 @@ namespace McpBridgeMod
     /// </summary>
     public sealed class AgentBridgeModule : ModBase, IMcpToolRuntime
     {
-        private const string ModVersion = "2.2.0";
+        private const string ModVersion = "2.2.1";
 
         private BridgeSettings _settings;
         private BridgeJournal _journal;
@@ -65,6 +68,7 @@ namespace McpBridgeMod
 
         private Action<party.model.Battle> _onBattleUpdate;
         private Action<long, IReadOnlyList<party.model.CardInfo>> _onHandChanged;
+        private IDisposable _syncRoomSub;
         private bool _eventsSubscribed;
 
         public override string Name { get { return "AstralParty.Toys MCP 服务"; } }
@@ -626,6 +630,16 @@ namespace McpBridgeMod
                 GameEvents.BattleUpdate += _onBattleUpdate;
                 GameEvents.HandChanged += _onHandChanged;
 
+                // 订阅 SyncRoomS2C（先于游戏原回调 DealReconnectCache 触发）：
+                // 断线重连后服务端会重推之前因报错未消费的同一个 sn，必须立刻清空 _answeredSn 避免吞窗。
+                try
+                {
+                    _syncRoomSub = RpcCallbackHub.Subscribe<SyncRoomS2CRPC, SyncRoomS2C>(
+                        OnSyncRoomS2C,
+                        "McpBridgeMod");
+                }
+                catch { }
+
                 GameEvents.StartAutoHook();
                 _eventsSubscribed = true;
             }
@@ -653,7 +667,19 @@ namespace McpBridgeMod
             try { GameEvents.RelicsSynced -= OnRelicsSynced; } catch { }
             if (_onBattleUpdate != null) { try { GameEvents.BattleUpdate -= _onBattleUpdate; } catch { } _onBattleUpdate = null; }
             if (_onHandChanged != null) { try { GameEvents.HandChanged -= _onHandChanged; } catch { } _onHandChanged = null; }
+            if (_syncRoomSub != null) { try { _syncRoomSub.Dispose(); } catch { } _syncRoomSub = null; }
             _eventsSubscribed = false;
+        }
+
+        private void OnSyncRoomS2C(SyncRoomS2C model, int errId, bool isDispatch)
+        {
+            if (errId != 0 || model == null || model.Room == null) return;
+            try
+            {
+                _tracker.ResetForReconnect();
+                RecordEvent("SyncRoomReconnect", 0, Pack("RoomId", model.Room.Id, "State", model.Room.State.ToString()));
+            }
+            catch { }
         }
 
         private void RecordEvent(string type, long pid, IDictionary<string, object> extra)
@@ -671,7 +697,11 @@ namespace McpBridgeMod
         private void OnMove(long pid, int steps, bool arrived)
         {
             RecordEvent("Move", pid, Pack("Steps", steps, "Arrived", arrived));
-            _tracker.OnMoved(pid, AgentBridgeLayout.NowMs());
+            // 仅在移动最终落位(arrived=true)时用 sn=0 清理 Move 窗口；
+            // 中途单步/过怪后的 MoveS2C(arrived=false) 不得无条件清窗，否则若与下一处分叉的 5027 MoveOffer 竞态会误杀新窗口。
+            // 单步已完成的旧 sn 会由 NoteAnswered / 5027 同 sn 回声 / PruneFinishedWindow(_finishSn) 精确清理。
+            if (arrived)
+                _tracker.OnMoved(pid, AgentBridgeLayout.NowMs());
         }
         private void OnBattleDice(long pid, int point) { RecordEvent("BattleDice", pid, Pack("Point", point)); }
         private void OnRewardCardSelected(long pid, int cardId)

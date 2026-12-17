@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using System.Text;
 using CesiumLoader.SDK.Gameplay;
+using FairyGUI;
 using GameLogic;
 using Tools;
 using UI;
@@ -109,7 +110,15 @@ namespace AstralParty.Toys.MCP.Mod.Bridge
         {
             var cfg = relicId.GetRelicInfoConfigure();
             if (cfg == null || cfg.DescID == 0) return null;
-            return FormatRichTextCore(cfg.DescID.GetLocal(UIStringType.Relic), GetCurrentDifficultyCore());
+            string desc = FormatRichTextCore(cfg.DescID.GetLocal(UIStringType.Relic), GetCurrentDifficultyCore());
+            if (string.IsNullOrEmpty(desc)) return null;
+
+            string kwName = ResolveRelicKeywordNameCore(cfg.KeyWordType);
+            if (!string.IsNullOrEmpty(kwName) && desc.IndexOf(kwName, StringComparison.Ordinal) < 0)
+            {
+                desc = "[" + kwName + "体系] " + desc;
+            }
+            return desc;
         }
 
         public static bool TryResolveBuffInfo(int buffId, out string name, out string description)
@@ -411,13 +420,18 @@ namespace AstralParty.Toys.MCP.Mod.Bridge
                         if (cfg == null) return NotFound(id);
                         string name = cfg.NameID != 0 ? DescriptionText.Clean(cfg.NameID.GetLocal(UIStringType.Relic)) : null;
                         string desc = cfg.DescID != 0 ? FormatRichTextCore(cfg.DescID.GetLocal(UIStringType.Relic), diff) : null;
-                        return new Dictionary<string, object>(StringComparer.Ordinal)
+                        string kwName = ResolveRelicKeywordNameCore(cfg.KeyWordType);
+                        string kwDesc = ResolveRelicKeywordDescCore(cfg.KeyWordType, diff);
+                        var dict = new Dictionary<string, object>(StringComparer.Ordinal)
                         {
                             { "id", id },
                             { "found", true },
                             { "name", name },
                             { "description", desc }
                         };
+                        if (!string.IsNullOrEmpty(kwName)) dict["keyword"] = kwName;
+                        if (!string.IsNullOrEmpty(kwDesc)) dict["keywordDescription"] = kwDesc;
+                        return dict;
                     }
 
                 case "buff":
@@ -571,7 +585,153 @@ namespace AstralParty.Toys.MCP.Mod.Bridge
             string expanded = raw;
             try { expanded = CommonUIManager.MatchSkillTextContent(raw, difficulty); }
             catch { expanded = raw; }
-            return DescriptionText.Clean(expanded);
+            return DescriptionText.Clean(expanded, ResolveIconLabel);
+        }
+
+        private static Dictionary<string, string> _iconLabelCache;
+        private static int _iconLabelCacheLang = -1;
+
+        private static string ResolveIconLabel(string src)
+        {
+            if (string.IsNullOrWhiteSpace(src)) return null;
+            try { return ResolveIconLabelCore(src.Trim()); }
+            catch { return null; }
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static string ResolveIconLabelCore(string src)
+        {
+            string iconName = src;
+            if (src.StartsWith("ui://", StringComparison.OrdinalIgnoreCase))
+            {
+                try
+                {
+                    var item = UIPackage.GetItemByURL(src);
+                    if (item != null && !string.IsNullOrEmpty(item.name))
+                        iconName = item.name;
+                }
+                catch { }
+            }
+
+            if (string.IsNullOrEmpty(iconName)) return null;
+
+            var cache = EnsureIconLabelCacheCore();
+            if (cache != null)
+            {
+                string label;
+                if (cache.TryGetValue(iconName, out label) && !string.IsNullOrEmpty(label))
+                    return label;
+                if (!string.Equals(iconName, src, StringComparison.OrdinalIgnoreCase) &&
+                    cache.TryGetValue(src, out label) && !string.IsNullOrEmpty(label))
+                    return label;
+            }
+
+            string fallback;
+            if (DescriptionText.TryResolveKnownIconLabel(iconName, out fallback))
+                return fallback;
+            return null;
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static Dictionary<string, string> EnsureIconLabelCacheCore()
+        {
+            int curLang = -1;
+            try { curLang = (int)Core.GameSettings.languageType; } catch { }
+            if (_iconLabelCache != null && _iconLabelCache.Count > 0 && curLang == _iconLabelCacheLang)
+                return _iconLabelCache;
+
+            var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+            // 1. 筹码体系关键词图标（UT_Buff_Heal / UT_Buff_Lock / UT_Buff_StarLight / UT_Buff_Charge 等）
+            try
+            {
+                var kwDict = StaticConfigure.Relic?.KeywordsDict;
+                if (kwDict != null)
+                {
+                    foreach (var kv in kwDict)
+                    {
+                        var kw = kv.Value;
+                        if (kw == null || string.IsNullOrEmpty(kw.Icon) || kw.KeywordNameID == 0) continue;
+                        string label = DescriptionText.Clean(kw.KeywordNameID.GetLocal(UIStringType.Relic));
+                        if (!string.IsNullOrEmpty(label) && !map.ContainsKey(kw.Icon))
+                            map[kw.Icon] = label;
+                    }
+                }
+            }
+            catch { }
+
+            // 2. Buff 图标（如 UT_Buff_10150101 炒热气氛 / UT_Buff_10131101 越战越勇 等）
+            try
+            {
+                var buffDict = StaticConfigure.Buff?.InfoDict;
+                if (buffDict != null)
+                {
+                    foreach (var kv in buffDict)
+                    {
+                        var b = kv.Value;
+                        if (b == null || string.IsNullOrEmpty(b.Icon) || b.NameId == 0) continue;
+                        if (map.ContainsKey(b.Icon)) continue;
+                        string label = DescriptionText.Clean(b.NameId.GetLocal(UIStringType.Buff));
+                        if (!string.IsNullOrEmpty(label))
+                            map[b.Icon] = label;
+                    }
+                }
+            }
+            catch { }
+
+            // 3. 道具/货币图标（如 UT_Item_Currency_1 星币 等）
+            try
+            {
+                var itemDict = StaticConfigure.Item?.InfoDict;
+                if (itemDict != null)
+                {
+                    foreach (var kv in itemDict)
+                    {
+                        var it = kv.Value;
+                        if (it == null || string.IsNullOrEmpty(it.ShowIcon) || it.NameID == 0) continue;
+                        if (map.ContainsKey(it.ShowIcon)) continue;
+                        string label = DescriptionText.Clean(it.NameID.GetLocal(UIStringType.Item));
+                        if (!string.IsNullOrEmpty(label))
+                            map[it.ShowIcon] = label;
+                    }
+                }
+            }
+            catch { }
+
+            if (map.Count > 0)
+            {
+                _iconLabelCache = map;
+                _iconLabelCacheLang = curLang;
+            }
+            return map;
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static string ResolveRelicKeywordNameCore(RelicKeyWordType keywordType)
+        {
+            if (keywordType == RelicKeyWordType.None) return null;
+            try
+            {
+                var kwDict = StaticConfigure.Relic?.KeywordsDict;
+                if (kwDict != null && kwDict.TryGetValue((int)keywordType, out var kw) && kw != null && kw.KeywordNameID != 0)
+                    return DescriptionText.Clean(kw.KeywordNameID.GetLocal(UIStringType.Relic));
+            }
+            catch { }
+            return null;
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static string ResolveRelicKeywordDescCore(RelicKeyWordType keywordType, int difficulty)
+        {
+            if (keywordType == RelicKeyWordType.None) return null;
+            try
+            {
+                var kwDict = StaticConfigure.Relic?.KeywordsDict;
+                if (kwDict != null && kwDict.TryGetValue((int)keywordType, out var kw) && kw != null && kw.KeywordDesID != 0)
+                    return FormatRichTextCore(kw.KeywordDesID.GetLocal(UIStringType.Relic), difficulty);
+            }
+            catch { }
+            return null;
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]

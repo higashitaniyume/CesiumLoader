@@ -290,6 +290,12 @@ namespace AstralParty.Toys.MCP.Mod.Bridge
             if (landId == 0) return BadArgs(cmd, "缺少 landId(目标地块 id; 从 pending 的候选里取)");
 
             long? sn = ResolveSn(cmd, AgentPendingKind.Move);
+            if (!sn.HasValue || sn.Value <= 0)
+                return BadArgs(cmd, "现在没有移动方向选择窗口(5027): sn 只有服务器推 5027 时才有(拒绝回退到旧 throwDiceSn 以免触发 11018)。" +
+                                    "先用 aptmcp_pending 看有没有 kind=move");
+            if (GameProbe.IsSnFinished(sn.Value))
+                return BadArgs(cmd, "移动 sn=" + sn.Value + " 已应答/失效，请重新调用 aptmcp_pending");
+
             if (!GameActions.Move(landId, sn)) return NotSent(cmd, "移动");
             OnSent(sn);
             return Done(cmd, started, "已发送 移动 Move(landId=" + landId + ", sn=" + Show(sn) + ")");
@@ -327,14 +333,16 @@ namespace AstralParty.Toys.MCP.Mod.Bridge
         }
 
         /// <summary>
-        /// 战斗询问(5047 窗口): accept=true 打, false 不打。
-        /// 反编译证据: 客户端"打"= btn_PK → IsBattle=true, "不打"= btn_Leave → IsBattle=false,
-        /// 且超时回调点的就是 btn_Leave —— 所以**不答 = 不打**。
+        /// 战斗询问(5047 窗口): 你路过怪物或敌方角色时作为先手攻击方决定要不要主动发起战斗。
+        /// accept=true 主动发起战斗, false 放过离开。
+        /// 反编译证据: <c>FightLogic.AskFight</c> 调 <c>OpenChallengeWin(action.PlayerId, AskPlayerId, Sn)</c>,
+        /// "打"= btn_PK → IsBattle=true, "放过"= btn_Leave → IsBattle=false,
+        /// 且超时回调点的就是 btn_Leave —— 所以**不答 = 放过不打**。
         /// </summary>
         private BridgeResult AskBattle(BridgeCommand cmd, long started)
         {
             if (!cmd.Has("accept"))
-                return BadArgs(cmd, "缺少 accept(true=接受战斗 / false=不打)");
+                return BadArgs(cmd, "缺少 accept(true=主动发起战斗 / false=放过不打)");
 
             long? sn = ResolveSn(cmd, AgentPendingKind.AskFight);
             if (!sn.HasValue || sn.Value <= 0)
@@ -344,11 +352,12 @@ namespace AstralParty.Toys.MCP.Mod.Bridge
             bool accept = cmd.GetBool("accept", true);
             if (!GameActions.AskBattle(accept, sn)) return NotSent(cmd, "战斗询问应答");
             OnSent(sn);
-            return Done(cmd, started, "已发送 战斗询问 AskBattle(isBattle=" + accept + ", sn=" + Show(sn) + ")");
+            return Done(cmd, started, "已发送 战斗询问 AskBattle(isBattle=" + accept +
+                (accept ? " 主动发起战斗" : " 放过不打") + ", sn=" + Show(sn) + ")");
         }
 
         /// <summary>
-        /// 战斗闪避选择(5039 窗口): dodge=true 闪避, false 硬吃。
+        /// 战斗防守选择(5039 窗口): dodge=false 防御(投防御骰，结算防御力与防御牌减伤), dodge=true 闪避(成功无伤，失败吃全额伤害)。
         /// <c>NoDodge=true</c> 时客户端会**直接拒绝**闪避请求(只弹提示、不发包), 所以这里也挡住,
         /// 免得 agent 以为闪了其实什么都没发生。
         /// </summary>
@@ -358,16 +367,17 @@ namespace AstralParty.Toys.MCP.Mod.Bridge
 
             long? sn = ResolveSn(cmd, AgentPendingKind.FightChoice);
             if (!sn.HasValue || sn.Value <= 0)
-                return BadArgs(cmd, "现在没有闪避选择窗口(5039): sn 只有服务器推 5039 时才有。" +
+                return BadArgs(cmd, "现在没有战斗防守选择窗口(5039): sn 只有服务器推 5039 时才有。" +
                                     "先用 aptmcp_pending 看有没有 kind=fightChoice");
 
             bool noDodge;
             if (dodge && _tracker.TryGetNoDodge(out noDodge) && noDodge)
-                return BadArgs(cmd, "这一击不能闪避(服务器下发 NoDodge=true, 客户端会直接拒绝闪避请求); 只能 dodge=false");
+                return BadArgs(cmd, "这一击不能闪避(服务器下发 NoDodge=true, 客户端会直接拒绝闪避请求); 只能选择防御(dodge=false)");
 
-            if (!GameActions.BattleChoice(dodge, sn)) return NotSent(cmd, "闪避选择");
+            if (!GameActions.BattleChoice(dodge, sn)) return NotSent(cmd, "战斗防守选择");
             OnSent(sn);
-            return Done(cmd, started, "已发送 闪避选择 BattleChoice(dodge=" + dodge + ", sn=" + Show(sn) + ")");
+            return Done(cmd, started, "已发送 战斗防守选择 BattleChoice(dodge=" + dodge +
+                (dodge ? " 闪避" : " 防御") + ", sn=" + Show(sn) + ")");
         }
 
         /// <summary>
@@ -581,6 +591,11 @@ namespace AstralParty.Toys.MCP.Mod.Bridge
                 return BadArgs(cmd, error ?? "无法关闭提示弹窗");
 
             _tracker.SetDialog(null, AgentBridgeLayout.NowMs());
+            // 错误弹窗确认通常会触发重连同步（如 11018）或恢复当前被服务端拒绝的动作 sn；
+            // 清空 _answeredSn 避免服务端重推/保留的同一个 sn 被旧挡板拦截。
+            string act = string.IsNullOrEmpty(action) ? "ok" : action.Trim().ToLowerInvariant();
+            if (act == "ok" || act == "confirm" || act == "sure")
+                _tracker.ClearAnsweredSns();
             return Done(cmd, started, detail);
         }
 
@@ -596,6 +611,10 @@ namespace AstralParty.Toys.MCP.Mod.Bridge
             if (reroll)
             {
                 long? rerollSn = ResolveSn(cmd, AgentPendingKind.SelectRelic);
+                if (!rerollSn.HasValue || rerollSn.Value <= 0)
+                    return BadArgs(cmd, "当前没有筹码三选一窗口(5211): 先用 aptmcp_pending 看有没有 kind=selectRelic");
+                if (GameProbe.IsSnFinished(rerollSn.Value))
+                    return BadArgs(cmd, "筹码三选一 sn=" + rerollSn.Value + " 已应答/失效，请重新调用 aptmcp_pending");
                 if (!GameActions.RerollRelic(rerollSn)) return NotSent(cmd, "重摇筹码");
                 OnSent(rerollSn);
                 return Done(cmd, started, "已发送 重摇筹码 RerollRelic(IsReroll=true, sn=" + Show(rerollSn) + "); " +
@@ -624,6 +643,10 @@ namespace AstralParty.Toys.MCP.Mod.Bridge
             if (index >= ids.Count) return BadArgs(cmd, "index=" + index + " 超出候选范围(共 " + ids.Count + " 个)");
 
             long? sn = ResolveSn(cmd, AgentPendingKind.SelectRelic);
+            if (!sn.HasValue || sn.Value <= 0)
+                return BadArgs(cmd, "当前没有筹码三选一窗口(5211): 先用 aptmcp_pending 看有没有 kind=selectRelic");
+            if (GameProbe.IsSnFinished(sn.Value))
+                return BadArgs(cmd, "筹码三选一 sn=" + sn.Value + " 已应答/失效，请重新调用 aptmcp_pending");
             if (!GameActions.SelectRelic(ids, index, sn)) return NotSent(cmd, "选筹码");
             OnSent(sn);
             return Done(cmd, started, "已发送 选筹码 SelectRelic(relics=[" + Join(ids) + "], index=" + index +
@@ -650,6 +673,10 @@ namespace AstralParty.Toys.MCP.Mod.Bridge
             if (index >= ids.Count) return BadArgs(cmd, "index=" + index + " 超出候选范围(共 " + ids.Count + " 个)");
 
             long? sn = ResolveSn(cmd, AgentPendingKind.RewardCard);
+            if (!sn.HasValue || sn.Value <= 0)
+                return BadArgs(cmd, "当前没有奖励卡选择窗口(5377): 先用 aptmcp_pending 看有没有 kind=rewardCard");
+            if (GameProbe.IsSnFinished(sn.Value))
+                return BadArgs(cmd, "奖励卡选择 sn=" + sn.Value + " 已应答/失效，请重新调用 aptmcp_pending");
             if (!GameActions.SelectRewardCard(ids, index, sn)) return NotSent(cmd, "选奖励卡");
             OnSent(sn);
             return Done(cmd, started, "已发送 选奖励卡 SelectRewardCard(cards=[" + Join(ids) + "], index=" + index +
@@ -705,6 +732,10 @@ namespace AstralParty.Toys.MCP.Mod.Bridge
                 return BadArgs(cmd, "index=" + index + " 超出候选范围(共 " + window.Length + " 个)");
 
             long? sn = ResolveSn(cmd, windowKind);
+            if (!sn.HasValue || sn.Value <= 0)
+                return BadArgs(cmd, "当前没有" + label + "窗口(" + cmdId + "): sn 不可用，请先调用 aptmcp_pending");
+            if (GameProbe.IsSnFinished(sn.Value))
+                return BadArgs(cmd, label + " sn=" + sn.Value + " 已应答/失效，请重新调用 aptmcp_pending");
             if (!sendFn(window, index, sn)) return NotSent(cmd, label);
             OnSent(sn);
             return Done(cmd, started, "已发送 " + label + "(candidates=[" + Join(window) + "], index=" + index +
@@ -733,6 +764,10 @@ namespace AstralParty.Toys.MCP.Mod.Bridge
             }
 
             long? sn = ResolveSn(cmd, AgentPendingKind.Shop);
+            if (!sn.HasValue || sn.Value <= 0)
+                return BadArgs(cmd, "当前没有商店窗口 sn: 请先调用 aptmcp_pending 确认窗口仍在");
+            if (GameProbe.IsSnFinished(sn.Value))
+                return BadArgs(cmd, "商店 sn=" + sn.Value + " 已应答/失效，请重新调用 aptmcp_pending");
             bool close = indexes.Count == 0;
             bool ok = pve
                 ? GameActions.PveShopBuy(indexes, close, sn)
@@ -759,6 +794,10 @@ namespace AstralParty.Toys.MCP.Mod.Bridge
             if (!pve) return BadArgs(cmd, "这是 PVP 商店(5029): 没有 ATM 转账, 只能买/离店");
 
             long? sn = ResolveSn(cmd, AgentPendingKind.Shop);
+            if (!sn.HasValue || sn.Value <= 0)
+                return BadArgs(cmd, "当前没有 PVE 商店窗口 sn: 请先调用 aptmcp_pending 确认窗口仍在");
+            if (GameProbe.IsSnFinished(sn.Value))
+                return BadArgs(cmd, "商店 sn=" + sn.Value + " 已应答/失效，请重新调用 aptmcp_pending");
             if (!GameActions.AtmTransfer(targetId, sn)) return NotSent(cmd, "ATM 转账");
 
             // 转账不结束商店窗口(还能继续买), 所以不取消倒计时
@@ -1043,6 +1082,10 @@ namespace AstralParty.Toys.MCP.Mod.Bridge
                 return BadArgs(cmd, "index=" + index + " 超出候选范围(共 " + window.Length + " 个)");
 
             long? sn = ResolveSn(cmd, AgentPendingKind.Divination);
+            if (!sn.HasValue || sn.Value <= 0)
+                return BadArgs(cmd, "当前没有占卜窗口(5069) sn: 请先调用 aptmcp_pending");
+            if (GameProbe.IsSnFinished(sn.Value))
+                return BadArgs(cmd, "占卜 sn=" + sn.Value + " 已应答/失效，请重新调用 aptmcp_pending");
             if (!GameActions.TriggerDivination(window[index], sn)) return NotSent(cmd, "占卜选择");
             OnSent(sn);
             return Done(cmd, started, "已发送 占卜 TriggerDivination(divinationId=" + window[index] +
@@ -1146,6 +1189,10 @@ namespace AstralParty.Toys.MCP.Mod.Bridge
             }
 
             long? sn = ResolveSn(cmd, AgentPendingKind.LotteryPick);
+            if (!sn.HasValue || sn.Value <= 0)
+                return BadArgs(cmd, "现在没有抽奖窗口(5041) sn: 请先调用 aptmcp_pending");
+            if (GameProbe.IsSnFinished(sn.Value))
+                return BadArgs(cmd, "抽奖 sn=" + sn.Value + " 已应答/失效，请重新调用 aptmcp_pending");
             if (!GameActions.LotteryChoice(picks.ToArray(), sn)) return NotSent(cmd, "抽奖选号");
             OnSent(sn);
             return Done(cmd, started, "已发送 抽奖选号 LotteryChoice(numbers=[" + Join(picks.ToArray()) +
@@ -1374,14 +1421,16 @@ namespace AstralParty.Toys.MCP.Mod.Bridge
         }
 
         /// <summary>
-        /// 动作已经发出去了 → 取消该 sn 的倒计时(免得超时回调再自动代打一次)、清理本地残留 ActionLogic sn,
+        /// 动作已经发出去了 → 取消该 sn 的倒计时(免得超时回调再自动代打一次),
         /// 并把这个 sn 记成"已应答": 服务器会把我自己的决定也当动作回播, 不记的话刚回完的窗口会被自己的回声重新打开。
+        /// 注意：绝不直接清零游戏内部的 ActionLogic.CardSN / throwDiceSn / playerAction ——
+        /// 原版 RequestUseEffectCardC2S 也不会改写它们；若请求被服务端报错拒绝（非重连或尚未重推 5055），
+        /// 清零会导致游戏自身与桥接都永久丢失 CardSN。重复发送由 _tracker.NoteAnswered(sn) 拦截即可。
         /// </summary>
         private void OnSent(long? sn)
         {
             if (!sn.HasValue || sn.Value <= 0) return;
             GameProbe.CancelOperationTimer(sn.Value);
-            GameProbe.ClearConsumedActionSn(sn.Value);
             _tracker.NoteAnswered(sn.Value);
         }
 

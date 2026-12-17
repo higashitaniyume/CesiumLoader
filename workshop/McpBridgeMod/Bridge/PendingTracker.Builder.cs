@@ -116,7 +116,25 @@ namespace AstralParty.Toys.MCP.Mod.Bridge
                 p.Source = "event";
                 p.SinceMs = w.SinceMs;
                 p.AskPlayerId = w.AskPlayerId;
+                p.AskTargetName = w.AskTargetName;
+                p.AskTargetIsMonster = w.AskTargetIsMonster;
+                p.AskTargetSummary = w.AskTargetSummary;
+                if (w.Kind == AgentPendingKind.AskFight && w.AskPlayerId != 0)
+                {
+                    if (string.IsNullOrEmpty(p.AskTargetName) && nameOf != null)
+                        p.AskTargetName = nameOf("player", (int)w.AskPlayerId);
+                    if (string.IsNullOrEmpty(p.AskTargetSummary) && descOf != null)
+                        p.AskTargetSummary = descOf("player", w.AskPlayerId);
+                }
                 p.NoDodge = w.NoDodge;
+                p.FightAttackerAtk = w.FightAttackerAtk;
+                p.FightAttackerPoint = w.FightAttackerPoint;
+                p.FightDefenderDef = w.FightDefenderDef;
+                p.FightDefenderCardCount = w.FightDefenderCardCount;
+                p.FightDefenderDodgeBonus = w.FightDefenderDodgeBonus;
+                p.FightDefenderHasDefBonus = w.FightDefenderHasDefBonus;
+                p.FightDefenderHp = w.FightDefenderHp;
+                p.FightDefenderMaxHp = w.FightDefenderMaxHp;
                 p.ResidueCost = w.ResidueCost;
                 p.IsAttacker = w.IsAttacker;
                 p.Land = w.Land;
@@ -496,11 +514,22 @@ namespace AstralParty.Toys.MCP.Mod.Bridge
 
                 case AgentPendingKind.AskFight:
                     p.Actionable = true;
-                    p.Options.Add("aptmcp_ask_battle {\"accept\":true}          接受这场战斗");
-                    p.Options.Add("aptmcp_ask_battle {\"accept\":false}         不打");
+                    p.Options.Add("aptmcp_ask_battle {\"accept\":true}          主动发起战斗（你是先手攻击方，进攻路过的目标）");
+                    p.Options.Add("aptmcp_ask_battle {\"accept\":false}         放过该目标，不打并继续移动");
                     if (w.AskPlayerId != 0)
-                        p.Notes.Add("挑战者(AskPlayerId)=" + w.AskPlayerId + "; 要不要打由你判断(可参考 aptmcp_state 里双方 HP/ATK/DEF)。");
-                    p.Notes.Add("★ 超时不答 = 不打(客户端超时回调点的是\"离开\"按钮), 所以想打就得主动答。");
+                    {
+                        string roleTag = p.AskTargetIsMonster ? "怪物" : "目标";
+                        string targetLabel = !string.IsNullOrEmpty(p.AskTargetName)
+                            ? p.AskTargetName + "(playerId=" + w.AskPlayerId + ")"
+                            : "playerId=" + w.AskPlayerId;
+                        p.Notes.Add("你路过了" + roleTag + "(防守方) " + targetLabel +
+                                    "：你是**先手攻击方**，询问你是否要主动向对方发起战斗（不是对方在打你）。请对比 aptmcp_state 里双方 HP/ATK/DEF 决定是否进攻。");
+                    }
+                    else
+                    {
+                        p.Notes.Add("你是**先手攻击方**，询问你是否要主动向路过的目标发起战斗（不是对方在打你）。");
+                    }
+                    p.Notes.Add("★ 超时不答 = 不打/放过(客户端超时回调点的是\"离开\"按钮)，想主动打怪或打敌方角色必须传 accept=true。");
                     break;
 
                 case AgentPendingKind.FightCard:
@@ -509,7 +538,7 @@ namespace AstralParty.Toys.MCP.Mod.Bridge
                     p.Options.Add("aptmcp_use_card {\"pass\":true}              不出牌, 直接过");
                     if (p.Candidates.Count == 0)
                         p.Notes.Add("没有可出的战斗牌(手牌里没有匹配我方角色的牌, 或都买不起)。");
-                    p.Notes.Add("我方角色: " + (w.IsAttacker ? "攻击方(只能用攻击类牌)" : "防守方(只能用防御类牌)") +
+                    p.Notes.Add("我方角色: " + (w.IsAttacker ? "攻击方(只能用攻击类牌)" : "防守方(可用防御牌/闪避牌；注意防御牌减伤仅在随后 5039 阶段选防御 dodge=false 时生效，闪避牌点数加成仅在选闪避 dodge=true 时生效)") +
                                 (w.ResidueCost >= 0 ? "; 剩余战斗点数=" + w.ResidueCost : "") +
                                 "; 候选的 Cost 就是这张牌要花的点数, 超过剩余点数服务器会拒。");
                     p.Notes.Add("★ 超时不答 = 不出牌(CardUid=0)。");
@@ -519,15 +548,45 @@ namespace AstralParty.Toys.MCP.Mod.Bridge
                     p.Actionable = true;
                     if (w.NoDodge)
                     {
-                        p.Options.Add("aptmcp_battle_choice {\"dodge\":false}      硬吃(本回合不能闪避)");
-                        p.Notes.Add("★ NoDodge=true: 客户端会直接拒绝闪避请求, 只能回 dodge=false。");
+                        p.Options.Add("aptmcp_battle_choice {\"dodge\":false}      防御（投防御骰，按 当前防御+已出防御牌+骰点 减伤；本回合禁止闪避）");
+                        p.Notes.Add("★ NoDodge=true: 客户端会直接拒绝闪避请求，只能选择防御(dodge=false)。");
                     }
                     else
                     {
-                        p.Options.Add("aptmcp_battle_choice {\"dodge\":true}       闪避");
-                        p.Options.Add("aptmcp_battle_choice {\"dodge\":false}      硬吃");
+                        p.Options.Add("aptmcp_battle_choice {\"dodge\":false}      防御（投防御骰，按 当前防御+已出防御牌+骰点 减伤；已打出的防御牌生效）");
+                        p.Options.Add("aptmcp_battle_choice {\"dodge\":true}       闪避（投闪避骰，需严格大于攻方骰点[攻方6点需=6]才无伤；失败将无视防御承受全额攻击伤害）");
                     }
-                    p.Notes.Add("★ 超时不答 = 不闪避。");
+                    if (w.FightAttackerAtk > 0 || w.FightAttackerPoint >= 0 || w.FightDefenderDef >= 0)
+                    {
+                        var ctxNote = new System.Text.StringBuilder("当前战况: ");
+                        if (w.FightAttackerAtk > 0) ctxNote.Append("攻方总攻击=").Append(w.FightAttackerAtk);
+                        if (w.FightAttackerPoint >= 0)
+                        {
+                            if (w.FightAttackerAtk > 0) ctxNote.Append('(');
+                            ctxNote.Append("攻方骰点=").Append(w.FightAttackerPoint);
+                            if (w.FightAttackerAtk > 0) ctxNote.Append(')');
+                        }
+                        if (w.FightDefenderDef >= 0)
+                        {
+                            if (ctxNote.Length > "当前战况: ".Length) ctxNote.Append("，");
+                            ctxNote.Append("我方当前防御=").Append(w.FightDefenderDef);
+                        }
+                        if (w.FightDefenderCardCount > 0)
+                        {
+                            ctxNote.Append("（本场已出战斗牌 ").Append(w.FightDefenderCardCount).Append(" 张");
+                            if (w.FightDefenderHasDefBonus || w.FightDefenderDodgeBonus == 0)
+                                ctxNote.Append("，防御牌加成仅在选防御 dodge=false 时生效");
+                            ctxNote.Append("）");
+                        }
+                        if (w.FightDefenderDodgeBonus > 0)
+                            ctxNote.Append("，闪避点数加成=+").Append(w.FightDefenderDodgeBonus);
+                        if (w.FightDefenderMaxHp > 0)
+                            ctxNote.Append("，我方HP=").Append(w.FightDefenderHp).Append('/').Append(w.FightDefenderMaxHp);
+                        ctxNote.Append('。');
+                        p.Notes.Add(ctxNote.ToString());
+                    }
+                    p.Notes.Add("★ 机制说明: 防御(dodge=false) = 投防御骰并与当前防御力/防御牌相加抵消伤害；闪避(dodge=true) = 赌闪避骰无伤，但失败时防御力与防御牌均不生效、直接吃全额攻击伤害。");
+                    p.Notes.Add("★ 超时不答 = 不闪避，默认选择防御(dodge=false)。");
                     break;
 
                 case AgentPendingKind.StopOrContinue:

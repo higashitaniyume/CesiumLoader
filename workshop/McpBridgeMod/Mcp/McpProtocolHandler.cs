@@ -508,7 +508,7 @@ namespace AstralParty.Toys.MCP.Mod.Mcp
                         return "需要 cardId(取 pending 候选里那个手牌 id)或 pass=true(不出牌)";
                     return null;
                 case AgentBridgeLayout.Tool.AskBattle:
-                    if (!HasKey(args, "accept")) return "缺少 accept(true=接受战斗 / false=不打)";
+                    if (!HasKey(args, "accept")) return "缺少 accept(true=主动发起战斗 / false=放过不打)";
                     return null;
                 case AgentBridgeLayout.Tool.UseEffectCard:
                     if (!GetBool(args, "pass", false) && !HasKey(args, "cardId") && !HasKey(args, "cardGuid") && !HasKey(args, "cardIds"))
@@ -655,6 +655,33 @@ namespace AstralParty.Toys.MCP.Mod.Mcp
                 string.Equals(p.PlayerAction, "CARD", StringComparison.OrdinalIgnoreCase))
             {
                 sb.AppendLine("可直接移动投骰: " + (p.CanMove ? "是" : "否 (NotMove=true)"));
+            }
+            if (string.Equals(p.Kind, AgentPendingKind.AskFight, StringComparison.OrdinalIgnoreCase))
+            {
+                sb.AppendLine("战斗角色: 你是先手攻击方（路过目标，决定是否主动发起进攻，并非被攻击）");
+                if (p.AskPlayerId != 0)
+                {
+                    string roleTag = p.AskTargetIsMonster ? "怪物" : "目标";
+                    string tName = !string.IsNullOrEmpty(p.AskTargetName) ? p.AskTargetName : ("#" + p.AskPlayerId);
+                    sb.AppendLine("挑战" + roleTag + "(防守方): " + tName + "   (playerId=" + p.AskPlayerId + ")");
+                    if (!string.IsNullOrEmpty(p.AskTargetSummary))
+                        sb.AppendLine("  目标信息: " + OneLine(p.AskTargetSummary));
+                }
+            }
+            if (string.Equals(p.Kind, AgentPendingKind.FightChoice, StringComparison.OrdinalIgnoreCase))
+            {
+                sb.AppendLine("战斗角色: 你是防守方（选防御 dodge=false 投防御骰并结算防御牌减伤；选闪避 dodge=true 赌无伤但失败吃全额伤害）");
+                if (p.FightAttackerAtk > 0 || p.FightAttackerPoint >= 0 || p.FightDefenderDef >= 0)
+                {
+                    var battleLine = new StringBuilder("实时战况: ");
+                    if (p.FightAttackerAtk > 0) battleLine.Append("攻方总攻击=").Append(p.FightAttackerAtk);
+                    if (p.FightAttackerPoint >= 0) battleLine.Append("  攻方骰点=").Append(p.FightAttackerPoint);
+                    if (p.FightDefenderDef >= 0) battleLine.Append("  我方防御=").Append(p.FightDefenderDef);
+                    if (p.FightDefenderCardCount > 0) battleLine.Append("  已出战斗牌=").Append(p.FightDefenderCardCount).Append("张");
+                    if (p.FightDefenderDodgeBonus > 0) battleLine.Append("  闪避加成=+").Append(p.FightDefenderDodgeBonus);
+                    if (p.FightDefenderMaxHp > 0) battleLine.Append("  我方HP=").Append(p.FightDefenderHp).Append('/').Append(p.FightDefenderMaxHp);
+                    sb.AppendLine(battleLine.ToString());
+                }
             }
             if (p.QuickPrevPlayerId != 0 || p.QuickPrevCardId != 0)
             {

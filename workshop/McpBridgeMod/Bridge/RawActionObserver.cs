@@ -232,14 +232,36 @@ namespace AstralParty.Toys.MCP.Mod.Bridge
                                    ", moveNow=" + d.IsMoveNow + "}";
                         }
 
-                    case 5027: // 移动: Direction != 0 = 某人已经决定走哪(含我自己发出去的); == 0 = 服务器问"该你走了"
+                    case 5027: // 移动: 优先按 Info.Sn 区分答案回播与服务器询问，避免旧步骤回声误杀新分叉 MoveOffer
                         {
                             var d = ByteBuf.ReadObject<MoveC2S>(e.Data);
                             if (d == null) return null;
+                            long answerSn = d.Info != null ? d.Info.Sn : 0;
+                            if (answerSn != 0)
+                            {
+                                _tracker.OnMoved(e.PlayerId, answerSn, now);
+                                return "MoveAnswer{sn=" + answerSn + ", landId=" + d.Direction + ", force=" + d.ForceDir + "}";
+                            }
                             if (d.Direction != 0)
                             {
-                                _tracker.OnMoved(e.PlayerId, now);
-                                return "Move{landId=" + d.Direction + ", force=" + d.ForceDir + "}";
+                                if (_tracker.IsCurrentWindow(AgentPendingKind.Move, e.Sn))
+                                {
+                                    _tracker.OnMoved(e.PlayerId, e.Sn, now);
+                                    return "Move{sn=" + e.Sn + ", landId=" + d.Direction + ", force=" + d.ForceDir + "}";
+                                }
+                                if (_tracker.HasAnswered(e.Sn))
+                                {
+                                    return "MoveEcho{sn=" + e.Sn + ", landId=" + d.Direction + ", force=" + d.ForceDir + "}";
+                                }
+                                // 仅对本人(或尚未拿到 selfId)把“全新 sn 且无 Info.Sn”按 offer 处理；
+                                // 其他玩家的 Direction!=0 移动广播不污染当前窗口。
+                                long self5027 = _selfId != null ? _selfId() : 0;
+                                if (self5027 == 0 || isSelf)
+                                {
+                                    _tracker.OnMoveAction(e.PlayerId, e.Sn, now);
+                                    return "MoveOffer{landId=" + d.Direction + ", force=" + d.ForceDir + ", landEffect=" + d.LandEffect + "}";
+                                }
+                                return "Move{sn=" + e.Sn + ", landId=" + d.Direction + ", force=" + d.ForceDir + "}";
                             }
                             _tracker.OnMoveAction(e.PlayerId, e.Sn, now);
                             return "MoveOffer{force=" + d.ForceDir + ", landEffect=" + d.LandEffect + "}";

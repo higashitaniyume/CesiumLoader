@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using AstralParty.Toys.MCP.Shared;
 using AstralParty.Toys.MCP.Mod.Bridge;
+using AstralParty.Toys.MCP.Mod.Mcp;
 using Xunit;
 
 namespace AstralParty.Toys.MCP.Mod.Tests
@@ -475,20 +476,36 @@ namespace AstralParty.Toys.MCP.Mod.Tests
         // 反编译依据: 三者的超时代答分别是"不打""不出牌""不闪避"(见 mcp/README.md §5)。
 
         [Fact]
-        public void 战斗询问窗口_给出打与不打并说明超时默认()
+        public void 战斗询问窗口_明确我方是先手攻击方并给出打与放过()
         {
             var t = new PendingTracker();
+            t.SetSelf(Self);
             t.OnAskFightOffer(Self, Other, 5047, 1000);
+            t.SetAskFightTargetInfo("哥布林", true, "怪物 HP=6/6 ATK=3 DEF=1 (可反击)");
 
             var p = Build(t, false, 0, 1200);
 
             Assert.Equal(AgentPendingKind.AskFight, p.Kind);
             Assert.Equal(5047, p.Sn);
             Assert.Equal(Other, p.AskPlayerId);
+            Assert.Equal("哥布林", p.AskTargetName);
+            Assert.True(p.AskTargetIsMonster);
             Assert.True(p.Actionable);
-            Assert.Contains(p.Options, o => o.Contains("aptmcp_ask_battle") && o.Contains("true"));
-            Assert.Contains(p.Options, o => o.Contains("aptmcp_ask_battle") && o.Contains("false"));
+            Assert.Contains(p.Options, o => o.Contains("aptmcp_ask_battle") && o.Contains("true") && o.Contains("主动发起战斗"));
+            Assert.Contains(p.Options, o => o.Contains("aptmcp_ask_battle") && o.Contains("false") && o.Contains("放过"));
+            Assert.Contains(p.Notes, n => n.Contains("先手攻击方") && n.Contains("不是对方在打你"));
+            Assert.DoesNotContain(p.Notes, n => n.Contains("挑战者(AskPlayerId)"));
             Assert.Contains(p.Notes, n => n.Contains("超时不答 = 不打"));
+
+            string detail = McpProtocolHandler.FormatPendingDetail(p, 1300);
+            Assert.Contains("先手攻击方", detail);
+            Assert.Contains("挑战怪物(防守方): 哥布林", detail);
+            Assert.Contains("HP=6/6 ATK=3 DEF=1", detail);
+
+            var tool = McpToolCatalog.Find("aptmcp_ask_battle");
+            Assert.NotNull(tool);
+            Assert.Contains("先手攻击方", tool.Description);
+            Assert.DoesNotContain("别人对你发起", tool.Description);
         }
 
         [Fact]
@@ -568,7 +585,7 @@ namespace AstralParty.Toys.MCP.Mod.Tests
         }
 
         [Fact]
-        public void 闪避窗口_noDodge时只给硬吃()
+        public void 战斗防守窗口_noDodge时只给防御且不出现误导性硬吃()
         {
             var t = new PendingTracker();
             t.OnFightChoiceOffer(Self, true, 5039, 1000);
@@ -579,21 +596,111 @@ namespace AstralParty.Toys.MCP.Mod.Tests
             Assert.Equal(5039, p.Sn);
             Assert.True(p.NoDodge);
             Assert.DoesNotContain(p.Options, o => o.Contains("dodge\":true"));
-            Assert.Contains(p.Options, o => o.Contains("dodge\":false"));
+            Assert.Contains(p.Options, o => o.Contains("dodge\":false") && o.Contains("防御"));
+            Assert.DoesNotContain(p.Options, o => o.Contains("硬吃"));
             Assert.Contains(p.Notes, n => n.Contains("超时不答 = 不闪避"));
         }
 
         [Fact]
-        public void 闪避窗口_可以闪避时给两个选项()
+        public void 战斗防守窗口_可闪避时清楚区分防御与闪避并展示实时战况()
         {
             var t = new PendingTracker();
             t.OnFightChoiceOffer(Self, false, 5039, 1000);
+            t.SetFightChoiceContext(attackerAtk: 10, attackerPoint: 4, defenderDef: 6, defenderCardCount: 1, defenderHp: 5, defenderMaxHp: 10, defenderDodgeBonus: 0, defenderHasDefBonus: true);
 
             var p = Build(t, false, 0, 1200);
 
             Assert.False(p.NoDodge);
-            Assert.Contains(p.Options, o => o.Contains("dodge\":true"));
-            Assert.Contains(p.Options, o => o.Contains("dodge\":false"));
+            Assert.Contains(p.Options, o => o.Contains("dodge\":false") && o.Contains("防御"));
+            Assert.Contains(p.Options, o => o.Contains("dodge\":true") && o.Contains("闪避") && o.Contains("全额"));
+            Assert.DoesNotContain(p.Options, o => o.Contains("硬吃"));
+            Assert.Contains(p.Notes, n => n.Contains("攻方总攻击=10") && n.Contains("攻方骰点=4") && n.Contains("已出战斗牌 1 张") && n.Contains("选防御 dodge=false 时生效"));
+
+            string detail = McpProtocolHandler.FormatPendingDetail(p, 1300);
+            Assert.Contains("攻方总攻击=10", detail);
+            Assert.Contains("已出战斗牌=1张", detail);
+
+            // 攻方骰点为 0（如摩西【破绽】）且我方有闪避牌加成时，不能把 0 吞掉、也不误说成防御牌
+            t.SetFightChoiceContext(attackerAtk: 5, attackerPoint: 0, defenderDef: 2, defenderCardCount: 1, defenderHp: 8, defenderMaxHp: 10, defenderDodgeBonus: 2, defenderHasDefBonus: false);
+            var pZero = Build(t, false, 0, 1400);
+            Assert.Contains(pZero.Notes, n => n.Contains("攻方骰点=0") && n.Contains("闪避点数加成=+2"));
+            Assert.DoesNotContain(pZero.Notes, n => n.Contains("防御牌加成仅在选防御"));
+            string detailZero = McpProtocolHandler.FormatPendingDetail(pZero, 1450);
+            Assert.Contains("攻方骰点=0", detailZero);
+            Assert.Contains("闪避加成=+2", detailZero);
+
+            var tool = McpToolCatalog.Find("aptmcp_battle_choice");
+            Assert.NotNull(tool);
+            Assert.DoesNotContain("硬吃", tool.Description);
+            Assert.DoesNotContain("消耗防守点", tool.Description);
+            Assert.Contains("防御", tool.Description);
+        }
+
+        [Fact]
+        public void 效果牌报错重连后_清理已应答挡板使同sn主行动窗口恢复可见()
+        {
+            var t = new PendingTracker();
+            t.SetSelf(Self);
+            t.SetTurnContext(isMyTurn: true, playerAction: "CARD", notMove: false, skill: null);
+            t.SetRuntimeHints(false, 0, cardSn: 505501, usableCards: new[] { 20001 }, nowMs: 1000);
+
+            // 第一次打出效果牌触发错误弹窗：本地已登记 NoteAnswered(505501)
+            t.NoteAnswered(505501);
+            var blocked = t.Build(Self, false, 0, 1100, (k, s) => -1, (k, id) => "#" + id);
+            Assert.Equal(AgentPendingKind.None, blocked.Kind);
+
+            // 重连同步房间（SyncRoomS2C）触发 ResetForReconnect，服务端重推同一 sn=505501
+            t.ResetForReconnect();
+            t.SetTurnContext(isMyTurn: true, playerAction: "CARD", notMove: false, skill: null);
+            t.SetRuntimeHints(false, 0, cardSn: 505501, usableCards: new[] { 20001 }, nowMs: 2000);
+
+            var recovered = t.Build(Self, false, 0, 2100, (k, s) => -1, (k, id) => "#" + id);
+            Assert.Equal(AgentPendingKind.CardChoice, recovered.Kind);
+            Assert.Equal(505501, recovered.Sn);
+            Assert.True(recovered.Actionable);
+        }
+
+        [Fact]
+        public void 移动窗口_旧步骤回声不误杀新MoveOffer且实时箭头可自愈竞态丢窗()
+        {
+            var t = new PendingTracker();
+            t.SetSelf(Self);
+
+            // 新移动询问 sn=127455335 到达
+            t.OnMoveAction(Self, 127455335, 1000);
+            t.SetMoveCandidates(new[] { 101, 102 });
+
+            // 延迟到达的旧步骤回声 sn=127455334 不应清掉新窗口
+            t.OnMoved(Self, 127455334, 1050);
+            var stillOpen = Build(t, false, 0, 1100);
+            Assert.Equal(AgentPendingKind.Move, stillOpen.Kind);
+            Assert.Equal(127455335, stillOpen.Sn);
+
+            // 即使无 sn 的 MoveS2C 竞态清掉了窗口，屏幕上仍有 MoveArrowManager 箭头时 EnsureMoveWindow 可立即恢复
+            t.OnMoved(Self, 1150);
+            Assert.Equal(AgentPendingKind.None, Build(t, false, 0, 1160).Kind);
+            Assert.Equal(127455335, t.LastSelfMoveOfferSn);
+
+            t.EnsureMoveWindow(Self, t.LastSelfMoveOfferSn, new[] { 101, 102 }, 1200);
+            var healed = Build(t, false, 0, 1210);
+            Assert.Equal(AgentPendingKind.Move, healed.Kind);
+            Assert.Equal(127455335, healed.Sn);
+            Assert.Equal(2, healed.Candidates.Count);
+            Assert.True(healed.Actionable);
+
+            // 主动应答后 EnsureMoveWindow 不应把刚发出的 sn 重新拉起
+            t.NoteAnswered(127455335);
+            t.EnsureMoveWindow(Self, 127455335, new[] { 101, 102 }, 1250);
+            Assert.Equal(AgentPendingKind.None, Build(t, false, 0, 1260).Kind);
+
+            // 若前一个窗口（例如 AskFight）已在 _finishSn 中完成但尚未收到回执清窗，PruneFinishedWindow 后可当帧恢复新移动窗口
+            t.OnAskFightOffer(Self, Other, 127455330, 1300);
+            t.PruneFinishedWindow(sn => sn == 127455330);
+            t.EnsureMoveWindow(Self, 127455336, new[] { 201, 202 }, 1310);
+            var afterPrune = Build(t, false, 0, 1320);
+            Assert.Equal(AgentPendingKind.Move, afterPrune.Kind);
+            Assert.Equal(127455336, afterPrune.Sn);
+            Assert.Equal(2, afterPrune.Candidates.Count);
         }
 
         [Fact]
@@ -1783,6 +1890,51 @@ namespace AstralParty.Toys.MCP.Mod.Tests
             string detail = AstralParty.Toys.MCP.Mod.Mcp.McpProtocolHandler.FormatPendingDetail(p, 1100);
             Assert.Contains("战斗费用 0", detail);
             Assert.Contains("战斗费用 2", detail);
+        }
+
+        [Fact]
+        public void 效果牌报错弹窗手动关闭后_清空已应答挡板并立即恢复原5055窗口()
+        {
+            var t = new PendingTracker();
+            t.SetSelf(Self);
+            t.SetTurnContext(isMyTurn: true, playerAction: "CARD", notMove: false, skill: null);
+            t.SetRuntimeHints(false, 0, 505599, new[] { 20101 }, 1000);
+
+            // 发出效果牌后，CommandRunner.OnSent 记为已应答（不再破坏 ActionLogic.CardSN）
+            t.NoteAnswered(505599);
+            t.SetRuntimeHints(false, 0, 505599, new[] { 20101 }, 1050);
+            Assert.Equal(AgentPendingKind.None, Build(t, false, 0, 1050).Kind);
+
+            // 服务端报错弹出模态窗
+            t.SetDialog(new AgentDialogState
+            {
+                Title = "提示",
+                Content = "目标非法",
+                Mode = "ok",
+                OkText = "确定"
+            }, 1100);
+            Assert.Equal(AgentPendingKind.MessageBox, Build(t, false, 0, 1100).Kind);
+
+            // 玩家手动点击确定关闭弹窗（未调用 aptmcp_dismiss_dialog），SetDialog(null) 清空 _answeredSn
+            t.SetDialog(null, 1200);
+            t.SetRuntimeHints(false, 0, 505599, new[] { 20101 }, 1200);
+
+            var recovered = Build(t, false, 0, 1200);
+            Assert.Equal(AgentPendingKind.CardChoice, recovered.Kind);
+            Assert.Equal(505599, recovered.Sn);
+            Assert.Single(recovered.Candidates);
+        }
+
+        [Fact]
+        public void 战斗出牌防守方提示_同时说明防御牌与闪避牌对应5039生效条件()
+        {
+            var t = new PendingTracker();
+            t.OnFightCardOffer(Self, 503502, 1000);
+            t.SetFightCardCandidates(new[] { 31, 32 }, new[] { 1, 2 }, 3, false);
+
+            var p = Build(t, false, 0, 1100);
+            Assert.Equal(AgentPendingKind.FightCard, p.Kind);
+            Assert.Contains(p.Notes, n => n.Contains("防御牌/闪避牌") && n.Contains("dodge=false") && n.Contains("dodge=true"));
         }
     }
 }
