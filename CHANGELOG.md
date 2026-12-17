@@ -2,6 +2,18 @@
 
 欢迎您使用 **CesiumLoader** 模组加载器，衷心感谢您的信任与支持！如果您在游戏或模组加载过程中遇到任何异常、兼容问题或有改进建议，非常欢迎前往 [GitHub Issues](https://github.com/higashitaniyume/CesiumLoader/issues) 反馈，也可以加入企鹅群 **1078464597**（[点击加群](https://qm.qq.com/cgi-bin/qm/qr?k=tYrqev4U2Xr2PPAA4EkILA0NKmP3zgeU&jump_from=webapi&authKey=jHiIqsg0jEV53dBtQ9V3qXohKKHwLDGmfWprcrg7gueM9pU9iz+ST/QHR6d1j3wa)）或 [Discord 频道](https://discord.gg/SZaYSwGX94) 与我们联系交流，我们会认真倾听并尽力协助处理。
 
+## [4.4.8] - 2026-12-17
+
+### 内置模组
+
+- `StarCoinShopMod`（`2.1.0`）一键购买体验优化与状态修复：
+  - 新增 `suppressRewardPopup` 配置项（默认 `true`，支持热重载）：通过 `RpcCallbackHub` 拦截批量购买期间的 `BagItemChangeS2C` 推送并将 `IsNotShow` 置 `true`，跳过逐件弹出的物品奖励确认窗，背包、星币、红点与货架刷新照常更新。
+  - 修复批量购买进行中退出商店后再次进入时，「一键购买」按钮停留在「购买中 (i/n)」且不可点击的问题：独立维护按钮状态并在重新挂载或复用按钮时即时同步文本、字号、灰显与可点击态，同时为购买协程补齐 `try / finally` 状态复位兜底。
+
+### 独立工坊模组
+
+- `McpBridgeMod`（`2.2.1`）修复重连与移动阶段待决策恢复、补全战斗状态文案并完善筹码图标信息。
+
 ## [4.4.7] - 2026-12-17
 
 ### 加载器
