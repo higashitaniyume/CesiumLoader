@@ -1,5 +1,7 @@
 using System;
+using System.IO;
 using CesiumLoader.SDK.Audio;
+using CesiumLoader.SDK.Mods;
 using Xunit;
 
 namespace CesiumLoader.SDK.Tests
@@ -334,6 +336,204 @@ namespace CesiumLoader.SDK.Tests
             suspendedBanks.Clear();
             AudioEvents.DispatchBgmForTesting(10021, "BGM_Home", bankId: 1002);
             Assert.Empty(_backend.SuspendedBgmClips);
+        }
+
+        [Fact]
+        public void DirectFileBackends_DeclareWindowsAndAndroidFormats()
+        {
+            IDirectFileAudioBackend win = new NativeAudioBackend();
+            Assert.True(win.SupportsDirectAudioFile("a.wav", AudioChannel.Bgm));
+            Assert.True(win.SupportsDirectAudioFile("a.MP3", AudioChannel.Bgm));
+            Assert.True(win.SupportsDirectAudioFile("sfx.mp3", AudioChannel.Sfx));
+            Assert.False(win.SupportsDirectAudioFile("a.ogg", AudioChannel.Bgm));
+
+            IDirectFileAudioBackend android = new AndroidAudioBackend();
+            Assert.True(android.SupportsDirectAudioFile("a.wav", AudioChannel.Bgm));
+            Assert.True(android.SupportsDirectAudioFile("a.mp3", AudioChannel.Bgm));
+            Assert.True(android.SupportsDirectAudioFile("a.OGG", AudioChannel.Bgm));
+            Assert.True(android.SupportsDirectAudioFile("a.m4a", AudioChannel.Voice));
+            Assert.True(android.SupportsDirectAudioFile("a.flac", AudioChannel.Bgm));
+            Assert.False(android.SupportsDirectAudioFile("a.txt", AudioChannel.Bgm));
+        }
+
+        [Fact]
+        public void LoadAudioFile_OnDirectFileBackend_ReturnsPathHandleWithoutDecoding()
+        {
+            string tempDir = Path.Combine(Path.GetTempPath(), "cesium-audio-test-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(tempDir);
+            string mp3Path = Path.Combine(tempDir, "theme.mp3");
+            string oggPath = Path.Combine(tempDir, "shop.ogg");
+            File.WriteAllBytes(mp3Path, new byte[] { 0x49, 0x44, 0x33 });
+            File.WriteAllBytes(oggPath, new byte[] { 0x4F, 0x67, 0x67, 0x53 });
+
+            try
+            {
+                // 非直传后端不支持 MP3 / OGG
+                Assert.False(AudioService.SupportsAudioFile(mp3Path, AudioChannel.Bgm));
+                Assert.Null(AudioService.LoadAudioFile(mp3Path, AudioChannel.Bgm));
+
+                // 模拟 Android 直传后端
+                _backend.DirectFilePredicate = (p, _) =>
+                    p.EndsWith(".mp3", StringComparison.OrdinalIgnoreCase) ||
+                    p.EndsWith(".ogg", StringComparison.OrdinalIgnoreCase);
+
+                Assert.True(AudioService.SupportsAudioFile(mp3Path, AudioChannel.Bgm));
+                Assert.True(AudioService.SupportsAudioFile(oggPath, AudioChannel.Bgm));
+
+                var mp3Clip = Assert.IsType<AudioClipHandle>(AudioService.LoadAudioFile(mp3Path, AudioChannel.Bgm));
+                Assert.Equal(mp3Path, mp3Clip.SourcePath);
+                Assert.Equal("theme", mp3Clip.Name);
+                Assert.Null(mp3Clip.RawClip);
+
+                var oggClip = Assert.IsType<AudioClipHandle>(AudioService.LoadAudioFile(oggPath, AudioChannel.Bgm));
+                Assert.Equal(oggPath, oggClip.SourcePath);
+            }
+            finally
+            {
+                try { Directory.Delete(tempDir, true); } catch { }
+            }
+        }
+
+        [Fact]
+        public void SameBankStateChange_SameClip_KeepsPlayingWithoutRestart()
+        {
+            var baseClip = new AudioClipHandle(null, "home", 0, 0, 0, 0, "home.mp3");
+            AudioService.RegisterReplacement(10021, baseClip, 0.8f);
+
+            AudioEvents.DispatchBgmForTesting(10021, "BGM_Home", bankId: 1002, stateName: "BGM_HomeSystem.Home");
+            Assert.Equal(1, _backend.PlayBgmCount);
+            Assert.Equal("BGM_HomeSystem.Home", AudioEvents.CurrentBgmStateName);
+
+            // 同 bank 切换到没有单独曲目的状态，仍命中同一个 clip：不得重头起播
+            AudioEvents.DispatchBgmForTesting(10021, "BGM_Home", bankId: 1002, stateName: "BGM_HomeSystem.Room");
+            Assert.Equal(1, _backend.PlayBgmCount);
+            Assert.Same(baseClip, _backend.CurrentBgmClip);
+            Assert.Equal("BGM_HomeSystem.Room", AudioEvents.CurrentBgmStateName);
+        }
+
+        [Fact]
+        public void SameBankStateChange_DifferentClip_FadesSmoothlyWithoutPollutingChannelVolume()
+        {
+            var phase1Clip = new AudioClipHandle(null, "p1", 0, 0, 0, 0, "p1.mp3");
+            var phase2Clip = new AudioClipHandle(null, "p2", 0, 0, 0, 0, "p2.mp3");
+            AudioService.RegisterReplacement(20151, phase1Clip, 0.8f);
+            AudioService.SetVolume(AudioChannel.Bgm, 0.9f);
+            AudioEvents.UseFadeTransitionsForTesting = true;
+            AudioService.BgmStateFadeStepsForTesting = 4;
+
+            EventHandler<BgmPlayEventArgs> handler = (sender, e) =>
+            {
+                if (e.StateName == "BGM_Map_Phase.Phase2")
+                {
+                    e.CustomClip = phase2Clip;
+                }
+            };
+
+            AudioEvents.BeforeBgmPlay += handler;
+            try
+            {
+                AudioEvents.DispatchBgmForTesting(20151, "BGM_Map_School", bankId: 2015, stateName: "BGM_Map_Phase.Phase1");
+                Assert.Same(phase1Clip, _backend.CurrentBgmClip);
+                Assert.Equal(1, _backend.PlayBgmCount);
+
+                // 状态切换到 Phase2：应进入淡出，而不是立刻硬切，且全局 Bgm 通道音量始终为 0.9
+                AudioEvents.DispatchBgmForTesting(20151, "BGM_Map_School", bankId: 2015, stateName: "BGM_Map_Phase.Phase2");
+                Assert.True(AudioService.IsBgmFading);
+                Assert.Same(phase1Clip, _backend.CurrentBgmClip);
+                Assert.Equal(0.9f, AudioService.GetVolume(AudioChannel.Bgm), 4);
+
+                // 步进至第 4 步（静音点）时完成换曲
+                AudioService.StepBgmFade(); // step 2 -> 0.5
+                AudioService.StepBgmFade(); // step 3 -> 0.25
+                Assert.Same(phase1Clip, _backend.CurrentBgmClip);
+                AudioService.StepBgmFade(); // step 4 -> 0 & swap
+                Assert.Same(phase2Clip, _backend.CurrentBgmClip);
+                Assert.Equal(2, _backend.PlayBgmCount);
+                Assert.Equal(0f, _backend.CurrentBgmVolume, 4);
+
+                // 4 步淡入回到目标单轨音量 0.8，且全局通道音量仍未被污染
+                AudioService.StepBgmFade(); // step 5 -> 0.25
+                AudioService.StepBgmFade(); // step 6 -> 0.5
+                AudioService.StepBgmFade(); // step 7 -> 0.75
+                AudioService.StepBgmFade(); // step 8 -> 1.0 & complete
+                Assert.False(AudioService.IsBgmFading);
+                Assert.Equal(0.8f, _backend.CurrentBgmVolume, 4);
+                Assert.Equal(0.9f, AudioService.GetVolume(AudioChannel.Bgm), 4);
+            }
+            finally
+            {
+                AudioEvents.BeforeBgmPlay -= handler;
+                AudioService.SetVolume(AudioChannel.Bgm, 1.0f);
+                AudioService.BgmStateFadeStepsForTesting = 4;
+            }
+        }
+
+        [Fact]
+        public void SameBankStateChange_BattleSuspendResumesCurrentPhaseClip()
+        {
+            var phase1Clip = new AudioClipHandle(null, "p1", 0, 0, 0, 0, "p1.mp3");
+            var phase2Clip = new AudioClipHandle(null, "p2", 0, 0, 0, 0, "p2.mp3");
+            var battleClip = new AudioClipHandle(null, "battle", 0, 0, 0, 0, "battle.mp3");
+            AudioService.RegisterReplacement(20151, phase1Clip, 1.0f);
+            AudioService.RegisterReplacement(30011, battleClip, 1.0f);
+
+            var suspendedBanks = new System.Collections.Generic.HashSet<int>();
+            AudioEvents.IsBgmBankSuspendedOverrideForTesting = bankId => suspendedBanks.Contains(bankId);
+
+            EventHandler<BgmPlayEventArgs> handler = (sender, e) =>
+            {
+                if (e.EventConfigId == 20151 && e.StateName == "BGM_Map_Phase.Phase2")
+                    e.CustomClip = phase2Clip;
+            };
+
+            AudioEvents.BeforeBgmPlay += handler;
+            try
+            {
+                AudioEvents.DispatchBgmForTesting(20151, "BGM_Map_School", bankId: 2015, stateName: "BGM_Map_Phase.Phase1");
+                AudioEvents.DispatchBgmForTesting(20151, "BGM_Map_School", bankId: 2015, stateName: "BGM_Map_Phase.Phase2");
+                Assert.Same(phase2Clip, _backend.CurrentBgmClip);
+
+                // 进战斗挂起 Phase2
+                suspendedBanks.Add(2015);
+                AudioEvents.DispatchBgmForTesting(30011, "BGM_Battle", bankId: 3001);
+                Assert.Same(battleClip, _backend.CurrentBgmClip);
+                Assert.Single(_backend.SuspendedBgmClips);
+                Assert.Same(phase2Clip, _backend.SuspendedBgmClips[0]);
+
+                // 战斗结束回到地图 Phase2：应直接从挂起槽位续播 Phase2
+                suspendedBanks.Remove(2015);
+                AudioEvents.DispatchBgmForTesting(20151, "BGM_Map_School", bankId: 2015, stateName: "BGM_Map_Phase.Phase2");
+                Assert.Same(phase2Clip, _backend.CurrentBgmClip);
+                Assert.Equal(1, _backend.ResumedFromSuspendedCount);
+            }
+            finally
+            {
+                AudioEvents.BeforeBgmPlay -= handler;
+            }
+        }
+
+        [Fact]
+        public void ClearBgmOverride_WhenQuitting_StopsBgmAndPreservesChannelVolume()
+        {
+            var clip = new AudioClipHandle(null, "home", 0, 0, 0, 0, "home.mp3");
+            AudioService.RegisterReplacement(10021, clip, 0.7f);
+            AudioService.SetVolume(AudioChannel.Bgm, 0.6f);
+            AudioEvents.DispatchBgmForTesting(10021, "BGM_Home", bankId: 1002);
+
+            try
+            {
+                ModHost.StopAll("test-quit");
+                AudioService.ClearBgmOverride(0f);
+
+                Assert.False(_backend.IsBgmPlaying);
+                Assert.False(AudioService.IsBgmOverrideActive);
+                Assert.Equal(0.6f, AudioService.GetVolume(AudioChannel.Bgm), 4);
+            }
+            finally
+            {
+                ModHost.ResetQuitStateForTesting();
+                AudioService.SetVolume(AudioChannel.Bgm, 1.0f);
+            }
         }
     }
 }

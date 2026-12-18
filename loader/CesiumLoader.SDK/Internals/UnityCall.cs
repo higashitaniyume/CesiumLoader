@@ -1208,6 +1208,20 @@ namespace CesiumLoader.SDK.Internals
         }
 
         [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        internal static void RawHookApplicationFocusChanged(Action<bool> onFocusChanged)
+        {
+            if (onFocusChanged != null) Application.focusChanged += onFocusChanged;
+        }
+
+        /// <summary>挂钩 Unity Application.focusChanged 前后台焦点变化事件; 不可用时返回 false。</summary>
+        internal static bool HookApplicationFocusChanged(Action<bool> onFocusChanged)
+        {
+            if (onFocusChanged == null) return false;
+            try { RawHookApplicationFocusChanged(onFocusChanged); return true; }
+            catch { return false; }
+        }
+
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
         internal static void RawApplicationQuit() { Application.Quit(); }
 
         /// <summary>请求退出 Unity 进程; 不可用时忽略。</summary>

@@ -8,7 +8,7 @@ namespace CesiumLoader.SDK.Tests
     /// <summary>
     /// 测试用纯托管音频后端模拟器。
     /// </summary>
-    internal sealed class FakeAudioBackend : IAudioBackend, ISuspendableBgmBackend
+    internal sealed class FakeAudioBackend : IAudioBackend, ISuspendableBgmBackend, IDirectFileAudioBackend, IBgmVolumeControlBackend
     {
         public sealed class PlayedSoundRecord
         {
@@ -19,6 +19,8 @@ namespace CesiumLoader.SDK.Tests
         }
 
         public bool IsAvailable { get; set; } = true;
+        public Func<string, AudioChannel, bool> DirectFilePredicate { get; set; }
+        public List<float> ActiveBgmVolumeHistory { get; } = new List<float>();
 
         public List<PlayedSoundRecord> PlayedSounds = new List<PlayedSoundRecord>();
         public object CurrentBgmClip;
@@ -63,6 +65,18 @@ namespace CesiumLoader.SDK.Tests
                 Volume = volume,
                 Channel = channel
             });
+        }
+
+        public bool SupportsDirectAudioFile(string filePath, AudioChannel channel)
+        {
+            return DirectFilePredicate != null && DirectFilePredicate(filePath, channel);
+        }
+
+        public void SetActiveBgmVolume(float volume)
+        {
+            float clamped = Mathf.Clamp01(volume);
+            CurrentBgmVolume = clamped;
+            ActiveBgmVolumeHistory.Add(clamped);
         }
 
         public void PlayBgm(object clip, bool loop, float volume, float fadeTime)

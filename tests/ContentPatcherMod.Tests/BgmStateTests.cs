@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using CesiumLoader.ContentPatcher;
 using Xunit;
 
@@ -47,6 +48,44 @@ namespace ContentPatcherMod.Tests
             Assert.Equal("one.wav", BgmStates.Lookup(map, "Map.Phase1"));
             Assert.Equal("two.mp3", BgmStates.Lookup(map, "Map.Phase2"));
             Assert.Equal("one.wav", BgmStates.Lookup(map, "Map.Phase1"));
+        }
+
+        [Fact]
+        public void PlannerResolvesTokensInInlineStates()
+        {
+            var pack = new LoadedContentPack
+            {
+                Manifest = new ContentPackManifest { Id = "test.bgm", Name = "BGM", Version = "1.0.0" },
+                EffectiveConfig = new Dictionary<string, string> { ["Variant"] = "night" },
+                Document = new ContentPatchDocument
+                {
+                    Changes = new List<ContentPatchEntry>
+                    {
+                        new ContentPatchEntry
+                        {
+                            Action = "Load",
+                            Target = "Audio:BGM_Map_School",
+                            FromFile = "music/{{Config:Variant}}/p1.mp3",
+                            Channel = "Bgm",
+                            States = new Dictionary<string, string>
+                            {
+                                ["BGM_Map_Phase.Phase2"] = "music/{{Config:Variant}}/p2.mp3",
+                                ["8d28ed4a.bda06a7c"] = "music/home.ogg"
+                            }
+                        }
+                    }
+                }
+            };
+
+            var warnings = new List<string>();
+            var plan = ContentPackPlanner.BuildPlan(new[] { pack }, new ContentTokenContext(), _ => null, warnings);
+
+            Assert.Empty(warnings);
+            Assert.Single(plan);
+            Assert.Equal("music/night/p1.mp3", plan[0].FromFile);
+            Assert.NotNull(plan[0].ResolvedStates);
+            Assert.Equal("music/night/p2.mp3", BgmStates.Lookup(plan[0].ResolvedStates, "BGM_Map_Phase.Phase2"));
+            Assert.Equal("music/home.ogg", BgmStates.Lookup(plan[0].ResolvedStates, "BGM_HomeSystem.Home"));
         }
     }
 }

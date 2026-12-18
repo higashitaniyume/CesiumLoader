@@ -23,6 +23,7 @@ namespace CesiumLoader.ContentPatcher
         public int SequenceOrder { get; set; }
         public Dictionary<string, object> ResolvedFields { get; set; }
         public Dictionary<string, Dictionary<string, object>> ResolvedEntries { get; set; }
+        public Dictionary<string, string> ResolvedStates { get; set; }
     }
 
     public static class ContentPackPlanner
@@ -234,7 +235,8 @@ namespace CesiumLoader.ContentPatcher
                     PriorityScore = ParsePriority(entry.Priority),
                     SequenceOrder = seq++,
                     ResolvedFields = ResolveFieldMap(entry.Fields, ctx),
-                    ResolvedEntries = ResolveEntryMap(entry.Entries, ctx)
+                    ResolvedEntries = ResolveEntryMap(entry.Entries, ctx),
+                    ResolvedStates = ResolveStringMap(entry.States, ctx)
                 });
             }
         }
@@ -246,6 +248,19 @@ namespace CesiumLoader.ContentPatcher
             foreach (var kv in fields)
                 res[kv.Key] = kv.Value is string s ? ContentConditionEvaluator.ResolveTokens(s, ctx) : kv.Value;
             return res;
+        }
+
+        private static Dictionary<string, string> ResolveStringMap(IDictionary<string, string> map, ContentTokenContext ctx)
+        {
+            if (map == null || map.Count == 0) return null;
+            var res = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var kv in map)
+            {
+                if (string.IsNullOrWhiteSpace(kv.Key) || string.IsNullOrWhiteSpace(kv.Value)) continue;
+                string resolved = ContentConditionEvaluator.ResolveTokens(kv.Value, ctx).Trim();
+                if (resolved.Length > 0) res[kv.Key.Trim()] = resolved;
+            }
+            return res.Count > 0 ? res : null;
         }
 
         private static Dictionary<string, Dictionary<string, object>> ResolveEntryMap(

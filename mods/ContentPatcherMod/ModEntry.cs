@@ -16,7 +16,7 @@ using UnityEngine.SceneManagement;
     "CesiumLoader",
     "通用声明式资源补丁引擎：读取内容包目录，统一覆盖 2D 贴图/拼贴、配表文本、音效语音、人物动作图集与 .usm 视频",
     Permissions = ModPermission.ReadGameState | ModPermission.UI | ModPermission.ModifyGameState | ModPermission.FileWrite,
-    SdkVersion = "4.4.2",
+    SdkVersion = "4.4.8",
     Platforms = ModPlatform.Windows | ModPlatform.Android)]
 
 namespace ContentPatcherMod
@@ -45,12 +45,17 @@ namespace ContentPatcherMod
         private List<PlannedPatch> _startupPlan;
         private int _startupPackCount;
 
-        // 启动门前只注册音频。SDK 每次重建规则都会重新播放当前 BGM。
+        // 启动门前提前注册音频规则（Windows 与 Android 均适用），让登录界面 BGM 也能生效；
+        // 初始化阶段直接复用本次计划，避免重复重建音频规则导致大厅曲目从头重播。
         public override void OnLoad()
         {
-            if (MobilePlatform.IsAndroid || MobilePlatform.IsIOS) return;
             try
             {
+                if (Config != null && ContentPatcherConfigDocs.Apply(Config))
+                {
+                    Config.SaveIfDirty();
+                }
+
                 var plan = CreatePlan(out _startupPackCount);
                 if (plan == null) return;
                 _audio = new AudioApplier(Log);
@@ -112,7 +117,6 @@ namespace ContentPatcherMod
         {
             if (!_initialized || !_settings.Enabled) return;
 
-            _audio.Step();
             _anims?.StepFrame();
             // 动态卡面仅对已追踪可见卡牌每帧同步解码桥材质，低频扫描新增卡牌并自动暂停空闲解码桥
             _video?.StepFrame();

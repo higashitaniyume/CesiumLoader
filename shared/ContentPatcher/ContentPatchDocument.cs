@@ -55,6 +55,11 @@ namespace CesiumLoader.ContentPatcher
         /// <summary>Sfx | Voice | Bgm | Custom</summary>
         public string Channel { get; set; } = "Sfx";
         public float Volume { get; set; } = 1.0f;
+        /// <summary>
+        /// 可选的 BGM 动态状态映射（Key = Wwise 状态全名或两位 8 字符十六进制短 ID，Value = 内容包内相对音频路径）。
+        /// 优先级高于同目录的 &lt;FromFile&gt;.states.txt 旁车文件。
+        /// </summary>
+        public Dictionary<string, string> States { get; set; } = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
         // 人物动作 / 图集参数
         public float Fps { get; set; } = 30f;
