@@ -15,7 +15,7 @@ namespace CesiumLoader.SDK.Audio
     /// 采用全反射实现，不强制 SDK 编译期硬依赖 UnityEngine.AudioModule.dll，
     /// 从而完全避免在缺少该程序集的独立测试环境抛出 TypeLoadException。
     /// </summary>
-    public sealed class UnityAudioBackend : IAudioBackend, ISuspendableBgmBackend
+    public sealed class UnityAudioBackend : IAudioBackend, ISuspendableBgmBackend, IBgmVolumeControlBackend
     {
         private readonly object _lock = new object();
         private volatile bool _initialized;
@@ -57,6 +57,7 @@ namespace CesiumLoader.SDK.Audio
         private float _sfxVolume = 1.0f;
         private float _voiceVolume = 1.0f;
         private float _customVolume = 1.0f;
+        private float _activeBgmTrackVolume = 1.0f;
 
         public bool IsAvailable
         {
@@ -401,7 +402,8 @@ namespace CesiumLoader.SDK.Audio
             EnsureHost();
             if (_bgmSource == null || _sourcePlayMethod == null) return;
 
-            float effectiveVolume = Mathf.Clamp01(volume * _bgmVolume * _masterVolume);
+            _activeBgmTrackVolume = Mathf.Clamp01(volume);
+            float effectiveVolume = Mathf.Clamp01(_activeBgmTrackVolume * _bgmVolume * _masterVolume);
 
             void Execute()
             {
@@ -431,7 +433,8 @@ namespace CesiumLoader.SDK.Audio
             EnsureHost();
             if (_bgmSource == null || _sourcePlayMethod == null) return;
 
-            float effectiveVolume = Mathf.Clamp01(volume * _bgmVolume * _masterVolume);
+            _activeBgmTrackVolume = Mathf.Clamp01(volume);
+            float effectiveVolume = Mathf.Clamp01(_activeBgmTrackVolume * _bgmVolume * _masterVolume);
 
             void Execute()
             {
@@ -484,7 +487,8 @@ namespace CesiumLoader.SDK.Audio
             EnsureHost();
             if (_bgmSource == null || _sourcePlayMethod == null) return;
 
-            float effectiveVolume = Mathf.Clamp01(volume * _bgmVolume * _masterVolume);
+            _activeBgmTrackVolume = Mathf.Clamp01(volume);
+            float effectiveVolume = Mathf.Clamp01(_activeBgmTrackVolume * _bgmVolume * _masterVolume);
 
             void Execute()
             {
@@ -759,10 +763,16 @@ namespace CesiumLoader.SDK.Audio
             UpdateVoiceVolume();
         }
 
+        public void SetActiveBgmVolume(float volume)
+        {
+            _activeBgmTrackVolume = Mathf.Clamp01(volume);
+            UpdateBgmVolume();
+        }
+
         private void UpdateBgmVolume()
         {
             if (_bgmSource == null || _sourceVolumeProp == null) return;
-            float vol = Mathf.Clamp01(_bgmVolume * _masterVolume);
+            float vol = Mathf.Clamp01(_activeBgmTrackVolume * _bgmVolume * _masterVolume);
             void Execute() { try { _sourceVolumeProp.SetValue(_bgmSource, vol, null); } catch { } }
             if (MainThread.IsMainThread) Execute();
             else MainThread.Post(Execute);

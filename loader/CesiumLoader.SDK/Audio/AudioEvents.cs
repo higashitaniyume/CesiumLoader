@@ -22,11 +22,14 @@ namespace CesiumLoader.SDK.Audio
     /// </summary>
     public static class AudioEvents
     {
-        /// <summary>BGM 状态检查间隔(毫秒)。</summary>
-        private const int BgmWatchIntervalMs = 250;
+        /// <summary>BGM 状态与音量同步检查间隔(毫秒)。</summary>
+        private const int BgmWatchIntervalMs = 150;
 
-        /// <summary>每隔多少个监视 tick 重新确认一次 Stage 音效挂钩(4 × 250ms = 1s，与原节奏一致)。</summary>
-        private const int StageHookEveryTicks = 4;
+        /// <summary>BGM 同 bank 切歌淡入淡出步进间隔(毫秒)。</summary>
+        private const int BgmFadeIntervalMs = 40;
+
+        /// <summary>Stage 音效挂钩巡检间隔(毫秒)。</summary>
+        private const int StageHookIntervalMs = 1000;
 
         /// <summary>连续多少个 tick 没看到任何 BGM 播放，才认为「BGM 已停止」（避免换曲瞬间的抖动）。</summary>
         private const int BgmMissingTicksBeforeRelease = 2;
@@ -73,16 +76,20 @@ namespace CesiumLoader.SDK.Audio
         private static EventHandler<BgmPlayEventArgs> _beforeBgmPlay;
         private static int _bgmAppliedEventConfigId;
         private static int _bgmAppliedBankId;
+        private static string _bgmAppliedStateName = string.Empty;
         private static bool _bgmAppliedSuppress;
         private static bool _bgmAppliedMuteOnly;
         private static object _bgmAppliedClip;
         private static readonly System.Collections.Generic.List<SuspendedBgmEntry> _suspendedBgmOverrides =
             new System.Collections.Generic.List<SuspendedBgmEntry>();
         internal static Func<int, bool> IsBgmBankSuspendedOverrideForTesting;
+        internal static Func<int, string> GetBgmStateNameOverrideForTesting;
+        internal static bool UseFadeTransitionsForTesting;
         private static volatile bool _bgmForceReevaluate;
         private static int _bgmMissingTicks;
         private static int _currentBgmEventConfigId;
         private static string _currentBgmEventName = string.Empty;
+        private static string _currentBgmStateName = string.Empty;
         private static int _bgmInterceptedCount;
         private static int _bgmReplacedCount;
         private static int _bgmMutedCount;
@@ -141,6 +148,9 @@ namespace CesiumLoader.SDK.Audio
         /// <summary>当前正在播放的 BGM 的 Wwise 事件名；无法识别时为空。</summary>
         public static string CurrentBgmEventName => _currentBgmEventName;
 
+        /// <summary>当前正在播放的 BGM 的 Wwise 实时状态全名（如 "BGM_Map_Phase.Phase2"）；无法识别时为空。</summary>
+        public static string CurrentBgmStateName => _currentBgmStateName;
+
         /// <summary>
         /// 该 `Audio.Event` 配置 ID 是否为 BGM 播放事件。
         /// 供 Mod 判断一条规则属于 BGM 还是普通音效（BGM 替换走循环与覆盖逻辑）。
@@ -178,22 +188,43 @@ namespace CesiumLoader.SDK.Audio
 
         private static async UniTaskVoid AutoHookLoopAsync()
         {
-            int tick = 0;
+            DateTime nextStageCheck = DateTime.MinValue;
+            DateTime nextWatchCheck = DateTime.MinValue;
             try
             {
                 while (!ModHost.IsQuitting)
                 {
+                    DateTime now = DateTime.UtcNow;
+                    bool wasFading = AudioService.IsBgmFading;
                     try
                     {
-                        if (tick % StageHookEveryTicks == 0) { try { EnsureHooked(); } catch { } }
-                        try { ProcessBgmWatch(); } catch { }
-                        // 覆盖生效期间把原版 BGM 音量持续压回静音（玩家可能刚在设置里改过音量）。
-                        try { AudioService.RefreshBgmMute(); } catch { }
+                        if (now >= nextStageCheck)
+                        {
+                            nextStageCheck = now.AddMilliseconds(StageHookIntervalMs);
+                            try { EnsureHooked(); } catch { }
+                        }
+
+                        if (now >= nextWatchCheck)
+                        {
+                            nextWatchCheck = now.AddMilliseconds(BgmWatchIntervalMs);
+                            try { ProcessBgmWatch(); } catch { }
+                            // 覆盖生效期间把原版 BGM 音量持续压回静音（玩家可能刚在设置里改过音量）。
+                            try { AudioService.RefreshBgmMute(); } catch { }
+                            if (!AudioService.IsBgmFading)
+                            {
+                                try { AudioService.SyncActiveBgmVolume(); } catch { }
+                            }
+                        }
+
+                        if (wasFading && AudioService.IsBgmFading)
+                        {
+                            try { AudioService.StepBgmFade(); } catch { }
+                        }
                     }
                     catch { }
 
-                    tick++;
-                    try { await UniTask.Delay(BgmWatchIntervalMs, ignoreTimeScale: true); }
+                    int delayMs = AudioService.IsBgmFading ? BgmFadeIntervalMs : BgmWatchIntervalMs;
+                    try { await UniTask.Delay(delayMs, ignoreTimeScale: true); }
                     catch
                     {
                         return;
@@ -202,6 +233,10 @@ namespace CesiumLoader.SDK.Audio
             }
             finally
             {
+                if (ModHost.IsQuitting && _bgmAppliedSuppress && !_bgmAppliedMuteOnly && AudioService.IsBgmPlaying)
+                {
+                    try { AudioService.StopBgm(0f); } catch { }
+                }
                 // 循环退出后允许后续再次 StartAutoHook 重启, 否则 BGM 监视会永久失效。
                 Interlocked.Exchange(ref _autoHookStarted, 0);
             }
@@ -585,10 +620,14 @@ namespace CesiumLoader.SDK.Audio
                     else AudioService.ClearSuspendedBgm();
                     _bgmAppliedEventConfigId = 0;
                     _bgmAppliedBankId = 0;
+                    _bgmAppliedStateName = string.Empty;
                     _bgmAppliedSuppress = false;
                     _bgmAppliedMuteOnly = false;
                     _bgmAppliedClip = null;
                     _bgmMissingTicks = 0;
+                    _currentBgmEventConfigId = 0;
+                    _currentBgmEventName = string.Empty;
+                    _currentBgmStateName = string.Empty;
                     return;
                 }
 
@@ -615,24 +654,34 @@ namespace CesiumLoader.SDK.Audio
 
                     _bgmAppliedEventConfigId = 0;
                     _bgmAppliedBankId = 0;
+                    _bgmAppliedStateName = string.Empty;
                     _bgmAppliedSuppress = false;
                     _bgmAppliedMuteOnly = false;
                     _bgmAppliedClip = null;
                     _currentBgmEventConfigId = 0;
                     _currentBgmEventName = string.Empty;
+                    _currentBgmStateName = string.Empty;
                     return;
                 }
 
                 _bgmMissingTicks = 0;
                 PruneReleasedSuspendedBgmOverrides(current.BankId);
 
+                string liveState = GetBgmStateName(current.BankId);
+                bool sameTrackStateChanged = !force
+                    && _bgmAppliedEventConfigId == current.PlayEventConfigId
+                    && _bgmAppliedBankId == current.BankId
+                    && !string.IsNullOrEmpty(liveState)
+                    && !string.Equals(_bgmAppliedStateName, liveState, StringComparison.OrdinalIgnoreCase);
+
                 bool needEvaluate = force
                     || _bgmAppliedEventConfigId != current.PlayEventConfigId
-                    || (_bgmAppliedSuppress && !AudioService.IsBgmOverrideActive);
+                    || (_bgmAppliedSuppress && !AudioService.IsBgmOverrideActive)
+                    || sameTrackStateChanged;
 
                 if (!needEvaluate) return;
 
-                EvaluateAndApplyBgm(current);
+                EvaluateAndApplyBgm(current, liveState, sameTrackStateChanged);
             }
             catch (Exception ex)
             {
@@ -662,9 +711,13 @@ namespace CesiumLoader.SDK.Audio
         /// <summary>
         /// 按替换规则与该曲目的信息判定并应用 BGM 处理，返回是否抑制了原版音乐。
         /// </summary>
-        private static bool EvaluateAndApplyBgm(BgmBankInfo info)
+        private static bool EvaluateAndApplyBgm(BgmBankInfo info, string liveState = null, bool isSameTrackStateChange = false)
         {
             _bgmInterceptedCount++;
+
+            string effectiveState = !string.IsNullOrEmpty(liveState)
+                ? liveState
+                : (info.StateName ?? string.Empty);
 
             var args = new BgmPlayEventArgs(
                 info.PlayEventConfigId,
@@ -673,7 +726,7 @@ namespace CesiumLoader.SDK.Audio
                 info.BgmId,
                 info.BankId,
                 info.StateConfigId,
-                info.StateName);
+                effectiveState);
 
             // 1. 与音效共用同一套替换规则：命中后按 BGM 语义处理（循环、覆盖、随曲目切换收尾）
             var ruleArgs = new SoundPlayEventArgs(info.PlayEventConfigId, info.EventName, info.WwiseEventId);
@@ -696,7 +749,7 @@ namespace CesiumLoader.SDK.Audio
                 }
             }
 
-            // 2. 派发前置事件（可再次改写自定义音频或取消静音）
+            // 2. 派发前置事件（可再次改写自定义音频、按 StateName 选曲或取消静音）
             try
             {
                 _beforeBgmPlay?.Invoke(null, args);
@@ -708,6 +761,27 @@ namespace CesiumLoader.SDK.Audio
 
             _currentBgmEventConfigId = args.EventConfigId;
             _currentBgmEventName = args.EventName;
+            _currentBgmStateName = effectiveState;
+
+            // 同一个 BGM Bank 内仅发生 Wwise State 变化（例如地图切 Phase 或大厅进商店）：
+            // - 命中同一文件时保持连续播放，不重新起播；
+            // - 命中不同文件时走平滑淡出 -> 换曲 -> 淡入，保留原版挂起栈不受影响。
+            if (isSameTrackStateChange && _bgmAppliedSuppress && !_bgmAppliedMuteOnly && args.Cancel && args.CustomClip != null)
+            {
+                if (AreSameClip(_bgmAppliedClip, args.CustomClip))
+                {
+                    _bgmAppliedStateName = effectiveState;
+                    return true;
+                }
+
+                _bgmReplacedCount++;
+                bool shouldFade = _autoHookStarted != 0 || UseFadeTransitionsForTesting;
+                AudioService.TransitionBgmOverride(args.CustomClip, args.Loop, args.CustomVolume, fade: shouldFade);
+                _bgmAppliedClip = args.CustomClip;
+                _bgmAppliedStateName = effectiveState;
+                PruneReleasedSuspendedBgmOverrides(info.BankId);
+                return true;
+            }
 
             // 3. 应用（识别游戏原版 BGM 是否处于 Suspended 挂起态，决定暂停保留还是停止销毁）
             bool previousIsSuspended = _bgmAppliedSuppress
@@ -778,12 +852,23 @@ namespace CesiumLoader.SDK.Audio
 
             _bgmAppliedBankId = info.BankId;
             _bgmAppliedEventConfigId = args.EventConfigId;
+            _bgmAppliedStateName = effectiveState;
             _bgmAppliedSuppress = suppressed;
             _bgmAppliedMuteOnly = suppressed && args.CustomClip == null;
             _bgmAppliedClip = suppressed ? args.CustomClip : null;
 
             PruneReleasedSuspendedBgmOverrides(info.BankId);
             return suppressed;
+        }
+
+        private static string GetBgmStateName(int bankId)
+        {
+            if (bankId == 0) return string.Empty;
+            if (GetBgmStateNameOverrideForTesting != null)
+            {
+                return GetBgmStateNameOverrideForTesting(bankId) ?? string.Empty;
+            }
+            return GameAudioBridge.GetPlayingBgmStateName(bankId) ?? string.Empty;
         }
 
         private static bool IsBgmBankSuspended(int bankId)
@@ -892,9 +977,9 @@ namespace CesiumLoader.SDK.Audio
         }
 
         /// <summary>
-        /// 单元测试专用入口：在不依赖游戏配表的情况下模拟一次 BGM 事件。
+        /// 单元测试专用入口：在不依赖游戏配表的情况下模拟一次 BGM 事件或同 bank 状态变化。
         /// </summary>
-        internal static bool DispatchBgmForTesting(int eventConfigId, string eventName, uint wwiseEventId = 0, int bgmId = 0, int bankId = 0)
+        internal static bool DispatchBgmForTesting(int eventConfigId, string eventName, uint wwiseEventId = 0, int bgmId = 0, int bankId = 0, string stateName = null)
         {
             var info = new BgmBankInfo
             {
@@ -902,9 +987,14 @@ namespace CesiumLoader.SDK.Audio
                 EventName = eventName ?? string.Empty,
                 WwiseEventId = wwiseEventId,
                 BgmId = bgmId,
-                BankId = bankId
+                BankId = bankId,
+                StateName = stateName ?? string.Empty
             };
-            return EvaluateAndApplyBgm(info);
+            bool isSameTrackStateChange = !string.IsNullOrEmpty(stateName)
+                && _bgmAppliedEventConfigId == eventConfigId
+                && _bgmAppliedBankId == bankId
+                && !string.Equals(_bgmAppliedStateName, stateName, StringComparison.OrdinalIgnoreCase);
+            return EvaluateAndApplyBgm(info, stateName, isSameTrackStateChange);
         }
 
         /// <summary>
@@ -920,15 +1010,19 @@ namespace CesiumLoader.SDK.Audio
             _bgmMutedCount = 0;
             _bgmAppliedEventConfigId = 0;
             _bgmAppliedBankId = 0;
+            _bgmAppliedStateName = string.Empty;
             _bgmAppliedSuppress = false;
             _bgmAppliedMuteOnly = false;
             _bgmAppliedClip = null;
             _suspendedBgmOverrides.Clear();
             IsBgmBankSuspendedOverrideForTesting = null;
+            GetBgmStateNameOverrideForTesting = null;
+            UseFadeTransitionsForTesting = false;
             _bgmForceReevaluate = false;
             _bgmMissingTicks = 0;
             _currentBgmEventConfigId = 0;
             _currentBgmEventName = string.Empty;
+            _currentBgmStateName = string.Empty;
         }
 
         internal static void SetHookHostForTesting(PlaySoundHookHost host)

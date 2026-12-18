@@ -1,10 +1,12 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.IO;
 using CesiumLoader.ContentPatcher;
 using CesiumLoader.SDK.Assets;
 using CesiumLoader.SDK.Audio;
 using CesiumLoader.SDK.Logging;
+using CesiumLoader.SDK.Mods;
 
 namespace ContentPatcherMod
 {
@@ -33,10 +35,13 @@ namespace ContentPatcherMod
         private readonly Dictionary<string, object> _clipCache = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);
         private readonly ModLogger _log;
         private IDisposable _gatewaySub;
+        private readonly PackBgmPlayer _bgm;
+
 
         public AudioApplier(ModLogger log)
         {
             _log = log;
+            _bgm = new PackBgmPlayer(log, _clipCache);
         }
 
         public void Install(IList<PlannedPatch> plan)
@@ -53,19 +58,21 @@ namespace ContentPatcherMod
                 string key = p.Target.Substring("Audio:".Length).Trim();
                 if (key.Length == 0) continue;
 
+                var channel = ParseChannel(p.Entry.Channel);
                 object clip = null;
+                string physicalPath = null;
                 bool mute = string.IsNullOrEmpty(p.FromFile);
                 if (!mute)
                 {
-                    string clipKey = p.Pack.Manifest.Id + "\n" + p.FromFile;
+                    physicalPath = p.Pack.Source.TryGetPhysicalPath(p.FromFile);
+                    string clipKey = p.Pack.Manifest.Id + "\n" + channel + "\n" + p.FromFile;
                     if (!_clipCache.TryGetValue(clipKey, out clip))
                     {
                         try
                         {
-                            string physicalPath = p.Pack.Source.TryGetPhysicalPath(p.FromFile);
                             if (!string.IsNullOrEmpty(physicalPath))
                             {
-                                clip = AudioService.LoadWav(physicalPath);
+                                clip = AudioService.LoadAudioFile(physicalPath, channel);
                             }
                             else
                             {
@@ -81,9 +88,14 @@ namespace ContentPatcherMod
                         }
                     }
                     if (clip == null) continue;
+
+                    var stateMap = ResolveStateFileMap(p, physicalPath);
+                    if (stateMap != null && stateMap.Count > 0)
+                    {
+                        _bgm.RegisterStates(clip, stateMap);
+                    }
                 }
 
-                var channel = ParseChannel(p.Entry.Channel);
                 float volume = p.Entry.Volume > 0f ? p.Entry.Volume : 1.0f;
 
                 var binding = new AudioBinding
@@ -111,6 +123,8 @@ namespace ContentPatcherMod
 
             if (_byConfigId.Count == 0 && _byName.Count == 0) return;
 
+            _bgm.Start();
+
             // 注册到 SDK AudioService（覆盖 UI 音效与 BGM）
             foreach (var kv in _byConfigId)
             {
@@ -131,9 +145,72 @@ namespace ContentPatcherMod
                 _registeredEventNames.Add(kv.Key);
             }
 
+        }
+
+        public void AttachGateway()
+        {
+            if (_gatewaySub != null || (_byConfigId.Count == 0 && _byName.Count == 0)) return;
             // 挂载 AssetGateway 拦截游戏直接调用 AudioManager.SendEvent / AkSoundEngine.PostEvent 的语音与技能音
             _gatewaySub = AssetGateway.AddAudioEventInterceptor(OnAudioGatewayEvent);
             _log.Info($"AudioApplier 就绪: {_byConfigId.Count + _byName.Count} 条音频规则");
+        }
+
+        private Dictionary<string, string> ResolveStateFileMap(PlannedPatch p, string basePhysicalPath)
+        {
+            Dictionary<string, string> result = null;
+
+            // 1. 兼容与主曲目同目录的 <FromFile>.states.txt 旁车文件
+            if (!string.IsNullOrEmpty(basePhysicalPath))
+            {
+                string sidecarPath = basePhysicalPath + ".states.txt";
+                if (File.Exists(sidecarPath))
+                {
+                    try
+                    {
+                        var parsed = BgmStates.Parse(File.ReadAllText(sidecarPath));
+                        string dir = Path.GetDirectoryName(basePhysicalPath);
+                        foreach (var kv in parsed)
+                        {
+                            string candidate = Path.Combine(dir, kv.Value);
+                            if (!File.Exists(candidate)) continue;
+                            if (!AudioService.SupportsAudioFile(candidate, AudioChannel.Bgm))
+                            {
+                                _log.Warn($"当前音频后端不支持状态音频格式 ({kv.Value})，已跳过");
+                                continue;
+                            }
+                            if (result == null) result = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                            result[kv.Key] = candidate;
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        _log.Warn($"读取 BGM 状态映射文件失败 ({Path.GetFileName(sidecarPath)}): {ex.Message}");
+                    }
+                }
+            }
+
+            // 2. 合并 content.json 中的声明式 States 字段（优先级高于旁车文件）
+            if (p.ResolvedStates != null && p.ResolvedStates.Count > 0)
+            {
+                foreach (var kv in p.ResolvedStates)
+                {
+                    string candidate = p.Pack.Source.TryGetPhysicalPath(kv.Value);
+                    if (string.IsNullOrEmpty(candidate))
+                    {
+                        _log.Warn($"BGM 状态音频文件不存在或路径非法 ({kv.Key} -> {kv.Value})，已跳过");
+                        continue;
+                    }
+                    if (!AudioService.SupportsAudioFile(candidate, AudioChannel.Bgm))
+                    {
+                        _log.Warn($"当前音频后端不支持状态音频格式 ({kv.Value})，已跳过");
+                        continue;
+                    }
+                    if (result == null) result = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                    result[kv.Key] = candidate;
+                }
+            }
+
+            return result;
         }
 
         private bool OnAudioGatewayEvent(AudioEventContext ctx)
@@ -170,6 +247,12 @@ namespace ContentPatcherMod
 
         public void Dispose()
         {
+            if (ModHost.IsQuitting && (_registeredConfigIds.Count > 0 || _registeredEventNames.Count > 0) &&
+                AudioService.IsBgmOverrideActive && !AudioService.IsBgmMuteOnly && AudioService.IsBgmPlaying)
+            {
+                AudioService.StopBgm(0f);
+            }
+            _bgm.Dispose();
             _gatewaySub?.Dispose();
             _gatewaySub = null;
             for (int i = 0; i < _registeredConfigIds.Count; i++)

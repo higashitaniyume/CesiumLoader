@@ -12,19 +12,19 @@ using UnityEngine.SceneManagement;
 
 [assembly: ModManifest(
     "Content Patcher",
-    "1.0.2",
+    "1.1.0",
     "CesiumLoader",
     "通用声明式资源补丁引擎：读取内容包目录，统一覆盖 2D 贴图/拼贴、配表文本、音效语音、人物动作图集与 .usm 视频",
     Permissions = ModPermission.ReadGameState | ModPermission.UI | ModPermission.ModifyGameState | ModPermission.FileWrite,
-    SdkVersion = "4.4.2",
+    SdkVersion = "4.4.8",
     Platforms = ModPlatform.Windows | ModPlatform.Android)]
 
 namespace ContentPatcherMod
 {
     public sealed class ModEntry : ModBase
     {
-        public override string Name => "ContentPatcher";
-        public override string Version => "1.0.2";
+        public override string Name => "Content Patcher";
+        public override string Version => "1.1.0";
 
         private TextureApplier _textures;
         private DataApplier _data;
@@ -42,12 +42,39 @@ namespace ContentPatcherMod
             Run(new ModEntry(), tag: "ContentPatcher");
         }
 
+        private List<PlannedPatch> _startupPlan;
+        private int _startupPackCount;
+
+        // 启动门前提前注册音频规则（Windows 与 Android 均适用），让登录界面 BGM 也能生效；
+        // 初始化阶段直接复用本次计划，避免重复重建音频规则导致大厅曲目从头重播。
+        public override void OnLoad()
+        {
+            try
+            {
+                if (Config != null && ContentPatcherConfigDocs.Apply(Config))
+                {
+                    Config.SaveIfDirty();
+                }
+
+                var plan = CreatePlan(out _startupPackCount);
+                if (plan == null) return;
+                _audio = new AudioApplier(Log);
+                _audio.Install(plan);
+                _startupPlan = plan;
+            }
+            catch (Exception ex)
+            {
+                Log.Warn("提前加载音频失败，初始化时重试: " + ex.Message);
+                UnloadAppliersAndSources();
+            }
+        }
+
         public override void OnInitialize()
         {
             AssetGateway.EnsureRuntimeHooks();
             _textures = new TextureApplier(Log);
             _data = new DataApplier(Log);
-            _audio = new AudioApplier(Log);
+            _audio ??= new AudioApplier(Log);
             _video = new VideoApplier(Log);
             _anims = new CharacterAnimApplier(Log);
 
@@ -56,7 +83,12 @@ namespace ContentPatcherMod
                 if (ContentPatcherConfigDocs.Apply(Config)) Config.SaveIfDirty();
             }
 
-            ReloadAllPacks();
+            if (_startupPlan != null)
+            {
+                ApplyPlan(_startupPlan, _startupPackCount);
+                _startupPlan = null;
+            }
+            else ReloadAllPacks();
             _initialized = true;
         }
 
@@ -100,12 +132,20 @@ namespace ContentPatcherMod
         private void ReloadAllPacks()
         {
             UnloadAppliersAndSources();
+            var plan = CreatePlan(out int count);
+            if (plan == null) return;
+            _audio.Install(plan);
+            ApplyPlan(plan, count);
+        }
 
+        private List<PlannedPatch> CreatePlan(out int count)
+        {
+            count = 0;
             _settings = LoadSettings();
             if (!_settings.Enabled)
             {
                 Log.Info("ContentPatcher 已在 config.json 中禁用。");
-                return;
+                return null;
             }
 
             string packsDir = SdkPath.ContentPacksDirectory;
@@ -113,7 +153,7 @@ namespace ContentPatcherMod
             {
                 try { Directory.CreateDirectory(packsDir); } catch { }
                 Log.Info("内容包目录为空: " + packsDir);
-                return;
+                return null;
             }
 
             var discovered = DiscoverPacks(packsDir);
@@ -136,13 +176,19 @@ namespace ContentPatcherMod
                     Log.Debug($"[Plan #{i}] {plan[i].Pack.Manifest.Id} -> {plan[i].Action} {plan[i].Target} ({plan[i].FromFile})");
             }
 
+            count = sorted.Count;
+            return plan;
+        }
+
+        private void ApplyPlan(List<PlannedPatch> plan, int count)
+        {
             _data.Install(plan);
             _textures.Install(plan);
-            _audio.Install(plan);
+            _audio.AttachGateway();
             _video.Install(plan, _settings.EnableUsmCardVideos);
             _anims.Install(plan, _settings.FixCharacterFlicker);
 
-            Log.Info($"ContentPatcher 已加载 {sorted.Count} 个内容包，应用 {plan.Count} 条补丁规则 (ILHooks={AssetGateway.IsIlHooksAttached}, NativeHooks={AssetGateway.IsNativeHooksActive})");
+            Log.Info($"ContentPatcher 已加载 {count} 个内容包，应用 {plan.Count} 条补丁规则 (ILHooks={AssetGateway.IsIlHooksAttached}, NativeHooks={AssetGateway.IsNativeHooksActive})");
         }
 
         private List<LoadedContentPack> DiscoverPacks(string packsDir)
@@ -281,6 +327,7 @@ namespace ContentPatcherMod
 
         public override void OnUnload()
         {
+            _startupPlan = null;
             _initialized = false;
             UnloadAppliersAndSources();
         }

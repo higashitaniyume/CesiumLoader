@@ -34,6 +34,9 @@ namespace CesiumLoader.SDK.Audio
         private static PropertyInfo _audioManagerHasInstanceProp;
         private static FieldInfo _bgmModuleField;
         private static FieldInfo _bgmPlaybacksField;
+        private static FieldInfo _bgmCurrentPlaybackField;
+        private static FieldInfo _playbackBankIdField;
+        private static PropertyInfo _playbackStateFullNameProp;
         private static FieldInfo _playbackStatusField;
         private static FieldInfo _playbackIsReleasedField;
         private static FieldInfo _playbackReleaseRequestedField;
@@ -539,6 +542,46 @@ namespace CesiumLoader.SDK.Audio
 
             try { return (bool)_isBgmPlayingMethod.Invoke(audioManager, new object[] { bankId }); }
             catch { return false; }
+        }
+
+        /// <summary>
+        /// 读取指定 BGM 银行当前激活播放态的 Wwise 状态全名（如 "BGM_Map_Phase.Phase2" / "BGM_HomeSystem.Shop"）。
+        /// 游戏未创建 AudioManager、当前不在播该 bank 或状态为空时返回 null；不会提前实例化 AudioManager。
+        /// </summary>
+        internal static string GetPlayingBgmStateName(int bankId)
+        {
+            if (bankId == 0) return null;
+            EnsureInit();
+            if (_bgmModuleField == null) return null;
+
+            object audioManager = GetAudioManagerInstance();
+            if (audioManager == null) return null;
+
+            try
+            {
+                object bgmModule = _bgmModuleField.GetValue(audioManager);
+                if (bgmModule == null) return null;
+
+                const BindingFlags flags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance;
+                if (_bgmCurrentPlaybackField == null)
+                {
+                    _bgmCurrentPlaybackField = bgmModule.GetType().GetField("_currentPlayback", flags);
+                }
+
+                object playback = _bgmCurrentPlaybackField?.GetValue(bgmModule);
+                if (playback == null) return null;
+
+                Type playbackType = playback.GetType();
+                if (_playbackBankIdField == null) _playbackBankIdField = playbackType.GetField("BankID", flags);
+                if (_playbackStateFullNameProp == null) _playbackStateFullNameProp = playbackType.GetProperty("StateFullName", flags);
+
+                if (_playbackBankIdField == null || _playbackStateFullNameProp == null) return null;
+                object rawBankId = _playbackBankIdField.GetValue(playback);
+                if (!(rawBankId is int currentBankId) || currentBankId != bankId) return null;
+
+                return _playbackStateFullNameProp.GetValue(playback, null) as string;
+            }
+            catch { return null; }
         }
 
         /// <summary>

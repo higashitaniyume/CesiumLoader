@@ -4,6 +4,7 @@ using System.IO;
 using System.Threading;
 using UnityEngine;
 using CesiumLoader.SDK.Logging;
+using CesiumLoader.SDK.Mods;
 using CesiumLoader.SDK.Runtime;
 
 namespace CesiumLoader.SDK.Audio
@@ -26,6 +27,26 @@ namespace CesiumLoader.SDK.Audio
         private static bool _bgmOverrideActive = false;
         private static bool _bgmMuteOnly = false;
         private static float _previousWwiseBgmVolume = -1f;
+        private static float _currentBgmBaseVolume = 1.0f;
+        private static float _currentBgmFadeMultiplier = 1.0f;
+
+        // 同 bank 状态切歌的淡出 -> 换曲 -> 淡入状态机（不污染全局 AudioChannel.Bgm）
+        private static bool _bgmFadeActive;
+        private static int _bgmFadeStep;
+        private static int _bgmFadeHalfSteps = 4;
+        private static object _pendingBgmClip;
+        private static bool _pendingBgmLoop = true;
+        private static float _pendingBgmVolume = 1.0f;
+
+        /// <summary>当前是否正在执行 BGM 状态切换淡入淡出。</summary>
+        internal static bool IsBgmFading => _bgmFadeActive;
+
+        /// <summary>单元测试可调：单程淡出/淡入步数（默认 4 步，0 表示直接切换）。</summary>
+        internal static int BgmStateFadeStepsForTesting
+        {
+            get => _bgmFadeHalfSteps;
+            set => _bgmFadeHalfSteps = value < 0 ? 0 : value;
+        }
 
         /// <summary>
         /// 底层音频后端。默认使用 Unity 原生后端（测试时可注入模拟后端）。
@@ -285,6 +306,46 @@ namespace CesiumLoader.SDK.Audio
         // =====================================================================
 
         /// <summary>
+        /// 当前音频后端是否支持按路径加载指定音频文件（WAV 或原生后端直接支持的 MP3/OGG 等格式）。
+        /// </summary>
+        public static bool SupportsAudioFile(string filePath, AudioChannel channel = AudioChannel.Sfx)
+        {
+            if (string.IsNullOrEmpty(filePath)) return false;
+            if (Backend is IDirectFileAudioBackend direct && direct.SupportsDirectAudioFile(filePath, channel))
+                return true;
+            return string.Equals(Path.GetExtension(filePath), ".wav", StringComparison.OrdinalIgnoreCase);
+        }
+
+        /// <summary>
+        /// 从文件路径加载音频句柄。
+        /// 在 Windows 原生 MCI 与 Android 原生 MediaPlayer 后端上直接返回带路径的轻量句柄，
+        /// 免去启动期整首 PCM 解码并原生支持 MP3（Android 额外支持 OGG/M4A/AAC/FLAC）；
+        /// 其他后端对 WAV 回退到 <see cref="LoadWav(string)"/>。
+        /// </summary>
+        public static object LoadAudioFile(string filePath, AudioChannel channel = AudioChannel.Sfx)
+        {
+            if (string.IsNullOrEmpty(filePath) || !File.Exists(filePath))
+            {
+                SdkLog.Warn("AUDIO", "音频文件不存在: " + filePath);
+                return null;
+            }
+
+            if (Backend is IDirectFileAudioBackend direct && direct.SupportsDirectAudioFile(filePath, channel))
+            {
+                string clipName = Path.GetFileNameWithoutExtension(filePath);
+                return new AudioClipHandle(null, clipName, 0f, 0, 0, 0, filePath);
+            }
+
+            if (string.Equals(Path.GetExtension(filePath), ".wav", StringComparison.OrdinalIgnoreCase))
+            {
+                return LoadWav(filePath);
+            }
+
+            SdkLog.Warn("AUDIO", "当前音频后端不支持该音频格式: " + filePath);
+            return null;
+        }
+
+        /// <summary>
         /// 从文件路径同步解码并创建 AudioClip 对象句柄（支持标准 WAV 文件）。
         /// </summary>
         public static object LoadWav(string filePath)
@@ -340,7 +401,7 @@ namespace CesiumLoader.SDK.Audio
                 }
             }
 
-            object clip = LoadWav(filePath);
+            object clip = LoadAudioFile(filePath, AudioChannel.Sfx);
             if (clip != null)
             {
                 lock (_clipCache)
@@ -513,17 +574,20 @@ namespace CesiumLoader.SDK.Audio
         {
             if (clip == null) return;
 
+            CancelBgmFade();
             MuteGameWwiseBgm();
             _bgmOverrideActive = true;
             _bgmMuteOnly = false;
+            _currentBgmBaseVolume = Mathf.Clamp01(volume);
+            _currentBgmFadeMultiplier = 1.0f;
             if (suspendCurrent && Backend is ISuspendableBgmBackend stackBackend)
             {
-                float vol = ComputeEffectiveVolume(AudioChannel.Bgm, volume);
+                float vol = ComputeEffectiveVolume(AudioChannel.Bgm, _currentBgmBaseVolume);
                 stackBackend.PushBgm(clip, loop, vol, fadeTime);
             }
             else
             {
-                PlayBgm(clip, loop, volume, fadeTime);
+                PlayBgm(clip, loop, _currentBgmBaseVolume, fadeTime);
             }
             SdkLog.Info("AUDIO", "已启用自定义 BGM 覆盖。");
         }
@@ -532,19 +596,137 @@ namespace CesiumLoader.SDK.Audio
         {
             if (clip == null) return;
 
+            CancelBgmFade();
             MuteGameWwiseBgm();
             _bgmOverrideActive = true;
             _bgmMuteOnly = false;
+            _currentBgmBaseVolume = Mathf.Clamp01(volume);
+            _currentBgmFadeMultiplier = 1.0f;
             if (Backend is ISuspendableBgmBackend stackBackend)
             {
-                float vol = ComputeEffectiveVolume(AudioChannel.Bgm, volume);
+                float vol = ComputeEffectiveVolume(AudioChannel.Bgm, _currentBgmBaseVolume);
                 stackBackend.ResumeOrPlayBgm(clip, loop, vol, fadeTime);
             }
             else
             {
-                PlayBgm(clip, loop, volume, fadeTime);
+                PlayBgm(clip, loop, _currentBgmBaseVolume, fadeTime);
             }
             SdkLog.Info("AUDIO", "已恢复自定义 BGM 覆盖。");
+        }
+
+        /// <summary>
+        /// 同一个 BGM Bank 内因 Wwise State 变化切换曲目时使用：
+        /// 支持在不修改全局 <see cref="AudioChannel.Bgm"/> 通道音量的前提下做平滑淡出 -> 换曲 -> 淡入。
+        /// </summary>
+        internal static void TransitionBgmOverride(object clip, bool loop, float volume, bool fade)
+        {
+            if (clip == null) return;
+
+            if (!fade || _bgmFadeHalfSteps <= 0 || !IsBgmPlaying || !(Backend is IBgmVolumeControlBackend))
+            {
+                SetBgmOverride(clip, loop, volume, suspendCurrent: false, fadeTime: 0f);
+                return;
+            }
+
+            _pendingBgmClip = clip;
+            _pendingBgmLoop = loop;
+            _pendingBgmVolume = Mathf.Clamp01(volume);
+
+            if (!_bgmFadeActive)
+            {
+                _bgmFadeActive = true;
+                _bgmFadeStep = 0;
+            }
+            else if (_bgmFadeStep > _bgmFadeHalfSteps)
+            {
+                // 正在淡入过程中又发生状态变化：对称折回淡出阶段，避免音量跳变。
+                _bgmFadeStep = Math.Max(0, _bgmFadeHalfSteps * 2 - _bgmFadeStep);
+            }
+
+            StepBgmFade();
+        }
+
+        /// <summary>
+        /// 推进一次 BGM 状态切歌淡出/淡入步进（由 AudioEvents 循环按 40ms 节奏驱动）。
+        /// </summary>
+        internal static void StepBgmFade()
+        {
+            if (!_bgmFadeActive)
+            {
+                SyncActiveBgmVolume();
+                return;
+            }
+
+            if (ModHost.IsQuitting || !_bgmOverrideActive || _bgmMuteOnly || !IsBgmPlaying)
+            {
+                CancelBgmFade();
+                return;
+            }
+
+            int half = _bgmFadeHalfSteps;
+            if (half <= 0)
+            {
+                object target = _pendingBgmClip;
+                bool loop = _pendingBgmLoop;
+                float vol = _pendingBgmVolume;
+                CancelBgmFade();
+                if (target != null)
+                {
+                    SetBgmOverride(target, loop, vol, suspendCurrent: false, fadeTime: 0f);
+                }
+                return;
+            }
+
+            _bgmFadeStep++;
+            _currentBgmFadeMultiplier = Mathf.Clamp01(Math.Abs(_bgmFadeStep - half) / (float)half);
+
+            if (_bgmFadeStep == half)
+            {
+                SyncActiveBgmVolume();
+                object target = _pendingBgmClip;
+                bool loop = _pendingBgmLoop;
+                float vol = _pendingBgmVolume;
+                _pendingBgmClip = null;
+                if (target != null)
+                {
+                    _currentBgmBaseVolume = vol;
+                    Backend?.PlayBgm(target, loop, 0f, 0f);
+                }
+            }
+            else
+            {
+                SyncActiveBgmVolume();
+            }
+
+            if (_bgmFadeStep >= half * 2)
+            {
+                _bgmFadeActive = false;
+                _bgmFadeStep = 0;
+                _currentBgmFadeMultiplier = 1.0f;
+                _pendingBgmClip = null;
+                SyncActiveBgmVolume();
+            }
+        }
+
+        /// <summary>
+        /// 按游戏设置面板当前的主音量/音乐音量与淡入淡出系数，实时同步正在播放的自定义 BGM 单轨音量。
+        /// 不会改动全局 <see cref="AudioChannel.Bgm"/> 通道音量，避免与其他模组冲突或叠加二次衰减。
+        /// </summary>
+        internal static void SyncActiveBgmVolume()
+        {
+            if (!_bgmOverrideActive || _bgmMuteOnly || !IsBgmPlaying || ModHost.IsQuitting) return;
+            if (!(Backend is IBgmVolumeControlBackend volumeBackend)) return;
+
+            float effective = ComputeEffectiveVolume(AudioChannel.Bgm, _currentBgmBaseVolume) * _currentBgmFadeMultiplier;
+            volumeBackend.SetActiveBgmVolume(Mathf.Clamp01(effective));
+        }
+
+        private static void CancelBgmFade()
+        {
+            _bgmFadeActive = false;
+            _bgmFadeStep = 0;
+            _currentBgmFadeMultiplier = 1.0f;
+            _pendingBgmClip = null;
         }
 
         /// <summary>
@@ -570,6 +752,7 @@ namespace CesiumLoader.SDK.Audio
 
         internal static void MuteGameBgm(bool suspendCurrent, float fadeTime = 0.2f)
         {
+            CancelBgmFade();
             MuteGameWwiseBgm();
             if (suspendCurrent && _bgmOverrideActive && !_bgmMuteOnly)
             {
@@ -588,6 +771,7 @@ namespace CesiumLoader.SDK.Audio
         {
             if (!_bgmOverrideActive) return;
 
+            CancelBgmFade();
             if (!_bgmMuteOnly)
             {
                 PauseBgm();
@@ -627,6 +811,7 @@ namespace CesiumLoader.SDK.Audio
         /// </summary>
         public static void ClearBgmOverride(float fadeTime = 0.5f)
         {
+            CancelBgmFade();
             if (!_bgmOverrideActive)
             {
                 ClearSuspendedBgm();
@@ -635,7 +820,11 @@ namespace CesiumLoader.SDK.Audio
 
             StopBgm(fadeTime);
             ClearSuspendedBgm();
-            RestoreGameWwiseBgm();
+            // 退出游戏期间不再写回原版 Wwise BGM 音量，避免进程关闭瞬间音量突增。
+            if (!ModHost.IsQuitting)
+            {
+                RestoreGameWwiseBgm();
+            }
             _bgmOverrideActive = false;
             _bgmMuteOnly = false;
             SdkLog.Info("AUDIO", "已取消自定义 BGM 覆盖并恢复游戏音乐。");

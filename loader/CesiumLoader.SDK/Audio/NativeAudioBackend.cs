@@ -17,7 +17,7 @@ namespace CesiumLoader.SDK.Audio
     /// 采用 UDP 本地环回套接字（127.0.0.1）作为亚毫秒级低延迟主通道，
     /// 并辅以 request.txt 文件通道作为灾备，实现零依赖、高并发的音效与背景音乐播放。
     /// </summary>
-    public sealed class NativeAudioBackend : IAudioBackend, ISuspendableBgmBackend
+    public sealed class NativeAudioBackend : IAudioBackend, ISuspendableBgmBackend, IDirectFileAudioBackend, IBgmVolumeControlBackend
     {
         private readonly object _lock = new object();
         private volatile bool _initialized;
@@ -36,6 +36,8 @@ namespace CesiumLoader.SDK.Audio
         private bool _isBgmPlaying;
         private bool _isBgmPaused;
         private string _activeBgmPath;
+        private float _activeBgmTrackVolume = 1.0f;
+        private int _lastSentBgmMciVolume = -1;
         private bool _isVoicePlaying;
 
         public bool IsAvailable
@@ -266,14 +268,24 @@ namespace CesiumLoader.SDK.Audio
             SendCommand($"PLAY|{ch}|{mciVol}|{path}");
         }
 
+        public bool SupportsDirectAudioFile(string filePath, AudioChannel channel)
+        {
+            if (string.IsNullOrEmpty(filePath)) return false;
+            string ext = Path.GetExtension(filePath);
+            return string.Equals(ext, ".wav", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(ext, ".mp3", StringComparison.OrdinalIgnoreCase);
+        }
+
         public void PlayBgm(object clip, bool loop, float volume, float fadeTime)
         {
             string path = ResolveClipPath(clip);
             if (string.IsNullOrEmpty(path)) return;
 
-            int mciVol = ComputeBgmMciVolume(volume);
+            _activeBgmTrackVolume = Mathf.Clamp01(volume);
+            int mciVol = ComputeBgmMciVolume(_activeBgmTrackVolume);
             SendCommand($"BGM_PLAY|{mciVol}|{(loop ? "1" : "0")}|{path}");
             _activeBgmPath = path;
+            _lastSentBgmMciVolume = mciVol;
             _isBgmPlaying = true;
             _isBgmPaused = false;
         }
@@ -290,9 +302,11 @@ namespace CesiumLoader.SDK.Audio
                 return;
             }
 
-            int mciVol = ComputeBgmMciVolume(volume);
+            _activeBgmTrackVolume = Mathf.Clamp01(volume);
+            int mciVol = ComputeBgmMciVolume(_activeBgmTrackVolume);
             SendCommand($"BGM_PUSH|{mciVol}|{(loop ? "1" : "0")}|{path}");
             _activeBgmPath = path;
+            _lastSentBgmMciVolume = mciVol;
             _isBgmPlaying = true;
             _isBgmPaused = false;
         }
@@ -303,7 +317,8 @@ namespace CesiumLoader.SDK.Audio
             if (string.IsNullOrEmpty(path)) return;
 
             EnsureInitialized();
-            int mciVol = ComputeBgmMciVolume(volume);
+            _activeBgmTrackVolume = Mathf.Clamp01(volume);
+            int mciVol = ComputeBgmMciVolume(_activeBgmTrackVolume);
             if (_supportsBgmStack)
             {
                 SendCommand($"BGM_RESUME_PATH|{mciVol}|{(loop ? "1" : "0")}|{path}");
@@ -319,6 +334,7 @@ namespace CesiumLoader.SDK.Audio
             }
 
             _activeBgmPath = path;
+            _lastSentBgmMciVolume = mciVol;
             _isBgmPlaying = true;
             _isBgmPaused = false;
         }
@@ -348,6 +364,7 @@ namespace CesiumLoader.SDK.Audio
         {
             SendCommand("BGM_STOP");
             _activeBgmPath = null;
+            _lastSentBgmMciVolume = -1;
             _isBgmPlaying = false;
             _isBgmPaused = false;
         }
@@ -399,6 +416,18 @@ namespace CesiumLoader.SDK.Audio
             PlayOneShot(clip, volume, AudioChannel.Sfx);
         }
 
+        public void SetActiveBgmVolume(float volume)
+        {
+            _activeBgmTrackVolume = Mathf.Clamp01(volume);
+            if (!_isBgmPlaying) return;
+            int bgmMciVol = ComputeBgmMciVolume(_activeBgmTrackVolume);
+            if (bgmMciVol != _lastSentBgmMciVolume)
+            {
+                SendCommand($"BGM_VOL|{bgmMciVol}");
+                _lastSentBgmMciVolume = bgmMciVol;
+            }
+        }
+
         public void SetVolume(AudioChannel channel, float volume)
         {
             float clamped = Mathf.Clamp01(volume);
@@ -408,16 +437,24 @@ namespace CesiumLoader.SDK.Audio
                     _masterVolume = clamped;
                     if (_isBgmPlaying)
                     {
-                        int bgmMciVol = Mathf.Clamp(Mathf.RoundToInt(_bgmVolume * _masterVolume * 1000f), 0, 1000);
-                        SendCommand($"BGM_VOL|{bgmMciVol}");
+                        int bgmMciVol = ComputeBgmMciVolume(_activeBgmTrackVolume);
+                        if (bgmMciVol != _lastSentBgmMciVolume)
+                        {
+                            SendCommand($"BGM_VOL|{bgmMciVol}");
+                            _lastSentBgmMciVolume = bgmMciVol;
+                        }
                     }
                     break;
                 case AudioChannel.Bgm:
                     _bgmVolume = clamped;
                     if (_isBgmPlaying)
                     {
-                        int bgmMciVol = Mathf.Clamp(Mathf.RoundToInt(_bgmVolume * _masterVolume * 1000f), 0, 1000);
-                        SendCommand($"BGM_VOL|{bgmMciVol}");
+                        int bgmMciVol = ComputeBgmMciVolume(_activeBgmTrackVolume);
+                        if (bgmMciVol != _lastSentBgmMciVolume)
+                        {
+                            SendCommand($"BGM_VOL|{bgmMciVol}");
+                            _lastSentBgmMciVolume = bgmMciVol;
+                        }
                     }
                     break;
                 case AudioChannel.Sfx:
