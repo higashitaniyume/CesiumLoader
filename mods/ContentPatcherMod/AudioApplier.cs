@@ -33,10 +33,13 @@ namespace ContentPatcherMod
         private readonly Dictionary<string, object> _clipCache = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);
         private readonly ModLogger _log;
         private IDisposable _gatewaySub;
+        private readonly PackBgmPlayer _bgm;
+
 
         public AudioApplier(ModLogger log)
         {
             _log = log;
+            _bgm = new PackBgmPlayer(log, _clipCache);
         }
 
         public void Install(IList<PlannedPatch> plan)
@@ -65,7 +68,14 @@ namespace ContentPatcherMod
                             string physicalPath = p.Pack.Source.TryGetPhysicalPath(p.FromFile);
                             if (!string.IsNullOrEmpty(physicalPath))
                             {
-                                clip = AudioService.LoadWav(physicalPath);
+                                // Windows 原生后端只需要路径，避免登录时解码全部 PCM。
+                                if (AudioService.Backend is NativeAudioBackend &&
+                                    BgmStates.UsePath(physicalPath, p.Entry.Channel))
+                                    clip = PackBgmPlayer.FileClip(physicalPath);
+                                else if (BgmStates.IsMp3(physicalPath))
+                                    _log.Warn("当前音频后端不支持 MP3: " + p.FromFile);
+                                else
+                                    clip = AudioService.LoadWav(physicalPath);
                             }
                             else
                             {
@@ -111,6 +121,8 @@ namespace ContentPatcherMod
 
             if (_byConfigId.Count == 0 && _byName.Count == 0) return;
 
+            if (AudioService.Backend is NativeAudioBackend) _bgm.Start();
+
             // 注册到 SDK AudioService（覆盖 UI 音效与 BGM）
             foreach (var kv in _byConfigId)
             {
@@ -131,6 +143,13 @@ namespace ContentPatcherMod
                 _registeredEventNames.Add(kv.Key);
             }
 
+        }
+
+        public void Step() => _bgm.Step();
+
+        public void AttachGateway()
+        {
+            if (_gatewaySub != null || (_byConfigId.Count == 0 && _byName.Count == 0)) return;
             // 挂载 AssetGateway 拦截游戏直接调用 AudioManager.SendEvent / AkSoundEngine.PostEvent 的语音与技能音
             _gatewaySub = AssetGateway.AddAudioEventInterceptor(OnAudioGatewayEvent);
             _log.Info($"AudioApplier 就绪: {_byConfigId.Count + _byName.Count} 条音频规则");
@@ -170,6 +189,7 @@ namespace ContentPatcherMod
 
         public void Dispose()
         {
+            _bgm.Dispose();
             _gatewaySub?.Dispose();
             _gatewaySub = null;
             for (int i = 0; i < _registeredConfigIds.Count; i++)
