@@ -22,7 +22,7 @@
 ![HybridCLR](https://img.shields.io/badge/HybridCLR-555?style=flat-square)
 ![MSVC v145](https://img.shields.io/badge/VS%202026-MSVC%20v145-555?style=flat-square)
 
-[下载加载器](https://github.com/higashitaniyume/CesiumLoader/releases/latest) · [SDK 工具包](https://github.com/higashitaniyume/CesiumLoader/releases/latest/download/cesium-sdk-tools.zip) · [NuGet CLI](https://www.nuget.org/packages/apcsm) · [SDK 文档](docs/SDK-Overview.md) · [更新日志](CHANGELOG.md) · [AstralParty.Toys](https://github.com/higashitaniyume/AstralParty.Toys)
+[下载加载器](https://github.com/higashitaniyume/CesiumLoader/releases/latest) · [SDK 工具包](https://github.com/higashitaniyume/CesiumLoader/releases/latest/download/cesium-sdk-tools.zip) · [NuGet CLI](https://www.nuget.org/packages/apcsm) · [SDK 文档](docs/SDK-Overview.md) · [更新日志](CHANGELOG.md) · [安全策略](SECURITY.md) · [AstralParty.Toys](https://github.com/higashitaniyume/AstralParty.Toys)
 
 </div>
 
@@ -64,7 +64,7 @@ winget install Hiynet.AstralParty.Toys
 | 模组 | 功能 |
 | --- | --- |
 | AutoThanksMod | 队友治疗、给牌、转星币后自动感谢，结算逐人点赞 |
-| ContentPatcherMod | 统一声明式资源补丁引擎：读取内容包目录，覆盖卡面与 UI 贴图、角色皮肤动作图集、音效/语音/BGM、配表与 `.usm` 动态视频 |
+| ContentPatcherMod | 统一声明式资源补丁引擎：读取内容包目录，覆盖卡面与 UI 贴图、角色皮肤多页动作图集、`.usm` 动态视频、配表与多格式音频（支持登录/大厅提前加载与动态 BGM 状态切歌） |
 | CombatOddsMod | 战斗胜率分析、头顶攻防数字与悬停详情，可选显示角色卡与玩家头顶的移速加成，怪物名字/血量旁显示技能 CD，梅加斯技能按钮上方显示轨道轰炸理论伤害（回放可见），标记与摩西精密技巧闪避显示，对局结束与场景切换时自动释放状态缓存 |
 | FreeCameraMod | 滚轮沿视线缩放，`←`/`→` 绕观察点旋转地图，默认 `F1` 恢复视角；锁定镜头默认关闭，需手动设置 `autoFollow=false` |
 | SpeedHackMod | 游戏内调整倍率，切换正常速度与上次倍率 |
@@ -89,6 +89,9 @@ winget install Hiynet.AstralParty.Toys
 | [UpdateNoticeMod](mods/UpdateNoticeMod/README.md) | 加载器发现新版本时在游戏内弹面板：显示当前/最新版本、打开发布页、忽略此版本或稍后再看（模组自身不联网） |
 | [FontMod](mods/FontMod/README.md) | 把游戏界面字体替换成系统已安装的字体，在 Toys「自定义 → 字体」里挑选，游戏内即时生效 |
 | [ToysBadgeMod](mods/ToysBadgeMod/README.md) | 联机对局中通过房间服务识别同样使用 AstralParty.Toys 的玩家，在头像左侧固定显示圆形工具箱图标并支持悬停提示，默认复用 InMatchChatMod 的 ClientId |
+| HubBridgeMod | 连接 AstralParty.Toys 组队大厅：房主开房自动捕获房间码与密码、队员一键进房、对局结束自动回传即时战报与回放 ID |
+| GameStallDetectorMod | 监测游戏层软卡死（推送队列阻塞、上行 RPC 超时、局内状态停滞与未捕获异常），按进程隔离写入诊断日志（默认 `F9` 手动抓拍） |
+| PlayerBehaviorMod | 在局内 Esc 界面提供玩家行为统计面板，内置出牌记录（支持按玩家筛选与卡牌效果预览），兼容正常对局、观战与回放 |
 
 内置模组的 `config.json` 带简中、繁中、英文、日文配置说明，Toys 会按界面语言显示；第三方模组可按 [配置与元数据](docs/SDK-ConfigAndMetadata.md) 用 `ConfigDoc` 提供说明。
 
@@ -109,11 +112,11 @@ winget install Hiynet.AstralParty.Toys
 | `profile` | 多 profile：把账号、存档、回放目录重定向到独立目录 |
 | `profileWindowTitle` | 多 profile 时在游戏窗口标题后追加 profile 名（默认开），便于区分多开实例 |
 | `logLevel` | SDK 与模组的日志级别：`inherit`（默认，沿用环境变量 `CESIUM_LOG_LEVEL`）、`Debug`、`Info`、`Warn`、`Error` 或 `Fatal` |
-| `crashDumpEnabled` / `crashDumpFullMemory` | 访问冲突、栈溢出等致命原生异常时在 `crash/` 写 `<会话>.dmp` 与同名说明文件（含异常摘要与崩溃时的加载器环境信息），可直接用 Visual Studio 打开；后者连完整内存一起导出 |
-| `nativeWatchdogEnabled` / `nativeWatchdogTimeoutSec` | 主线程停滞（游戏无响应）超过阈值时自动写 `crash/hang-<会话>.dmp`，用于没有异常可抓的卡死；默认关 |
+| `crashDumpEnabled` / `crashDumpFullMemory` | 访问冲突、栈溢出等致命原生异常时由预创建的独立栈专用线程在 `crash/` 写 `<会话>.dmp`、`.txt`、结构化 `.crash.json` 与原生飞行记录 `flight-<会话>.bin`，可直接用 Visual Studio 打开；后者连完整内存一起导出 |
+| `nativeWatchdogEnabled` / `nativeWatchdogTimeoutSec` | 主线程停滞（游戏无响应）超过阈值时自动写 `crash/hang-<会话>.dmp`（采用线程周期增量判定避免帧率上限等待误报）；默认关 |
 | `debugWaitForDebugger` / `debugWaitTimeoutSec` | 引导线程等待调试器附加后再继续（默认关），便于在游戏启动阶段下断点 |
 | `updateCheckEnabled` | 每次启动游戏都在后台检查一次加载器新版本（默认开，没有时间冷却）。结果写入 `update/state.json`，控制台以绿色打一行 `[update]`，游戏内由 UpdateNoticeMod 提示；设为 `false` 就完全不联网查 |
-| `updateCheckMirror` | 更新检查的镜像策略：`auto`（默认，直连失败后自动走 `https://gh-proxy.com/`）、`off`（只直连）或自定义镜像前缀 |
+| `updateCheckMirror` | 更新检查的镜像策略：`auto`（默认，优先经官方 CNB 镜像 `cnb.cool/aspatoys/CesiumLoader` 检查，失败后自动回退至 GitHub 直连与 `https://gh-proxy.com/`）、`cnb`（仅 CNB）、`off`（仅直连）或自定义镜像前缀 |
 | `updateCheckTimeoutSec` | 单条请求超时（默认 8 秒，2–60） |
 
 模组加载采用**启动门就绪判定**：进入主界面或可玩场景且稳定 1 秒后立刻完成初始化，告别旧版固定等待 30 秒；若特殊场景未触发判定，到达 30 秒上限后仍会兜底触发。如需恢复固定等待，可设置环境变量 `CESIUM_MOD_BOOT_GATE=0`。
@@ -169,7 +172,7 @@ apcsm shell status                                # 通过 Named Pipe 查询运�
 apcsm verify <mods_dir>
 ```
 
-模组使用 `netstandard2.0`，以 `{ModId}.ModEntry.Main()` 为入口。脚手架自动附带 `CesiumLoader.SDK.dll`、XML 注释与 Roslyn 静态分析器 `CesiumLoader.Analyzers.dll`（编译期拦截被 HybridCLR AOT 裁剪的 BCL/IO 调用、RPC 重复覆写、同方法 ECall try/catch 与快捷键命名问题），并默认生成模组级 `AGENTS.md` 与 GitHub Actions 发布模板。
+模组使用 `netstandard2.0`，以 `{ModId}.ModEntry.Main()` 为入口。脚手架自动附带 `CesiumLoader.SDK.dll`、XML 注释与 Roslyn 静态分析器 `CesiumLoader.Analyzers.dll`（编译期拦截被 HybridCLR AOT 裁剪的 BCL/IO 调用、直接覆写下行 RPC 回调、同方法 ECall try/catch 与快捷键命名问题，并引导使用 `RpcCallbackHub` 无冲突订阅），并默认生成模组级 `AGENTS.md` 与 GitHub Actions 发布模板。
 
 SDK 提供生命周期、游戏事件、玩家数据、相机、输入、UI、场景、协程、诊断、帧率与游戏操作 API。加载器依据元数据检查 SDK 版本与依赖，并按依赖顺序加载；单个模组失败会记录日志，不中断其他模组。能力声明用于展示提示，不限制 API 调用。
 
@@ -189,7 +192,7 @@ SDK 提供生命周期、游戏事件、玩家数据、相机、输入、UI、�
 
 ## 构建与发布
 
-加载器控制台标题包含版本与 Git 短哈希，例如 `CesiumLoader v3.6.0 (a1b2c3d4) Console`；Debug Shell 使用相同版本标识。源码有未提交更改时哈希附带 `-dirty`，无 Git 元数据的源码包构建显示 `unknown`。
+加载器控制台标题包含版本与 Git 短哈希，例如 `CesiumLoader v4.5.0 (a1b2c3d4) Console`；Debug Shell 使用相同版本标识。源码有未提交更改时哈希附带 `-dirty`，无 Git 元数据的源码包构建显示 `unknown`。
 
 需要 Visual Studio 2026（MSVC v145 工具链）、Windows 10/11 SDK 与 .NET SDK 8 或更高版本。在本仓库根目录、VS 2026 开发者终端中执行：
 
@@ -226,4 +229,4 @@ Copyright © 2026 Yume Higashitani。
 - SDK 工具包中的其他组件及随仓库分发的第三方库，各自遵循其许可证。
 - 加载器发布包内附 `CesiumLoader-NOTICE.txt`（版权、许可与免责声明）与 `CesiumLoader-LICENSE.txt`（AGPL-3.0 全文），游戏 exe 目录与 `AstralParty_ModLoader` 各一份。
 
-软件按许可证约定提供，不附带担保。
+软件按许可证约定提供，不附带担保。如需私密报告安全漏洞，请参阅 [安全策略（SECURITY.md）](SECURITY.md)。
