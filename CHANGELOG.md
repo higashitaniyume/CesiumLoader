@@ -2,6 +2,17 @@
 
 欢迎您使用 **CesiumLoader** 模组加载器，衷心感谢您的信任与支持！如果您在游戏或模组加载过程中遇到任何异常、兼容问题或有改进建议，非常欢迎前往 [GitHub Issues](https://github.com/higashitaniyume/CesiumLoader/issues) 反馈，也可以加入企鹅群 **1078464597**（[点击加群](https://qm.qq.com/cgi-bin/qm/qr?k=tYrqev4U2Xr2PPAA4EkILA0NKmP3zgeU&jump_from=webapi&authKey=jHiIqsg0jEV53dBtQ9V3qXohKKHwLDGmfWprcrg7gueM9pU9iz+ST/QHR6d1j3wa)）或 [Discord 频道](https://discord.gg/SZaYSwGX94) 与我们联系交流，我们会认真倾听并尽力协助处理。
 
+## [4.5.1] - 2026-12-18
+
+### 内置模组
+
+- `PlayerBehaviorMod`（`1.1.0`）新增局内长按快捷键「本局玩家数据」悬浮面板、Esc「本局数据」分页并优化昵称显示：
+  - 新增 `enableStatsOverlay`（默认 `true`）与 `statsHoldKey`（默认 `Tab`，设 `None` 仅禁用快捷键）配置项，支持热重载：局内长按快捷键即可在顶层无阻塞弹出所有玩家的实时数据表（有效/原始伤害、累计获得星币、转出/收到星币、击倒怪物、被击倒次数），带入场/出场缓动动画，ESC 菜单打开、输入框获焦、窗口失焦或按下 `Alt+Tab` 时自动避让。
+  - Esc 面板新增「本局数据」分页与「出牌记录」并列展示；出牌记录与本局数据均接入好友备注 UBB 剥离、动态列宽分配与 `AutoSizeType.Shrink` 自适应缩放，避免长昵称或带备注昵称截断。
+  - 完善对局实时、断线重连与回放跳回合数据一致性：自动配对 PVE 商店 ATM 扣款/收款帧与汉娜技能 `30512` 转账，实时对账 `SyncRoomS2C` / 结算快照并写入本局轻量断点缓存，回放模式下支持任意前进/后退跳回合按帧精确重建。
+- `AutoThanksMod`（`1.4.2`）：
+  - 修复局内 Esc 面板玩家名称显示不完全的问题：剥离好友备注中的 FairyGUI UBB 颜色标签并按可用宽度动态扩展名称列，结合 `AutoSizeType.Shrink` 与两行折行完整展示长昵称；原生资料页跳转仍保留原始昵称参数。
+
 ## [4.5.0] - 2026-12-18
 
 ### SDK 与音频
