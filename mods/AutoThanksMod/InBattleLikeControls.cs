@@ -80,6 +80,7 @@ namespace AutoThanksMod
             internal string LastHeadUrl;
             internal string LastHeroUrl;
             internal string LastName;
+            internal string LastFontName;
         }
 
         private readonly List<BattlePlayerData> _candidates = new List<BattlePlayerData>(4);
@@ -186,15 +187,18 @@ namespace AutoThanksMod
             if (_escPanel == null) return;
 
             string fontName = ResolveFont(ui.txt_Tip);
+            CollectAnchors(ui, out bool hasAnchors, out float anchorMinX, out float anchorMaxX, out float anchorY);
+
             float likeBtnW = showLikeToggle ? 122f : 0f;
             float profileBtnW = allowOpenProfileInEscMenu ? 84f : 0f;
             float btnGap = (showLikeToggle && allowOpenProfileInEscMenu) ? 10f : 0f;
-            float nameWidth = 168f;
             float rowPadX = 14f;
             float headSize = 56f;
             float btnHeight = 44f;
-            float rowWidth = rowPadX + headSize + 14f + nameWidth + 14f + likeBtnW + btnGap + profileBtnW + rowPadX;
             float panelPadX = 18f;
+            float fixedOuterW = panelPadX * 2f + rowPadX * 2f + headSize + 14f + 14f + likeBtnW + btnGap + profileBtnW;
+            float nameWidth = EscLikePanelLayout.ComputeNameWidth(ui.width, hasAnchors, anchorMinX, anchorMaxX, fixedOuterW);
+            float rowWidth = rowPadX + headSize + 14f + nameWidth + 14f + likeBtnW + btnGap + profileBtnW + rowPadX;
             float headerHeight = 46f;
             float rowHeight = 74f;
             float rowGap = 10f;
@@ -287,15 +291,21 @@ namespace AutoThanksMod
                     row.HeroBadge.url = heroPhotoUrl;
                 }
 
-                string nick = TruncateNick(SafeGetNick(player, showRemark: true), 11);
-                if (row.LastName != nick)
+                const float nameHeight = 58f;
+                row.NameText.SetXY(rowPadX + headSize + 14f, (rowHeight - nameHeight) * 0.5f);
+                if (Math.Abs(row.NameText.width - nameWidth) > 0.5f || Math.Abs(row.NameText.height - nameHeight) > 0.5f)
+                {
+                    row.NameText.SetSize(nameWidth, nameHeight);
+                }
+
+                string nick = SafeGetNick(player, showRemark: true);
+                if (row.LastName != nick || row.LastFontName != fontName)
                 {
                     row.LastName = nick;
+                    row.LastFontName = fontName;
                     ApplyFont(row.NameText, fontName, 20, NameColor, AlignType.Left, bold: false);
                     row.NameText.text = nick;
                 }
-                row.NameText.SetXY(rowPadX + headSize + 14f, (rowHeight - 32f) * 0.5f);
-                row.NameText.SetSize(nameWidth, 32f);
 
                 float cursorX = rowPadX + headSize + 14f + nameWidth + 14f;
                 bool isMuted = gm.lockExpressionPlayerID != null && gm.lockExpressionPlayerID.Contains(pid);
@@ -350,7 +360,7 @@ namespace AutoThanksMod
                 }
             }
 
-            PositionEscPanel(ui, panelW, panelH);
+            PositionEscPanel(ui, panelW, panelH, hasAnchors, anchorMinX, anchorMaxX, anchorY);
             _escPanel.visible = true;
             if (_escPanel.parent == ui && ui.GetChildIndex(_escPanel) != ui.numChildren - 1)
                 ui.SetChildIndex(_escPanel, ui.numChildren - 1);
@@ -493,7 +503,7 @@ namespace AutoThanksMod
                 _bringProfileFrontUntilUtc = DateTime.UtcNow.AddSeconds(4.0);
 
                 long targetId = player.Id;
-                string nick = SafeGetNick(player, showRemark: false);
+                string nick = SafeGetNick(player, showRemark: false, normalizeForDisplay: false);
                 int level = player.Level;
                 string headUrl = player.HeadURL() ?? string.Empty;
                 (string, bool) labelData = player.AccountBackgroundURL();
@@ -571,8 +581,8 @@ namespace AutoThanksMod
             _escPanel = new GComponent { name = EscPanelName, visible = false };
             _escBorder = new GGraph { touchable = false };
             _escBg = new GGraph { touchable = true };
-            _escTitle = new GTextField { autoSize = AutoSizeType.None, touchable = false };
-            _escEmptyText = new GTextField { autoSize = AutoSizeType.None, singleLine = true, touchable = false, visible = false };
+            _escTitle = new GTextField { autoSize = AutoSizeType.Shrink, singleLine = true, touchable = false };
+            _escEmptyText = new GTextField { autoSize = AutoSizeType.Shrink, singleLine = true, touchable = false, visible = false };
 
             _escPanel.AddChild(_escBorder);
             _escPanel.AddChild(_escBg);
@@ -622,8 +632,8 @@ namespace AutoThanksMod
 
             row.NameText = new GTextField
             {
-                autoSize = AutoSizeType.None,
-                singleLine = true,
+                autoSize = AutoSizeType.Shrink,
+                singleLine = false,
                 touchable = false
             };
             ApplyFont(row.NameText, fontName, 20, NameColor, AlignType.Left, bold: false);
@@ -671,7 +681,7 @@ namespace AutoThanksMod
             btn.Bg = new GGraph { touchable = true };
             btn.Label = new GTextField
             {
-                autoSize = AutoSizeType.None,
+                autoSize = AutoSizeType.Shrink,
                 singleLine = true,
                 touchable = false
             };
@@ -759,11 +769,16 @@ namespace AutoThanksMod
             }
         }
 
-        private void PositionEscPanel(UISettingInBattleWindow ui, float panelW, float panelH)
+        private static void CollectAnchors(
+            UISettingInBattleWindow ui,
+            out bool hasAnchors,
+            out float minX,
+            out float maxX,
+            out float anchorY)
         {
-            float minX = float.MaxValue;
-            float maxX = float.MinValue;
-            float anchorY = -1f;
+            minX = float.MaxValue;
+            maxX = float.MinValue;
+            anchorY = -1f;
 
             ConsiderAnchor(ui.list_lockExpression, ref minX, ref maxX, ref anchorY, preferTop: true);
             ConsiderAnchor(ui.txt_Tip, ref minX, ref maxX, ref anchorY, preferTop: false);
@@ -772,11 +787,22 @@ namespace AutoThanksMod
             ConsiderAnchor(ui.btn_LeaveRoom, ref minX, ref maxX, ref anchorY, preferTop: false);
             ConsiderAnchor(ui.btn_QuitGame, ref minX, ref maxX, ref anchorY, preferTop: false);
             ConsiderAnchor(ui.btn_Continue, ref minX, ref maxX, ref anchorY, preferTop: false);
+            hasAnchors = minX < maxX;
+        }
 
-            float margin = 28f;
-            float gap = 32f;
+        private void PositionEscPanel(
+            UISettingInBattleWindow ui,
+            float panelW,
+            float panelH,
+            bool hasAnchors,
+            float minX,
+            float maxX,
+            float anchorY)
+        {
+            float margin = EscLikePanelLayout.Margin;
+            float gap = EscLikePanelLayout.AnchorGap;
             float x;
-            if (minX < maxX)
+            if (hasAnchors)
             {
                 if (minX - gap - panelW >= margin)
                     x = minX - gap - panelW;
@@ -843,21 +869,17 @@ namespace AutoThanksMod
             }
         }
 
-        private static string SafeGetNick(RoomPlayer player, bool showRemark)
+        private static string SafeGetNick(RoomPlayer player, bool showRemark, bool normalizeForDisplay = true)
         {
             try
             {
                 string nick = player.GetNick(showRemark);
+                if (normalizeForDisplay)
+                    nick = EscLikePanelLayout.NormalizeDisplayNick(nick);
                 if (!string.IsNullOrEmpty(nick)) return nick;
             }
             catch { }
             return player.Id.ToString();
-        }
-
-        private static string TruncateNick(string nick, int maxChars)
-        {
-            if (string.IsNullOrEmpty(nick) || nick.Length <= maxChars) return nick ?? string.Empty;
-            return nick.Substring(0, maxChars - 1) + "\u2026";
         }
 
         private static string ResolveFont(GTextField sample)
