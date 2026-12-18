@@ -16,6 +16,8 @@ namespace PlayerBehaviorMod
             changed |= config.SetDefault("includeSkills", PlayerBehaviorConfig.DefaultIncludeSkillsValue);
             changed |= config.SetDefault("newestFirst", PlayerBehaviorConfig.DefaultNewestFirstValue);
             changed |= config.SetDefault("maxRecords", PlayerBehaviorConfig.DefaultMaxRecordsValue);
+            changed |= config.SetDefault("enableStatsOverlay", PlayerBehaviorConfig.DefaultEnableStatsOverlayValue);
+            changed |= config.SetDefault("statsHoldKey", PlayerBehaviorConfig.DefaultStatsHoldKeyName);
 
             changed |= Apply(config);
             return changed;
@@ -27,10 +29,10 @@ namespace PlayerBehaviorMod
             bool changed = false;
 
             changed |= config.Describe("enabled", D(
-                "总开关：开启后在局内 Esc 菜单中显示玩家行为统计面板（出牌记录等）。",
-                "總開關：開啟後在局內 Esc 選單中顯示玩家行為統計面板（出牌紀錄等）。",
-                "Master switch: show the player behavior stats panel (card play history, etc.) in the in-battle Esc menu.",
-                "全体スイッチ：オンにすると対戦中の Esc メニューにプレイヤー行動統計パネル（カード使用履歴など）を表示します。"));
+                "总开关：开启后在局内 Esc 菜单与长按快捷键面板中显示玩家行为统计（出牌记录与本局实时数据）。",
+                "總開關：開啟後在局內 Esc 選單與長按快捷鍵面板中顯示玩家行為統計（出牌紀錄與本局即時數據）。",
+                "Master switch: show player behavior stats (card play history and live match scoreboard) in the Esc menu and hold-key overlay.",
+                "全体スイッチ：オンにすると対戦中の Esc メニューとキー長押しパネルにプレイヤー行動統計（カード履歴・試合データ）を表示します。"));
 
             changed |= config.Describe("defaultIncludeSelf", D(
                 "打开出牌记录时默认是否包含自己的出牌（关闭时默认“仅他人”，面板内可随时切换）。",
@@ -55,6 +57,18 @@ namespace PlayerBehaviorMod
                 "單局最多保留的出牌紀錄條數，範圍 20–1000，預設 200。",
                 "Maximum number of card play records retained per match (20–1000, default 200).",
                 "1試合あたりに保持するカード使用履歴の上限件数（20～1000、既定 200）。"));
+
+            changed |= config.Describe("enableStatsOverlay", D(
+                "是否启用局内长按快捷键弹出「本局玩家数据」悬浮统计表（伤害、星币、转账、击倒怪物、被击倒）。",
+                "是否啟用局內長按快捷鍵彈出「本局玩家數據」懸浮統計表（傷害、星幣、轉帳、擊倒怪物、被擊倒）。",
+                "Enable the hold-key live match stats overlay (damage, gold earned, transfers, monster kills, knockdowns).",
+                "対戦中にキー長押しで「試合データ」オーバーレイ（ダメージ・獲得星コイン・送金・撃破数・ダウン回数）を表示します。"));
+
+            changed |= config.Describe("statsHoldKey", D(
+                "长按呼出本局玩家数据面板的快捷键（默认 Tab，松开隐藏；填 None 可禁用快捷键，仍可在 Esc 面板查看）。",
+                "長按呼出本局玩家數據面板的快捷鍵（預設 Tab，放開隱藏；填 None 可停用快捷鍵，仍可在 Esc 面板查看）。",
+                "Hold key to show the live match stats overlay (default Tab, release to hide; set None to disable while keeping the Esc tab).",
+                "試合データパネルを表示する長押しキー（既定 Tab、離すと非表示。None でキー無効、Esc パネルからは引き続き閲覧可能）。"));
 
             return changed;
         }

@@ -9,7 +9,8 @@ namespace PlayerBehaviorMod
     /// </summary>
     internal enum BehaviorTabId
     {
-        CardHistory = 0
+        CardHistory = 0,
+        MatchStats = 1
     }
 
     /// <summary>出牌记录类别。</summary>

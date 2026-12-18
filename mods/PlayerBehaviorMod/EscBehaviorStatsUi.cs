@@ -78,6 +78,14 @@ namespace PlayerBehaviorMod
         private static readonly Color CardSkillTextColor = new Color(1.00f, 0.84f, 0.46f, 1f);
         private static readonly Color CardUnknownTextColor = new Color(0.76f, 0.80f, 0.88f, 0.92f);
 
+        // 本局数据卡片颜色
+        private static readonly Color StatDamageColor = new Color(1.00f, 0.64f, 0.48f, 1f);
+        private static readonly Color StatGoldColor = new Color(1.00f, 0.85f, 0.42f, 1f);
+        private static readonly Color StatTransferColor = new Color(0.48f, 0.88f, 0.96f, 1f);
+        private static readonly Color StatKillColor = new Color(0.54f, 0.94f, 0.68f, 1f);
+        private static readonly Color StatDeathActiveColor = new Color(1.00f, 0.50f, 0.54f, 1f);
+        private static readonly Color StatDeathZeroColor = new Color(0.70f, 0.75f, 0.84f, 0.82f);
+
         private static readonly float[] PanelRadius = new[] { 10f, 10f, 10f, 10f };
         private static readonly float[] BoxRadius = new[] { 8f, 8f, 8f, 8f };
         private static readonly float[] PillRadius = new[] { 6f, 6f, 6f, 6f };
@@ -107,6 +115,8 @@ namespace PlayerBehaviorMod
             internal float Height;
             internal int StyleKey = int.MinValue;
             internal string LastText;
+            internal int LastFontSize;
+            internal string LastFontName;
             internal CardHistoryFilter BoundFilter;
             internal BehaviorTabId BoundTab;
         }
@@ -146,6 +156,25 @@ namespace PlayerBehaviorMod
             internal string AvatarUrl;
         }
 
+        private sealed class StatsCardVisual
+        {
+            internal GComponent Root;
+            internal GGraph Border;
+            internal GGraph Bg;
+            internal GGraph AvatarBg;
+            internal TextureLoader Avatar;
+            internal GTextField NameText;
+            internal GTextField DamageText;
+            internal GTextField GoldText;
+            internal GTextField TransferText;
+            internal GTextField KillText;
+            internal GTextField DeathText;
+            internal string LastAvatarUrl;
+            internal float LastWidth;
+            internal float LastHeight;
+            internal bool LastIsSelf;
+        }
+
         private readonly List<PlayerEntry> _players = new List<PlayerEntry>(8);
         private readonly Dictionary<long, PlayerEntry> _playerLookup = new Dictionary<long, PlayerEntry>(8);
         private readonly Dictionary<long, PlayerCardSummary> _summaries = new Dictionary<long, PlayerCardSummary>(8);
@@ -153,10 +182,14 @@ namespace PlayerBehaviorMod
         private readonly List<PillButtonVisual> _tabButtons = new List<PillButtonVisual>(4);
         private readonly List<PillButtonVisual> _filterChips = new List<PillButtonVisual>(8);
         private readonly List<RecordRowVisual> _rowPool = new List<RecordRowVisual>(RowPoolSize);
+        private readonly List<StatsCardVisual> _statsCards = new List<StatsCardVisual>(8);
+        private readonly List<PlayerEntry> _orderedStatsPlayers = new List<PlayerEntry>(8);
 
         private UISettingInBattleWindow _escParent;
         private GameLogicManager _lastGm;
         private CardPlayHistoryStore _lastStore;
+        private MatchPlayerStatsStore _lastStatsStore;
+        private PlayerBehaviorConfig _lastConfig;
         private GComponent _escPanel;
         private GGraph _escBorder;
         private GGraph _escBg;
@@ -176,6 +209,8 @@ namespace PlayerBehaviorMod
         private GGraph _detailBg;
         private GTextField _detailTitle;
         private GTextField _detailBody;
+        private GComponent _statsContainer;
+        private GTextField _statsEmptyText;
         private GTextField _footerStatus;
         private PillButtonVisual _pageUpBtn;
         private PillButtonVisual _pageDownBtn;
@@ -199,8 +234,10 @@ namespace PlayerBehaviorMod
         private float _maxScrollY;
 
         private long _lastRenderedVersion = -1;
+        private long _lastStatsVersion = -1;
         private bool _lastIncludeSkills;
         private long _lastSelfId = long.MinValue;
+        private string _lastPlayersSignature;
         private bool _uiDirty = true;
 
         // 触摸/鼠标拖拽滚动状态（列表区域）
@@ -237,6 +274,8 @@ namespace PlayerBehaviorMod
             _scrollY = 0f;
             _maxScrollY = 0f;
             _lastRenderedVersion = -1;
+            _lastStatsVersion = -1;
+            _lastPlayersSignature = null;
             _uiDirty = true;
         }
 
@@ -259,10 +298,11 @@ namespace PlayerBehaviorMod
             UIManager uiManager,
             long selfPlayerId,
             CardPlayHistoryStore store,
+            MatchPlayerStatsStore statsStore,
             PlayerBehaviorConfig config,
             Action<string> onInfo)
         {
-            if (gm == null || uiManager == null || store == null || config == null || !config.Enabled)
+            if (gm == null || uiManager == null || store == null || statsStore == null || config == null || !config.Enabled)
             {
                 HideEscPanel();
                 return;
@@ -298,6 +338,8 @@ namespace PlayerBehaviorMod
 
             _lastGm = gm;
             _lastStore = store;
+            _lastStatsStore = statsStore;
+            _lastConfig = config;
             _fontName = ResolveFont(ui.txt_Tip);
             CollectPlayers(gm.battle, effectiveSelfId);
 
@@ -322,16 +364,19 @@ namespace PlayerBehaviorMod
             }
 
             long storeVersion = store.Version;
+            long statsVersion = statsStore.Version;
             if (_uiDirty ||
                 storeVersion != _lastRenderedVersion ||
+                statsVersion != _lastStatsVersion ||
                 _lastIncludeSkills != config.IncludeSkills ||
                 _lastSelfId != effectiveSelfId)
             {
                 _lastRenderedVersion = storeVersion;
+                _lastStatsVersion = statsVersion;
                 _lastIncludeSkills = config.IncludeSkills;
                 _lastSelfId = effectiveSelfId;
                 _uiDirty = false;
-                RefreshContent(store, effectiveSelfId, config.IncludeSkills);
+                RefreshContent(store, statsStore, effectiveSelfId, config.IncludeSkills);
             }
 
             _escPanel.visible = true;
@@ -359,6 +404,8 @@ namespace PlayerBehaviorMod
             _scrollY = 0f;
             _maxScrollY = 0f;
             _lastRenderedVersion = -1;
+            _lastStatsVersion = -1;
+            _lastPlayersSignature = null;
             _uiDirty = true;
         }
 
@@ -384,7 +431,7 @@ namespace PlayerBehaviorMod
             _escBg = new GGraph { touchable = true };
             _titleDragHandle = new GGraph { touchable = true };
             _titleDragHandle.onTouchBegin.Add(OnTitleTouchBegin);
-            _titleText = new GTextField { autoSize = AutoSizeType.None, singleLine = true, touchable = false };
+            _titleText = new GTextField { autoSize = AutoSizeType.Shrink, singleLine = true, touchable = false };
             _sortButton = CreatePillButton();
             _sortButton.Root.onClick.Set((EventContext ctx) =>
             {
@@ -425,14 +472,18 @@ namespace PlayerBehaviorMod
             _detailBox = new GComponent { touchable = false };
             _detailBorder = new GGraph { touchable = false };
             _detailBg = new GGraph { touchable = false };
-            _detailTitle = new GTextField { autoSize = AutoSizeType.None, singleLine = true, touchable = false };
+            _detailTitle = new GTextField { autoSize = AutoSizeType.Shrink, singleLine = true, touchable = false };
             _detailBody = new GTextField { autoSize = AutoSizeType.None, touchable = false };
             _detailBox.AddChild(_detailBorder);
             _detailBox.AddChild(_detailBg);
             _detailBox.AddChild(_detailTitle);
             _detailBox.AddChild(_detailBody);
 
-            _footerStatus = new GTextField { autoSize = AutoSizeType.None, singleLine = true, touchable = false };
+            _statsContainer = new GComponent { touchable = false, visible = false };
+            _statsEmptyText = new GTextField { autoSize = AutoSizeType.Shrink, singleLine = true, touchable = false, visible = false };
+            _statsContainer.AddChild(_statsEmptyText);
+
+            _footerStatus = new GTextField { autoSize = AutoSizeType.Shrink, singleLine = true, touchable = false };
             _pageUpBtn = CreatePillButton();
             _pageUpBtn.Root.onClick.Set((EventContext ctx) =>
             {
@@ -458,6 +509,7 @@ namespace PlayerBehaviorMod
             _escPanel.AddChild(_scrollTrack);
             _escPanel.AddChild(_scrollThumb);
             _escPanel.AddChild(_detailBox);
+            _escPanel.AddChild(_statsContainer);
             _escPanel.AddChild(_footerStatus);
             _escPanel.AddChild(_pageUpBtn.Root);
             _escPanel.AddChild(_pageDownBtn.Root);
@@ -581,10 +633,17 @@ namespace PlayerBehaviorMod
             _detailBody.SetSize(contentW - 20f, DetailBoxHeight - 34f);
 
             float footerY = _panelHeight - FooterHeight - 6f;
+            float statsY = _tabBar.y + TabBarHeight + 8f;
+            float statsH = Math.Max(140f, footerY - statsY - 8f);
+            _statsContainer.SetXY(PanelPadX, statsY);
+            _statsContainer.SetSize(contentW, statsH);
+            _statsEmptyText.SetXY(8f, Math.Max(16f, (statsH - 36f) * 0.4f));
+            _statsEmptyText.SetSize(contentW - 16f, 36f);
+
             float pageBtnW = 46f;
             float pageBtnH = 24f;
             _footerStatus.SetXY(PanelPadX, footerY);
-            _footerStatus.SetSize(contentW - pageBtnW * 2f - 14f, pageBtnH);
+            _footerStatus.SetSize(_activeTab == BehaviorTabId.MatchStats ? contentW : (contentW - pageBtnW * 2f - 14f), pageBtnH);
             _pageUpBtn.Root.SetXY(_panelWidth - PanelPadX - pageBtnW * 2f - 6f, footerY);
             _pageDownBtn.Root.SetXY(_panelWidth - PanelPadX - pageBtnW, footerY);
         }
@@ -593,7 +652,7 @@ namespace PlayerBehaviorMod
         // 数据刷新与渲染
         // =====================================================================
 
-        private void RefreshContent(CardPlayHistoryStore store, long selfPlayerId, bool includeSkills)
+        private void RefreshContent(CardPlayHistoryStore store, MatchPlayerStatsStore statsStore, long selfPlayerId, bool includeSkills)
         {
             ApplyFont(_titleText, _fontName, 20, TitleColor, AlignType.Left, bold: true);
             _titleText.text = "\u22EE\u22EE " + Text(UiTextKey.PanelTitle);
@@ -612,6 +671,27 @@ namespace PlayerBehaviorMod
             store.BuildCounts(selfPlayerId, includeSkills, out int totalCount, out int othersCount, _summaries);
             RenderTabBar(totalCount);
 
+            bool isStatsTab = _activeTab == BehaviorTabId.MatchStats;
+            _sortButton.Root.visible = !isStatsTab;
+            _filterBar.visible = !isStatsTab;
+            _listViewport.visible = !isStatsTab;
+            _detailBox.visible = !isStatsTab;
+            _pageUpBtn.Root.visible = !isStatsTab;
+            _pageDownBtn.Root.visible = !isStatsTab;
+            _statsContainer.visible = isStatsTab;
+
+            float contentW = _panelWidth - PanelPadX * 2f;
+            float pageBtnW = 46f;
+            _footerStatus.SetSize(isStatsTab ? contentW : (contentW - pageBtnW * 2f - 14f), 24f);
+
+            if (isStatsTab)
+            {
+                _scrollTrack.visible = false;
+                _scrollThumb.visible = false;
+                RenderMatchStatsTab(statsStore);
+                return;
+            }
+
             bool filterHeightChanged = RenderFilterBar(selfPlayerId, totalCount, othersCount);
             if (filterHeightChanged)
             {
@@ -626,25 +706,217 @@ namespace PlayerBehaviorMod
 
         private void RenderTabBar(int cardTotalCount)
         {
-            // 当前注册 1 个页签（出牌记录）；后续追加新统计模块只需在此数组中增加项即可
-            EnsureTabButtonCount(1);
-            PillButtonVisual tabBtn = _tabButtons[0];
-            bool active = _activeTab == BehaviorTabId.CardHistory;
-            string label = Text(UiTextKey.TabCardHistory) + " (" + cardTotalCount + ")";
-            float w = EstimateChipWidth(label, 128f, 190f);
-            tabBtn.BoundTab = BehaviorTabId.CardHistory;
-            tabBtn.Root.SetXY(0f, 2f);
-            tabBtn.Root.visible = true;
+            EnsureTabButtonCount(2);
+            float contentW = Math.Max(200f, _panelWidth - PanelPadX * 2f);
+
+            // 页签 0：出牌记录
+            PillButtonVisual cardTab = _tabButtons[0];
+            bool cardActive = _activeTab == BehaviorTabId.CardHistory;
+            string cardLabel = Text(UiTextKey.TabCardHistory) + " (" + cardTotalCount + ")";
+            float cardW = Math.Max(112f, Math.Min(contentW * 0.56f, EscPanelLayout.EstimateTextWidth(cardLabel, 15, bold: true, extraPadding: 24f)));
+            cardTab.BoundTab = BehaviorTabId.CardHistory;
+            cardTab.Root.SetXY(0f, 2f);
+            cardTab.Root.visible = true;
             UpdatePillVisual(
-                tabBtn,
+                cardTab,
                 _fontName,
-                w,
+                cardW,
                 28f,
-                active ? 20 : 21,
-                active ? TabActiveBg : TabInactiveBg,
-                active ? TabActiveBorder : TabInactiveBorder,
-                label,
+                cardActive ? 20 : 21,
+                cardActive ? TabActiveBg : TabInactiveBg,
+                cardActive ? TabActiveBorder : TabInactiveBorder,
+                cardLabel,
                 15);
+
+            // 页签 1：本局数据
+            PillButtonVisual statsTab = _tabButtons[1];
+            bool statsActive = _activeTab == BehaviorTabId.MatchStats;
+            string statsLabel = Text(UiTextKey.TabMatchStats);
+            float maxStatsW = Math.Max(92f, contentW - cardW - 8f);
+            float statsW = Math.Max(92f, Math.Min(maxStatsW, EscPanelLayout.EstimateTextWidth(statsLabel, 15, bold: true, extraPadding: 24f)));
+            statsTab.BoundTab = BehaviorTabId.MatchStats;
+            statsTab.Root.SetXY(cardW + 8f, 2f);
+            statsTab.Root.visible = true;
+            UpdatePillVisual(
+                statsTab,
+                _fontName,
+                statsW,
+                28f,
+                statsActive ? 22 : 23,
+                statsActive ? TabActiveBg : TabInactiveBg,
+                statsActive ? TabActiveBorder : TabInactiveBorder,
+                statsLabel,
+                15);
+        }
+
+        private void RenderMatchStatsTab(MatchPlayerStatsStore statsStore)
+        {
+            float contentW = Math.Max(200f, _statsContainer.width);
+            float areaH = Math.Max(140f, _statsContainer.height);
+
+            // 本局数据页签按座位号排序（含自己），方便与局内 HUD 及 Tab 面板对照
+            _orderedStatsPlayers.Clear();
+            _orderedStatsPlayers.AddRange(_players);
+            _orderedStatsPlayers.Sort((a, b) =>
+            {
+                int slotCmp = a.Slot.CompareTo(b.Slot);
+                return slotCmp != 0 ? slotCmp : a.PlayerId.CompareTo(b.PlayerId);
+            });
+            List<PlayerEntry> ordered = _orderedStatsPlayers;
+
+            if (ordered.Count == 0)
+            {
+                for (int i = 0; i < _statsCards.Count; i++)
+                {
+                    _statsCards[i].Root.visible = false;
+                }
+                ApplyFont(_statsEmptyText, _fontName, 16, EmptyTextColor, AlignType.Center, bold: false);
+                _statsEmptyText.text = Text(UiTextKey.StatsEmpty);
+                _statsEmptyText.visible = true;
+            }
+            else
+            {
+                _statsEmptyText.visible = false;
+                while (_statsCards.Count < ordered.Count)
+                {
+                    StatsCardVisual created = CreateStatsCard();
+                    _statsContainer.AddChild(created.Root);
+                    _statsCards.Add(created);
+                }
+
+                const float cardGap = 8f;
+                float cardH = Math.Max(76f, Math.Min(100f, (areaH - Math.Max(0, ordered.Count - 1) * cardGap) / ordered.Count));
+                float row1Y = Math.Min(36f, cardH * 0.37f);
+                float row2Y = Math.Min(66f, cardH * 0.67f);
+                float metricH = Math.Max(22f, (cardH - row1Y - 4f) * 0.49f);
+
+                for (int i = 0; i < _statsCards.Count; i++)
+                {
+                    StatsCardVisual card = _statsCards[i];
+                    if (i >= ordered.Count)
+                    {
+                        card.Root.visible = false;
+                        continue;
+                    }
+
+                    PlayerEntry p = ordered[i];
+                    PlayerMatchStats st = statsStore.GetPlayerStats(p.PlayerId);
+                    card.Root.visible = true;
+                    card.Root.SetXY(0f, i * (cardH + cardGap));
+
+                    if (Math.Abs(card.LastWidth - contentW) > 0.5f ||
+                        Math.Abs(card.LastHeight - cardH) > 0.5f ||
+                        card.LastIsSelf != p.IsSelf)
+                    {
+                        card.LastWidth = contentW;
+                        card.LastHeight = cardH;
+                        card.LastIsSelf = p.IsSelf;
+                        card.Root.SetSize(contentW, cardH);
+                        card.Border.SetSize(contentW, cardH);
+                        card.Border.visible = p.IsSelf;
+                        if (p.IsSelf)
+                        {
+                            card.Border.DrawRoundRect(contentW, cardH, RowSelectedBorderColor, BoxRadius);
+                        }
+                        card.Bg.SetXY(1f, 1f);
+                        card.Bg.SetSize(contentW - 2f, cardH - 2f);
+                        card.Bg.DrawRoundRect(contentW - 2f, cardH - 2f, p.IsSelf ? RowSelectedBgColor : RowBgColor, BoxRadius);
+                    }
+
+                    if (card.LastAvatarUrl != p.AvatarUrl)
+                    {
+                        card.LastAvatarUrl = p.AvatarUrl;
+                        card.Avatar.url = p.AvatarUrl ?? string.Empty;
+                    }
+
+                    const float padX = 10f;
+                    card.NameText.SetXY(46f, 6f);
+                    card.NameText.SetSize(Math.Max(100f, contentW - 56f), 26f);
+                    ApplyFont(card.NameText, _fontName, 16, TitleColor, AlignType.Left, bold: p.IsSelf);
+                    card.NameText.text = p.IsSelf ? (p.Nick + Text(UiTextKey.SelfSuffix)) : p.Nick;
+
+                    float innerW = Math.Max(160f, contentW - padX * 2f);
+                    float dmgW = innerW * 0.58f;
+                    float goldW = innerW - dmgW - 8f;
+                    card.DamageText.SetXY(padX, row1Y);
+                    card.DamageText.SetSize(dmgW, metricH);
+                    ApplyFont(card.DamageText, _fontName, 19, StatDamageColor, AlignType.Left, bold: true);
+                    card.DamageText.text = string.Format(Text(UiTextKey.StatDamageFmt), st.EffectiveDamage, st.RawDamage);
+
+                    card.GoldText.SetXY(padX + dmgW + 8f, row1Y);
+                    card.GoldText.SetSize(goldW, metricH);
+                    ApplyFont(card.GoldText, _fontName, 19, StatGoldColor, AlignType.Left, bold: true);
+                    card.GoldText.text = string.Format(Text(UiTextKey.StatGoldFmt), st.TotalGoldEarned);
+
+                    float transW = innerW * 0.48f;
+                    float killW = innerW * 0.28f;
+                    float deathW = Math.Max(50f, innerW - transW - killW - 12f);
+                    card.TransferText.SetXY(padX, row2Y);
+                    card.TransferText.SetSize(transW, metricH);
+                    ApplyFont(card.TransferText, _fontName, 18, StatTransferColor, AlignType.Left, bold: true);
+                    card.TransferText.text = string.Format(Text(UiTextKey.StatTransferFmt), st.TransferGoldSent, st.TransferGoldReceived);
+
+                    card.KillText.SetXY(padX + transW + 6f, row2Y);
+                    card.KillText.SetSize(killW, metricH);
+                    ApplyFont(card.KillText, _fontName, 18, StatKillColor, AlignType.Left, bold: true);
+                    card.KillText.text = string.Format(Text(UiTextKey.StatKillsFmt), st.MonstersKilled);
+
+                    card.DeathText.SetXY(padX + transW + killW + 12f, row2Y);
+                    card.DeathText.SetSize(deathW, metricH);
+                    ApplyFont(card.DeathText, _fontName, 18, st.TimesKnockedDown > 0 ? StatDeathActiveColor : StatDeathZeroColor, AlignType.Left, bold: true);
+                    card.DeathText.text = string.Format(Text(UiTextKey.StatDeathsFmt), st.TimesKnockedDown);
+                }
+            }
+
+            ApplyFont(_footerStatus, _fontName, 13, SubTextColor, AlignType.Left, bold: false);
+            string keyLabel = _lastConfig != null && !string.IsNullOrEmpty(_lastConfig.StatsHoldKeyName)
+                ? _lastConfig.StatsHoldKeyName
+                : PlayerBehaviorConfig.DefaultStatsHoldKeyName;
+            _footerStatus.text = (_lastConfig != null && _lastConfig.EnableStatsOverlay && !string.Equals(keyLabel, "None", StringComparison.OrdinalIgnoreCase))
+                ? string.Format(Text(UiTextKey.StatsFooterHintFmt), keyLabel)
+                : Text(UiTextKey.StatsFooterNoteOnly);
+        }
+
+        private static StatsCardVisual CreateStatsCard()
+        {
+            var card = new StatsCardVisual();
+            card.Root = new GComponent { touchable = false };
+            card.Border = new GGraph { touchable = false, visible = false };
+            card.Bg = new GGraph { touchable = false };
+
+            card.AvatarBg = new GGraph { touchable = false };
+            card.AvatarBg.SetXY(10f, 5f);
+            card.AvatarBg.SetSize(30f, 30f);
+            card.AvatarBg.DrawRoundRect(30f, 30f, AvatarBgColor, PillRadius);
+
+            card.Avatar = new TextureLoader
+            {
+                touchable = false,
+                align = AlignType.Center,
+                verticalAlign = VertAlignType.Middle,
+                fill = FillType.ScaleFree
+            };
+            card.Avatar.SetXY(11f, 6f);
+            card.Avatar.SetSize(28f, 28f);
+
+            card.NameText = new GTextField { autoSize = AutoSizeType.Shrink, singleLine = true, touchable = false };
+            card.DamageText = new GTextField { autoSize = AutoSizeType.Shrink, singleLine = true, touchable = false, UBBEnabled = true };
+            card.GoldText = new GTextField { autoSize = AutoSizeType.Shrink, singleLine = true, touchable = false, UBBEnabled = true };
+            card.TransferText = new GTextField { autoSize = AutoSizeType.Shrink, singleLine = true, touchable = false, UBBEnabled = true };
+            card.KillText = new GTextField { autoSize = AutoSizeType.Shrink, singleLine = true, touchable = false, UBBEnabled = true };
+            card.DeathText = new GTextField { autoSize = AutoSizeType.Shrink, singleLine = true, touchable = false, UBBEnabled = true };
+
+            card.Root.AddChild(card.Border);
+            card.Root.AddChild(card.Bg);
+            card.Root.AddChild(card.AvatarBg);
+            card.Root.AddChild(card.Avatar);
+            card.Root.AddChild(card.NameText);
+            card.Root.AddChild(card.DamageText);
+            card.Root.AddChild(card.GoldText);
+            card.Root.AddChild(card.TransferText);
+            card.Root.AddChild(card.KillText);
+            card.Root.AddChild(card.DeathText);
+            return card;
         }
 
         private bool RenderFilterBar(long selfPlayerId, int totalCount, int othersCount)
@@ -667,14 +939,14 @@ namespace PlayerBehaviorMod
             PlaceFilterChip(ref chipIndex, ref cursorX, ref cursorY, contentW,
                 allLabel, CardHistoryFilter.All, isActive: _filter.Equals(CardHistoryFilter.All));
 
-            // 3. 按本局玩家生成独立筛选胶囊（显示昵称与出牌计数）
+            // 3. 按本局玩家生成独立筛选胶囊（显示完整昵称与出牌计数，超宽时胶囊自动换行并由 Shrink 兜底）
             for (int i = 0; i < _players.Count; i++)
             {
                 PlayerEntry p = _players[i];
                 _summaries.TryGetValue(p.PlayerId, out PlayerCardSummary summary);
-                string shortNick = Truncate(p.Nick, 6);
-                if (p.IsSelf) shortNick += Text(UiTextKey.SelfSuffix);
-                string label = shortNick + " (" + summary.TotalCount + ")";
+                string displayNick = p.Nick ?? string.Empty;
+                if (p.IsSelf) displayNick += Text(UiTextKey.SelfSuffix);
+                string label = displayNick + " (" + summary.TotalCount + ")";
                 CardHistoryFilter pf = CardHistoryFilter.ForPlayer(p.PlayerId);
                 PlaceFilterChip(ref chipIndex, ref cursorX, ref cursorY, contentW,
                     label, pf, isActive: _filter.Equals(pf));
@@ -717,7 +989,8 @@ namespace PlayerBehaviorMod
             }
 
             PillButtonVisual chip = _filterChips[chipIndex++];
-            float chipW = EstimateChipWidth(label, 68f, Math.Min(164f, maxWidth));
+            float desiredChipW = EscPanelLayout.EstimateTextWidth(label, 14, bold: true, extraPadding: 24f);
+            float chipW = Math.Max(68f, Math.Min(maxWidth, desiredChipW));
             if (cursorX > 0f && cursorX + chipW > maxWidth)
             {
                 cursorX = 0f;
@@ -855,19 +1128,30 @@ namespace PlayerBehaviorMod
             // 4. 文本区域
             float textLeft = 140f;
             float textRightPad = 10f;
-            float textWidth = Math.Max(80f, w - textLeft - textRightPad);
+            float textWidth = Math.Max(120f, w - textLeft - textRightPad);
 
-            // 上行左侧：玩家昵称（简短）
-            string shortNick = Truncate(nick, 7);
-            float nickW = Math.Min(96f, EstimateChipWidth(shortNick, 42f, 96f) - 10f);
+            string kindLabel = KindShortLabel(record.Kind);
+            string cardName = ResolveRecordTitle(record, out Color nameColor);
+            float nickDesired = EscPanelLayout.EstimateTextWidth(nick, 15, bold: false, extraPadding: 10f);
+            float kindDesired = Math.Max(40f, EscPanelLayout.EstimateTextWidth(kindLabel, 12, bold: true, extraPadding: 16f));
+            float cardDesired = EscPanelLayout.EstimateTextWidth(cardName, 16, bold: true, extraPadding: 10f);
+            EscPanelLayout.ComputeRowHeaderWidths(
+                textWidth,
+                nickDesired,
+                kindDesired,
+                cardDesired,
+                6f,
+                out float nickW,
+                out float kindW,
+                out float cardNameW);
+
+            // 上行左侧：玩家完整昵称（动态配宽 + Shrink 兜底，不硬截断）
             row.PlayerNameText.SetXY(textLeft, 6f);
             row.PlayerNameText.SetSize(nickW, 24f);
             ApplyFont(row.PlayerNameText, _fontName, 15, TitleColor, AlignType.Left, bold: false);
-            row.PlayerNameText.text = shortNick;
+            row.PlayerNameText.text = nick;
 
             // 上行中部：出牌类别胶囊
-            string kindLabel = KindShortLabel(record.Kind);
-            float kindW = EstimateChipWidth(kindLabel, 42f, 64f) - 8f;
             float kindX = textLeft + nickW + 6f;
             row.KindBg.SetXY(kindX, 8f);
             row.KindBg.SetSize(kindW, 20f);
@@ -884,8 +1168,6 @@ namespace PlayerBehaviorMod
 
             // 上行右侧：卡名（按 CardType 着色）
             float cardNameX = kindX + kindW + 6f;
-            float cardNameW = Math.Max(40f, w - cardNameX - textRightPad);
-            string cardName = ResolveRecordTitle(record, out Color nameColor);
             row.CardNameText.SetXY(cardNameX, 6f);
             row.CardNameText.SetSize(cardNameW, 24f);
             ApplyFont(row.CardNameText, _fontName, 16, nameColor, AlignType.Left, bold: true);
@@ -1217,7 +1499,7 @@ namespace PlayerBehaviorMod
             btn.Bg = new GGraph { touchable = true };
             btn.Label = new GTextField
             {
-                autoSize = AutoSizeType.None,
+                autoSize = AutoSizeType.Shrink,
                 singleLine = true,
                 touchable = false
             };
@@ -1254,9 +1536,11 @@ namespace PlayerBehaviorMod
                 btn.Label.SetSize(width - 8f, height);
             }
 
-            if (btn.LastText != text)
+            if (btn.LastText != text || btn.LastFontSize != fontSize || btn.LastFontName != fontName)
             {
                 btn.LastText = text;
+                btn.LastFontSize = fontSize;
+                btn.LastFontName = fontName;
                 ApplyFont(btn.Label, fontName, fontSize, Color.white, AlignType.Center, bold: true);
                 btn.Label.text = text;
             }
@@ -1274,7 +1558,7 @@ namespace PlayerBehaviorMod
             row.RoundBg.SetSize(38f, 24f);
             row.RoundBg.DrawRoundRect(38f, 24f, RoundBadgeBg, BadgeRadius);
 
-            row.RoundText = new GTextField { autoSize = AutoSizeType.None, singleLine = true, touchable = false };
+            row.RoundText = new GTextField { autoSize = AutoSizeType.Shrink, singleLine = true, touchable = false };
             row.RoundText.SetXY(8f, (RowHeight - 24f) * 0.5f);
             row.RoundText.SetSize(38f, 24f);
 
@@ -1312,11 +1596,11 @@ namespace PlayerBehaviorMod
             row.CardFallbackGlyph.SetXY(98f, (RowHeight - 48f) * 0.5f);
             row.CardFallbackGlyph.SetSize(34f, 48f);
 
-            row.PlayerNameText = new GTextField { autoSize = AutoSizeType.None, singleLine = true, touchable = false };
+            row.PlayerNameText = new GTextField { autoSize = AutoSizeType.Shrink, singleLine = true, touchable = false };
             row.KindBg = new GGraph { touchable = false };
-            row.KindText = new GTextField { autoSize = AutoSizeType.None, singleLine = true, touchable = false };
-            row.CardNameText = new GTextField { autoSize = AutoSizeType.None, singleLine = true, touchable = false };
-            row.DetailText = new GTextField { autoSize = AutoSizeType.None, singleLine = true, touchable = false };
+            row.KindText = new GTextField { autoSize = AutoSizeType.Shrink, singleLine = true, touchable = false };
+            row.CardNameText = new GTextField { autoSize = AutoSizeType.Shrink, singleLine = true, touchable = false };
+            row.DetailText = new GTextField { autoSize = AutoSizeType.Shrink, singleLine = true, touchable = false };
 
             row.Root.AddChild(row.Border);
             row.Root.AddChild(row.Bg);
@@ -1387,6 +1671,20 @@ namespace PlayerBehaviorMod
                 int slotCmp = a.Slot.CompareTo(b.Slot);
                 return slotCmp != 0 ? slotCmp : a.PlayerId.CompareTo(b.PlayerId);
             });
+
+            var sig = new StringBuilder(_players.Count * 24);
+            for (int i = 0; i < _players.Count; i++)
+            {
+                PlayerEntry p = _players[i];
+                if (i > 0) sig.Append('|');
+                sig.Append(p.PlayerId).Append(':').Append(p.IsSelf ? '1' : '0').Append(':').Append(p.Nick);
+            }
+            string signature = sig.ToString();
+            if (!string.Equals(_lastPlayersSignature, signature, StringComparison.Ordinal))
+            {
+                _lastPlayersSignature = signature;
+                _uiDirty = true;
+            }
         }
 
         private string ResolvePlayerNick(long playerId, out string avatarUrl)
@@ -1400,7 +1698,8 @@ namespace PlayerBehaviorMod
             avatarUrl = null;
             if (_lastStore != null && _lastStore.TryGetEntityName(playerId, out string cachedName) && !string.IsNullOrEmpty(cachedName))
             {
-                return cachedName;
+                string cleaned = EscPanelLayout.NormalizeDisplayNick(cachedName);
+                if (!string.IsNullOrEmpty(cleaned)) return cleaned;
             }
 
             try
@@ -1440,7 +1739,7 @@ namespace PlayerBehaviorMod
 
             try
             {
-                string nick = CesiumLoader.SDK.Gameplay.Players.Nick(playerId);
+                string nick = EscPanelLayout.NormalizeDisplayNick(CesiumLoader.SDK.Gameplay.Players.Nick(playerId));
                 if (!string.IsNullOrEmpty(nick) && !nick.StartsWith("P", StringComparison.Ordinal))
                 {
                     return nick;
@@ -1520,7 +1819,7 @@ namespace PlayerBehaviorMod
                 for (int i = 0; i < record.TargetPlayerIds.Length; i++)
                 {
                     if (i > 0) sb.Append(", ");
-                    sb.Append(Truncate(ResolvePlayerNick(record.TargetPlayerIds[i], out _), 8));
+                    sb.Append(ResolvePlayerNick(record.TargetPlayerIds[i], out _));
                 }
             }
 
@@ -1532,7 +1831,7 @@ namespace PlayerBehaviorMod
             }
 
             string desc = ResolveRecordDescription(record);
-            return Truncate(desc, 26);
+            return Truncate(desc, 32);
         }
 
         private static string BuildCardMetaTag(CardPlayRecord record)
@@ -1723,7 +2022,7 @@ namespace PlayerBehaviorMod
         {
             try
             {
-                string nick = player.GetNick(true);
+                string nick = EscPanelLayout.NormalizeDisplayNick(player.GetNick(true));
                 if (!string.IsNullOrEmpty(nick)) return nick;
             }
             catch { }
@@ -1753,20 +2052,6 @@ namespace PlayerBehaviorMod
             field.textFormat = tf;
             field.align = align;
             field.verticalAlign = VertAlignType.Middle;
-        }
-
-        private static float EstimateChipWidth(string text, float minWidth, float maxWidth)
-        {
-            if (string.IsNullOrEmpty(text)) return minWidth;
-            float px = 20f;
-            for (int i = 0; i < text.Length; i++)
-            {
-                char c = text[i];
-                px += c > 0x7F ? 14.5f : 8.5f;
-            }
-            if (px < minWidth) return minWidth;
-            if (px > maxWidth) return maxWidth;
-            return px;
         }
 
         private static string Truncate(string text, int maxChars)
@@ -1816,6 +2101,8 @@ namespace PlayerBehaviorMod
             _titleText = null;
             _lastGm = null;
             _lastStore = null;
+            _lastStatsStore = null;
+            _lastConfig = null;
             _sortButton = null;
             _headerDivider = null;
             _tabBar = null;
@@ -1830,6 +2117,8 @@ namespace PlayerBehaviorMod
             _detailBg = null;
             _detailTitle = null;
             _detailBody = null;
+            _statsContainer = null;
+            _statsEmptyText = null;
             _footerStatus = null;
             _pageUpBtn = null;
             _pageDownBtn = null;
@@ -1837,6 +2126,7 @@ namespace PlayerBehaviorMod
             _tabButtons.Clear();
             _filterChips.Clear();
             _rowPool.Clear();
+            _statsCards.Clear();
             _panelWidth = 0f;
             _panelHeight = 0f;
             _mountLogged = false;
@@ -1850,6 +2140,15 @@ namespace PlayerBehaviorMod
         {
             PanelTitle,
             TabCardHistory,
+            TabMatchStats,
+            StatsEmpty,
+            StatDamageFmt,
+            StatGoldFmt,
+            StatTransferFmt,
+            StatKillsFmt,
+            StatDeathsFmt,
+            StatsFooterHintFmt,
+            StatsFooterNoteOnly,
             SortNewest,
             SortOldest,
             FilterOthers,
@@ -1897,6 +2196,15 @@ namespace PlayerBehaviorMod
                     {
                         case UiTextKey.PanelTitle: return "玩家行為統計";
                         case UiTextKey.TabCardHistory: return "出牌紀錄";
+                        case UiTextKey.TabMatchStats: return "本局數據";
+                        case UiTextKey.StatsEmpty: return "暫無玩家數據";
+                        case UiTextKey.StatDamageFmt: return "[color=#A8B5C8][size=13]傷害(有效/原始) [/size][/color]{0} / {1}";
+                        case UiTextKey.StatGoldFmt: return "[color=#A8B5C8][size=13]星幣 [/size][/color]{0}";
+                        case UiTextKey.StatTransferFmt: return "[color=#A8B5C8][size=13]轉帳(出/收) [/size][/color]{0} / {1}";
+                        case UiTextKey.StatKillsFmt: return "[color=#A8B5C8][size=13]擊怪 [/size][/color]{0}";
+                        case UiTextKey.StatDeathsFmt: return "[color=#A8B5C8][size=13]倒地 [/size][/color]{0}";
+                        case UiTextKey.StatsFooterHintFmt: return "局內按住 [{0}] 可隨時快速查看 · 有效傷害已去溢傷與共享血量鏡像";
+                        case UiTextKey.StatsFooterNoteOnly: return "有效傷害已排除溢傷與共享血量鏡像 · 轉帳含商店 ATM 與漢娜技能";
                         case UiTextKey.SortNewest: return "↓ 最新在前";
                         case UiTextKey.SortOldest: return "↑ 時間順序";
                         case UiTextKey.FilterOthers: return "僅他人";
@@ -1936,6 +2244,15 @@ namespace PlayerBehaviorMod
                     {
                         case UiTextKey.PanelTitle: return "Player Behavior Stats";
                         case UiTextKey.TabCardHistory: return "Card Plays";
+                        case UiTextKey.TabMatchStats: return "Match Stats";
+                        case UiTextKey.StatsEmpty: return "No player stats yet";
+                        case UiTextKey.StatDamageFmt: return "[color=#A8B5C8][size=13]Dmg(E/R) [/size][/color]{0} / {1}";
+                        case UiTextKey.StatGoldFmt: return "[color=#A8B5C8][size=13]Gold [/size][/color]{0}";
+                        case UiTextKey.StatTransferFmt: return "[color=#A8B5C8][size=13]Xfer(S/R) [/size][/color]{0} / {1}";
+                        case UiTextKey.StatKillsFmt: return "[color=#A8B5C8][size=13]KO [/size][/color]{0}";
+                        case UiTextKey.StatDeathsFmt: return "[color=#A8B5C8][size=13]Down [/size][/color]{0}";
+                        case UiTextKey.StatsFooterHintFmt: return "Hold [{0}] in match for quick overlay · Eff dmg excludes overkill & mirrors";
+                        case UiTextKey.StatsFooterNoteOnly: return "Eff dmg excludes overkill & shared-HP mirrors · Transfers include ATM & Hannah";
                         case UiTextKey.SortNewest: return "↓ Newest";
                         case UiTextKey.SortOldest: return "↑ Oldest";
                         case UiTextKey.FilterOthers: return "Others";
@@ -1975,6 +2292,15 @@ namespace PlayerBehaviorMod
                     {
                         case UiTextKey.PanelTitle: return "プレイヤー行動統計";
                         case UiTextKey.TabCardHistory: return "カード履歴";
+                        case UiTextKey.TabMatchStats: return "試合データ";
+                        case UiTextKey.StatsEmpty: return "プレイヤーデータなし";
+                        case UiTextKey.StatDamageFmt: return "[color=#A8B5C8][size=13]ダメ(有/総) [/size][/color]{0} / {1}";
+                        case UiTextKey.StatGoldFmt: return "[color=#A8B5C8][size=13]星コイン [/size][/color]{0}";
+                        case UiTextKey.StatTransferFmt: return "[color=#A8B5C8][size=13]送金(出/受) [/size][/color]{0} / {1}";
+                        case UiTextKey.StatKillsFmt: return "[color=#A8B5C8][size=13]撃破 [/size][/color]{0}";
+                        case UiTextKey.StatDeathsFmt: return "[color=#A8B5C8][size=13]ダウン [/size][/color]{0}";
+                        case UiTextKey.StatsFooterHintFmt: return "対戦中に [{0}] 長押しで即表示 · 有効ダメは過剰・鏡像除外";
+                        case UiTextKey.StatsFooterNoteOnly: return "有効ダメは過剰・共有HP鏡像除外 · 送金はATMとハンナスキルを含む";
                         case UiTextKey.SortNewest: return "↓ 新しい順";
                         case UiTextKey.SortOldest: return "↑ 古い順";
                         case UiTextKey.FilterOthers: return "他プレイヤー";
@@ -2015,6 +2341,15 @@ namespace PlayerBehaviorMod
             {
                 case UiTextKey.PanelTitle: return "玩家行为统计";
                 case UiTextKey.TabCardHistory: return "出牌记录";
+                case UiTextKey.TabMatchStats: return "本局数据";
+                case UiTextKey.StatsEmpty: return "暂无玩家数据";
+                case UiTextKey.StatDamageFmt: return "[color=#A8B5C8][size=13]伤害(有效/原始) [/size][/color]{0} / {1}";
+                case UiTextKey.StatGoldFmt: return "[color=#A8B5C8][size=13]星币 [/size][/color]{0}";
+                case UiTextKey.StatTransferFmt: return "[color=#A8B5C8][size=13]转账(出/收) [/size][/color]{0} / {1}";
+                case UiTextKey.StatKillsFmt: return "[color=#A8B5C8][size=13]击怪 [/size][/color]{0}";
+                case UiTextKey.StatDeathsFmt: return "[color=#A8B5C8][size=13]倒地 [/size][/color]{0}";
+                case UiTextKey.StatsFooterHintFmt: return "局内按住 [{0}] 可随时快速查看 · 有效伤害已去溢伤与共享血量镜像";
+                case UiTextKey.StatsFooterNoteOnly: return "有效伤害已排除溢伤与共享血量镜像 · 转账含商店 ATM 与汉娜技能";
                 case UiTextKey.SortNewest: return "↓ 最新在前";
                 case UiTextKey.SortOldest: return "↑ 时间顺序";
                 case UiTextKey.FilterOthers: return "仅他人";

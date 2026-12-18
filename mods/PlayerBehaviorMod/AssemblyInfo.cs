@@ -1,7 +1,7 @@
 using CesiumLoader.SDK.Manifests;
 
-[assembly: ModManifest("玩家行为统计", "1.0.0", "CesiumLoader",
-    "在局内 Esc 界面提供玩家行为统计面板，当前内置出牌记录（支持效果牌、战斗攻防牌、快速跟牌及对手战斗牌自动解析，支持按玩家筛选与卡牌效果预览），支持正常对局、观战与回放。",
-    Permissions = ModPermission.ReadGameState,
+[assembly: ModManifest("玩家行为统计", "1.1.0", "CesiumLoader",
+    "在局内 Esc 界面与长按 Tab 悬浮窗提供玩家行为统计：支持出牌记录（含效果牌、战斗攻防牌、快速跟牌、对手战斗牌自动解析与效果预览）及本局玩家实时数据（有效/原始伤害、累计获得星币、转出/收到星币、击倒怪物与被击倒次数），支持正常对局、观战与回放。",
+    Permissions = ModPermission.ReadGameState | ModPermission.FileWrite,
     SdkVersion = "4.4.0",
     Platforms = ModPlatform.Windows | ModPlatform.Android)]

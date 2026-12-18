@@ -19,6 +19,8 @@
   <ItemGroup>
     <Compile Include="..\..\mods\PlayerBehaviorMod\PlayerBehaviorConfig.cs" Link="PlayerBehaviorConfig.cs" />
     <Compile Include="..\..\mods\PlayerBehaviorMod\CardPlayHistoryStore.cs" Link="CardPlayHistoryStore.cs" />
+    <Compile Include="..\..\mods\PlayerBehaviorMod\MatchPlayerStatsStore.cs" Link="MatchPlayerStatsStore.cs" />
+    <Compile Include="..\..\mods\PlayerBehaviorMod\MatchStatsSnapshotCache.cs" Link="MatchStatsSnapshotCache.cs" />
     <Compile Include="..\..\mods\PlayerBehaviorMod\EscPanelLayout.cs" Link="EscPanelLayout.cs" />
   </ItemGroup>
 

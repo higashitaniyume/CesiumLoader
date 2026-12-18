@@ -76,5 +76,55 @@ namespace PlayerBehaviorMod.Tests
             Assert.Equal(1920f - 520f - EscPanelLayout.Margin, bottomRight.X);
             Assert.Equal(1080f - 600f - EscPanelLayout.Margin, bottomRight.Y);
         }
+
+        [Fact]
+        public void NormalizeDisplayNickStripsFriendRemarkUbbTagsAndPreservesNormalBrackets()
+        {
+            Assert.Equal("(老王)星野爱丽丝", EscPanelLayout.NormalizeDisplayNick("[color=#FC1494](老王)[/color]星野爱丽丝"));
+            Assert.Equal("(好友)[公会]Player01", EscPanelLayout.NormalizeDisplayNick("[color=#FC1494](好友)[/color][公会]Player01"));
+            Assert.Equal("[Clan]Bob", EscPanelLayout.NormalizeDisplayNick("[Clan]Bob"));
+            Assert.Equal("A B", EscPanelLayout.NormalizeDisplayNick("  A\r\n\tB  "));
+        }
+
+        [Fact]
+        public void ComputeRowHeaderWidthsGivesFullWidthWhenRoomAvailableAndSharesFairlyWhenLong()
+        {
+            // Normal case: 10-char CJK nick + 4-char card easily fits in 370px without starvation.
+            float nickDesired = EscPanelLayout.EstimateTextWidth("这是一个十个字的名字", 15, bold: false, extraPadding: 10f);
+            float kindDesired = EscPanelLayout.EstimateTextWidth("效果", 12, bold: true, extraPadding: 16f);
+            float cardDesired = EscPanelLayout.EstimateTextWidth("紧急治疗", 16, bold: true, extraPadding: 10f);
+
+            EscPanelLayout.ComputeRowHeaderWidths(
+                totalTextWidth: 370f,
+                nickDesiredWidth: nickDesired,
+                kindDesiredWidth: kindDesired,
+                cardDesiredWidth: cardDesired,
+                gap: 6f,
+                out float nickW,
+                out float kindW,
+                out float cardW);
+
+            Assert.Equal(nickDesired, nickW, precision: 2);
+            Assert.True(cardW >= cardDesired);
+            Assert.Equal(370f, nickW + kindW + cardW + 12f, precision: 2);
+
+            // Crowded case: very long friend-remark nick + very long card name shares space cleanly without starving either side.
+            float longNickDesired = EscPanelLayout.EstimateTextWidth("(超级长的好友备注)很长很长的玩家昵称名字", 15, bold: false, extraPadding: 10f);
+            float longCardDesired = EscPanelLayout.EstimateTextWidth("非常非常长的特殊效果卡牌名称", 16, bold: true, extraPadding: 10f);
+
+            EscPanelLayout.ComputeRowHeaderWidths(
+                totalTextWidth: 370f,
+                nickDesiredWidth: longNickDesired,
+                kindDesiredWidth: kindDesired,
+                cardDesiredWidth: longCardDesired,
+                gap: 6f,
+                out float sharedNickW,
+                out float sharedKindW,
+                out float sharedCardW);
+
+            Assert.True(sharedNickW >= 120f);
+            Assert.True(sharedCardW >= 120f);
+            Assert.Equal(370f, sharedNickW + sharedKindW + sharedCardW + 12f, precision: 2);
+        }
     }
 }
