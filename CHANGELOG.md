@@ -2,6 +2,21 @@
 
 欢迎您使用 **CesiumLoader** 模组加载器，衷心感谢您的信任与支持！如果您在游戏或模组加载过程中遇到任何异常、兼容问题或有改进建议，非常欢迎前往 [GitHub Issues](https://github.com/higashitaniyume/CesiumLoader/issues) 反馈，也可以加入企鹅群 **1078464597**（[点击加群](https://qm.qq.com/cgi-bin/qm/qr?k=tYrqev4U2Xr2PPAA4EkILA0NKmP3zgeU&jump_from=webapi&authKey=jHiIqsg0jEV53dBtQ9V3qXohKKHwLDGmfWprcrg7gueM9pU9iz+ST/QHR6d1j3wa)）或 [Discord 频道](https://discord.gg/SZaYSwGX94) 与我们联系交流，我们会认真倾听并尽力协助处理。
 
+## [4.5.0] - 2026-12-18
+
+### SDK 与音频
+
+- **按文件路径直传音频与多格式支持**：新增 `AudioService.LoadAudioFile` / `SupportsAudioFile`。Windows 原生 MCI 后端直接按路径播放 `.wav` / `.mp3`，Android 原生 `MediaPlayer` 后端直接按路径播放 `.wav` / `.mp3` / `.ogg` / `.m4a` / `.aac` / `.flac`，无需在启动阶段整首解码 PCM。
+- **动态 BGM 状态切换与平滑过渡**：`AudioEvents` 新增 `CurrentBgmStateName` 实时状态跟踪；同一 BGM Bank 内 Wwise State 变化（如地图阶段切换或大厅切至商店/房间/抽卡）时，命中同一文件保持连续播放不重头起播，目标文件变化时自动执行淡出 → 静音点换曲 → 淡入，并保留战斗挂起后的多槽位续播机制。
+- **独立单轨 BGM 音量联动**：Windows、Android 与 Unity 后端支持独立单轨 BGM 音量控制，实时同步游戏设置面板的主音量与音乐音量而不影响全局 `AudioChannel.Bgm` 通道音量；退出游戏时直接停播自定义 BGM 且不写回原版 Wwise 音量，避免退出瞬间音量突增。
+- **Android 音频增强**：`AndroidAudioBackend` 支持 BGM 挂起/续播槽位，并在应用切至后台或锁屏时自动暂停自定义 BGM、回到前台后自动恢复。
+
+### 内置模组
+
+- `ContentPatcherMod`（`1.1.0`）：
+  - Windows 与 Android 均支持在启动门前提前注册音频规则，使登录界面（`Audio:BGM_Login`）与大厅（`Audio:BGM_Home`）音乐在首次进入时无缝生效，并复用启动计划保持曲目播放进度。
+  - 支持在 `content.json` 音频条目中使用声明式 `"States"` 字段（支持 `{{Token}}` 模板变量）以及同目录 `<FromFile>.states.txt` 旁车文件（支持明文状态名与 Wwise 十六进制短 ID）配置分阶段动态 BGM 切歌。
+
 ## [4.4.8] - 2026-12-17
 
 ### 内置模组
