@@ -2,6 +2,14 @@
 
 欢迎您使用 **CesiumLoader** 模组加载器，衷心感谢您的信任与支持！如果您在游戏或模组加载过程中遇到任何异常、兼容问题或有改进建议，非常欢迎前往 [GitHub Issues](https://github.com/higashitaniyume/CesiumLoader/issues) 反馈，也可以加入企鹅群 **1078464597**（[点击加群](https://qm.qq.com/cgi-bin/qm/qr?k=tYrqev4U2Xr2PPAA4EkILA0NKmP3zgeU&jump_from=webapi&authKey=jHiIqsg0jEV53dBtQ9V3qXohKKHwLDGmfWprcrg7gueM9pU9iz+ST/QHR6d1j3wa)）或 [Discord 频道](https://discord.gg/SZaYSwGX94) 与我们联系交流，我们会认真倾听并尽力协助处理。
 
+## [4.5.3] - 2026-12-19
+
+### 内置模组
+
+- `ContentPatcherMod`（`1.1.1`）优化角色自定义动作图集加载性能，消除进图首次播放动作时的瞬间卡顿：
+  - 新增 `PrewarmCharacterAnims` 配置项（默认 `true`，支持热重载）：在选人/房间界面、观战界面与进图初期按优先级（`Show` / `Idle` / `Walk` / `Walk-back` → `Fight-*` → 其余动作）由独立后台线程预读磁盘字节（上限 `64 MB`），并在主线程按每帧最多上传 `1` 页图集的预算分帧完成纹理上传与精灵切片；房间阶段已预热的纹理在进入对局时保持复用，退出对局返回大厅或登录界面后自动释放。
+  - 新增 `CompressCharacterAtlases` 配置项（默认 `false`，支持热重载）：桌面端加载角色动作图集默认跳过主线程 CPU DXT5 显存压缩以加快首帧解码速度并保留锐利描边，低显存环境可手动开启。
+
 ## [4.5.2] - 2026-12-19
 
 ### 内置模组
