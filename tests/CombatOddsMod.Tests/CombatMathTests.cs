@@ -1346,6 +1346,23 @@ namespace CombatOddsMod.Tests
             Assert.Equal(1.0, CombatMath.Dodge(10, 6, 0, dodgeDieOutcomes: new[] { 1, 6 }).SuccessProb, 12);
             // 叠加【闪避反击】(+2)：面对攻骰 2，1+2=3 > 2 → 100% 必闪
             Assert.Equal(1.0, CombatMath.Dodge(10, 6, 2, dodgeBonus: 2, dodgeDieOutcomes: new[] { 1, 6 }).SuccessProb, 12);
+
+            // 摩西 PVP【破绽】(1250101) 仅限制防御骰上限 3，不限制闪避骰
+            var cappedDef = CombatMath.ResolveJudgeDieOutcomes(6, false, isAttacking: false, hasPsychedelicSoup: true, null, maxCap: 3);
+            var uncappedDodge = CombatMath.ResolveJudgeDieOutcomes(6, false, isAttacking: false, hasPsychedelicSoup: true, null, maxCap: 0);
+            Assert.Equal(new[] { 1, 3 }, cappedDef);
+            Assert.Equal(new[] { 1, 6 }, uncappedDodge);
+            Assert.Equal(0.5, CombatMath.Dodge(10, 6, 4, dodgeDieOutcomes: uncappedDodge).SuccessProb, 12);
+        }
+
+        [Fact]
+        public void FormatBuffTail_MergesDuplicatesBeforeLimitingToTwo()
+        {
+            Assert.Equal(string.Empty, CombatMath.FormatBuffTail(null));
+            Assert.Equal(string.Empty, CombatMath.FormatBuffTail(Array.Empty<string>()));
+            Assert.Equal("  (拿出勇气x2 / 仪礼剑x2)", CombatMath.FormatBuffTail(new[] { "拿出勇气 +1", "拿出勇气 +1", "仪礼剑x2 +2" }));
+            Assert.Equal("  (拿出勇气x3 / 仪礼剑x2)", CombatMath.FormatBuffTail(new[] { "拿出勇气 +1", "仪礼剑x2 +2", "拿出勇气 +1", "甜点旗帜 +1", "拿出勇气 +1" }));
+            Assert.Equal("  (标记 / 狂暴x2)", CombatMath.FormatBuffTail(new[] { "标记 +1", "狂暴x2 +2", "虚弱印记 +1" }));
         }
 
         // ============================ 辅助 ============================

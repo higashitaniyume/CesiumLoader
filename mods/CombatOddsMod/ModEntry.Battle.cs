@@ -148,10 +148,10 @@ namespace CombatOddsMod
             var atkAdj = CombatMath.EvaluateAttackerBuffs(atkBuffs, _attackerBuffTable, CombatMath.DamageContext.NormalBattle);
             int dmgAdjust = defDmgAdjust + atkAdj.Delta;
             bool thorny = CombatMath.HasThornyIgnoreDefense(atkBuffs);
-            bool atkHasMosesPveFlaw = HasBuffId(atk.PlayerId, CombatMath.MosesPveFlawBuffId);
-            bool defHasMosesPveFlaw = HasBuffId(def.PlayerId, CombatMath.MosesPveFlawBuffId);
-            bool atkHasMosesPvpFlaw = HasBuffId(atk.PlayerId, CombatMath.MosesPvpFlawBuffId);
-            bool defHasMosesPvpFlaw = HasBuffId(def.PlayerId, CombatMath.MosesPvpFlawBuffId);
+            bool atkHasMosesPveFlaw = ContainsBuff(atkBuffs, CombatMath.MosesPveFlawBuffId);
+            bool defHasMosesPveFlaw = ContainsBuff(defBuffs, CombatMath.MosesPveFlawBuffId);
+            bool atkHasMosesPvpFlaw = ContainsBuff(atkBuffs, CombatMath.MosesPvpFlawBuffId);
+            bool defHasMosesPvpFlaw = ContainsBuff(defBuffs, CombatMath.MosesPvpFlawBuffId);
             bool monsterMarkedVsMoses = BattleRollState.IsMonsterWithMosesMarkAttackingMoses(attackerIsMonster, defenderHeroId, atkHasMosesPveFlaw);
             bool mosesVsMarkedMonster = BattleRollState.IsMosesAttackingMonsterWithMosesMark(attackerHeroId, defenderIsMonster, defHasMosesPveFlaw);
 
@@ -170,6 +170,10 @@ namespace CombatOddsMod
             int defDieFaces = defHasMosesPvpFlaw ? Math.Min(baseFaces, 3) : baseFaces;
             int[] atkDieOutcomes = CombatMath.ResolveJudgeDieOutcomes(baseFaces, atkHasTwinKoi, isAttacking: true, atkHasSoup, atkKnownDie, atkHasMosesPvpFlaw ? 3 : 0);
             int[] defDieOutcomes = CombatMath.ResolveJudgeDieOutcomes(baseFaces, false, isAttacking: false, defHasSoup, defKnownDie, defHasMosesPvpFlaw ? 3 : 0);
+            // 摩西 PVP【破绽】(1250101)仅限制攻击与防御骰点上限为 3，不限制闪避骰；迷幻海鲜汤(50057)同时作用于防御与闪避骰。
+            int[] defDodgeDieOutcomes = defHasSoup
+                ? CombatMath.ResolveJudgeDieOutcomes(baseFaces, false, isAttacking: false, true, null, 0)
+                : null;
             string mosesFlawBanner = monsterMarkedVsMoses
                 ? (attackerThrew ? "🎯 怪物带摩西【破绽】：攻骰为0（必闪）· 摩西将反击" : "🎯 怪物带摩西【破绽】：攻骰必为0（必闪）· 摩西将反击")
                 : (mosesVsMarkedMonster ? "🎯 目标带摩西【破绽】：怪物防骰为0" : null);
@@ -216,7 +220,7 @@ namespace CombatOddsMod
                     var d = CombatMath.Defend(finalAtk, hp, flat, dice, 1, dmgAdjust, targetImmune, dmgCap, defDieOutcomes, defHasAirbag);
                     int effInitDef = thorny ? 0 : initDef;
                     int dodgeFailDmg = _cfg.DodgeKeepsBaseDefense ? Math.Max(1, finalAtk - effInitDef) : Math.Max(1, finalAtk);
-                    var dodge = CombatMath.Dodge(finalAtk, hp, atkPoint, baseFaces, dodgeFailDmg, dmgAdjust, targetImmune, dmgCap, dodgeMinPoint, defenderDodgeBonus, defDieOutcomes, defHasAirbag);
+                    var dodge = CombatMath.Dodge(finalAtk, hp, atkPoint, baseFaces, dodgeFailDmg, dmgAdjust, targetImmune, dmgCap, dodgeMinPoint, defenderDodgeBonus, defDodgeDieOutcomes, defHasAirbag);
                     bool dodgeSure = dodge.SuccessProb >= 1.0 - 1e-9;
 
                     bool defBetter = d.KnockdownProb < dodge.KnockdownProb - 1e-4;
@@ -313,21 +317,22 @@ namespace CombatOddsMod
                 else CombatMath.RangeWithOptionalCustomDie(minDef, maxDef, out dFlat, out dDice, defDieFaces, defKnownDie, defDieOutcomes);
 
                 // 照 PVE【降神】(1240202)追击：主攻未击杀时，照以 面板攻击 + 狐光层数 - 目标面板防御 追击一次。
-                // 伤害来源是照(124)自身（Skill 语境），不继承主攻方(如赛克斯)的渊蚀印记，且吃果冻大法师法术反制(-3)。
+                // 实机回放与日志确认追击与主攻同帧下发，DamageType=NormalBattle、Cause=Battle#、Killer=主攻方，
+                // 故沿用 NormalBattle 语境（不吃果冻大法师法术反制 -3），来源角色与攻方增伤按主攻方口径估算。
                 int pursuitDmg = 0;
                 string zhaoLine = null;
                 bool zhaoHasFox = false;
                 if (_cfg.ShowZhaoPursuit && CombatMath.HasDivineDescent(atkBuffs) &&
-                    FindActiveZhao(out long zhaoId, out int zhaoAtk, out int rawFox))
+                    FindActiveZhao(out _, out int zhaoAtk, out int rawFox))
                 {
                     int fox = EffectiveFoxLightInBattle(b.BattleId, atk, rawFox);
                     int targetPanelDef = PanelDefOf(def.PlayerId, SafeInt(() => def.InitDef));
                     if (!isChallengePreview && !attackerThrew && CardPointHelper.HasPlayedCard(atk, CombatMath.DragonRoarCardId) &&
-                        !HasBuffId(def.PlayerId, CombatMath.DragonRoarDebuffId))
+                        !ContainsBuff(defBuffs, CombatMath.DragonRoarDebuffId))
                         targetPanelDef -= Math.Min(3, targetPanelDef);
-                    var pursuitBadj = BuffAdjOf(def.PlayerId, CombatMath.DamageContext.Skill, 12402, defenderIsMonster, CombatMath.ZhaoHeroId, excludeOneShot: true);
-                    var zhaoAtkAdj = AttackerBuffAdjOf(zhaoId, CombatMath.DamageContext.Skill, excludeOneShot: true);
-                    int pursuitAdjDelta = pursuitBadj.Delta + (pursuitBadj.Immune ? 0 : previewMarkDmgDelta + zhaoAtkAdj.Delta);
+                    var pursuitBadj = BuffAdjOf(def.PlayerId, CombatMath.DamageContext.NormalBattle, 0, defenderIsMonster, attackerHeroId, excludeOneShot: true);
+                    var pursuitAtkAdj = CombatMath.EvaluateAttackerBuffs(atkBuffs, _attackerBuffTable, CombatMath.DamageContext.NormalBattle, excludeOneShot: true);
+                    int pursuitAdjDelta = pursuitBadj.Delta + (pursuitBadj.Immune ? 0 : seaxExtra + previewMarkDmgDelta + pursuitAtkAdj.Delta);
                     pursuitDmg = CombatMath.ZhaoPursuitDamage(zhaoAtk, fox, targetPanelDef, pursuitAdjDelta, pursuitBadj.Immune, pursuitBadj.MaxDamagePerHit);
                     zhaoHasFox = fox > 0;
                     if (zhaoHasFox)
@@ -375,9 +380,10 @@ namespace CombatOddsMod
                     feed.Notes.Add(zhaoLine);
                     sb.Append('\n').Append(C(zhaoLine, zhaoHasFox ? Yellow : Gray));
                 }
-                // 电磁炮(50091)：整场挑战（含怪物反击）结束后消耗 4 充能造成 ceil(面板攻击/2) 伤害，
-                // 独立于单次挥刀击杀率展示，避免把受反击生死影响的战后伤害混入主概率。
-                if (!attackerIsMonster && defenderIsMonster && atkEnergy >= CombatMath.RailgunEnergyCost &&
+                // 电磁炮(50091)：仅在主动挑战怪物（含怪物反击）结束后消耗 4 充能造成 ceil(面板攻击/2) 伤害，
+                // 玩家反击(FightBack)不触发；独立于单次挥刀击杀率展示，避免把受反击生死影响的战后伤害混入主概率。
+                if (!attackerIsMonster && defenderIsMonster && !SafeBool(() => b.FightBack) &&
+                    atkEnergy >= CombatMath.RailgunEnergyCost &&
                     HasRelicOrBuff(atk.PlayerId, CombatMath.RailgunRelicId, CombatMath.RailgunBuffId, atkBuffs))
                 {
                     int atkPanel = PanelAtkOf(atk.PlayerId);
@@ -447,7 +453,11 @@ namespace CombatOddsMod
             }
             if (defHasSoup && !defKnownDie.HasValue)
             {
-                string defSoupNote = "🎲 守方迷幻海鲜汤：防/闪骰仅 1/" + CombatMath.MaxOutcome(defDieOutcomes, defDieFaces);
+                int defSoupMax = CombatMath.MaxOutcome(defDieOutcomes, defDieFaces);
+                int defDodgeSoupMax = CombatMath.MaxOutcome(defDodgeDieOutcomes, baseFaces);
+                string defSoupNote = defSoupMax == defDodgeSoupMax
+                    ? "🎲 守方迷幻海鲜汤：防/闪骰仅 1/" + defSoupMax
+                    : "🎲 守方迷幻海鲜汤：防骰仅 1/" + defSoupMax + "，闪骰仅 1/" + defDodgeSoupMax;
                 feed.Notes.Add(defSoupNote);
                 sb.Append('\n').Append(C(defSoupNote, Yellow));
             }

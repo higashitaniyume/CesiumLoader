@@ -523,5 +523,38 @@ namespace CombatOddsMod
 
             return adj;
         }
+
+        /// <summary>
+        /// 格式化 buff 尾注（如 <c>"  (拿出勇气x2 / 仪礼剑x2)"</c>）：按首次出现顺序合并同名条目并最多展示 2 项。
+        /// </summary>
+        internal static string FormatBuffTail(IReadOnlyList<string> applied)
+        {
+            if (applied == null || applied.Count == 0) return string.Empty;
+            var names = new List<string>(2);
+            var counts = new List<int>(2);
+            for (int i = 0; i < applied.Count; i++)
+            {
+                string item = applied[i];
+                if (string.IsNullOrEmpty(item)) continue;
+                int sp = item.IndexOf(' ');
+                string name = sp > 0 ? item.Substring(0, sp) : item;
+                int existing = names.IndexOf(name);
+                if (existing >= 0)
+                {
+                    counts[existing]++;
+                }
+                else if (names.Count < 2)
+                {
+                    names.Add(name);
+                    counts.Add(1);
+                }
+            }
+            if (names.Count == 0) return string.Empty;
+            for (int i = 0; i < names.Count; i++)
+            {
+                if (counts[i] > 1) names[i] = names[i] + "x" + counts[i];
+            }
+            return "  (" + string.Join(" / ", names.ToArray()) + ")";
+        }
     }
 }

@@ -322,16 +322,18 @@ namespace CombatOddsMod
             return Math.Max(0, fallbackInitDef);
         }
 
+        private static bool ContainsBuff(List<CombatMath.TargetBuff> buffs, int buffId)
+        {
+            if (buffs == null || buffs.Count == 0) return false;
+            for (int i = 0; i < buffs.Count; i++)
+                if (buffs[i].BuffId == buffId) return true;
+            return false;
+        }
+
         private static bool HasBuffId(long unitId, int buffId)
         {
-            try
-            {
-                var buffs = TargetBuffsOf(unitId);
-                for (int i = 0; i < buffs.Count; i++)
-                    if (buffs[i].BuffId == buffId) return true;
-            }
-            catch { }
-            return false;
+            try { return ContainsBuff(TargetBuffsOf(unitId), buffId); }
+            catch { return false; }
         }
 
         private static int CountBuffLayers(List<CombatMath.TargetBuff> buffs, int buffId)
@@ -377,9 +379,7 @@ namespace CombatOddsMod
             }
             catch { }
             var buffs = cachedBuffs ?? TargetBuffsOf(unitId);
-            for (int i = 0; i < buffs.Count; i++)
-                if (buffs[i].BuffId == buffId) return true;
-            return false;
+            return ContainsBuff(buffs, buffId);
         }
 
         /// <summary>

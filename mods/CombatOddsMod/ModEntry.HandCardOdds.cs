@@ -98,11 +98,11 @@ namespace CombatOddsMod
                 bool thorny = CombatMath.HasThornyIgnoreDefense(atkBuffs);
                 int faces = JudgeFaces();
                 bool monsterMarkedVsMoses = BattleRollState.IsMonsterWithMosesMarkAttackingMoses(
-                    handAtkIsMonster, handDefHeroId, HasBuffId(atk.PlayerId, CombatMath.MosesPveFlawBuffId));
+                    handAtkIsMonster, handDefHeroId, ContainsBuff(atkBuffs, CombatMath.MosesPveFlawBuffId));
                 bool mosesVsMarkedMonster = BattleRollState.IsMosesAttackingMonsterWithMosesMark(
-                    handAtkHeroId, handDefIsMonster, HasBuffId(def.PlayerId, CombatMath.MosesPveFlawBuffId));
-                bool atkHasMosesPvpFlaw = HasBuffId(atk.PlayerId, CombatMath.MosesPvpFlawBuffId);
-                bool defHasMosesPvpFlaw = HasBuffId(def.PlayerId, CombatMath.MosesPvpFlawBuffId);
+                    handAtkHeroId, handDefIsMonster, ContainsBuff(defBuffs, CombatMath.MosesPveFlawBuffId));
+                bool atkHasMosesPvpFlaw = ContainsBuff(atkBuffs, CombatMath.MosesPvpFlawBuffId);
+                bool defHasMosesPvpFlaw = ContainsBuff(defBuffs, CombatMath.MosesPvpFlawBuffId);
                 bool atkHasTwinKoi = !handAtkIsMonster && HasRelicOrBuff(atk.PlayerId, CombatMath.TwinKoiRelicId, CombatMath.TwinKoiBuffId, atkBuffs);
                 bool atkHasSoup = !handAtkIsMonster && HasRelicOrBuff(atk.PlayerId, CombatMath.PsychedelicSoupRelicId, CombatMath.PsychedelicSoupBuffId, atkBuffs);
                 bool defHasSoup = !handDefIsMonster && HasRelicOrBuff(def.PlayerId, CombatMath.PsychedelicSoupRelicId, CombatMath.PsychedelicSoupBuffId, defBuffs);
@@ -117,6 +117,9 @@ namespace CombatOddsMod
                 int defDieFaces = defHasMosesPvpFlaw ? Math.Min(faces, 3) : faces;
                 int[] atkDieOutcomes = CombatMath.ResolveJudgeDieOutcomes(faces, atkHasTwinKoi, isAttacking: true, atkHasSoup, atkKnownDie, atkHasMosesPvpFlaw ? 3 : 0);
                 int[] defDieOutcomes = CombatMath.ResolveJudgeDieOutcomes(faces, false, isAttacking: false, defHasSoup, defKnownDie, defHasMosesPvpFlaw ? 3 : 0);
+                int[] defDodgeDieOutcomes = defHasSoup
+                    ? CombatMath.ResolveJudgeDieOutcomes(faces, false, isAttacking: false, true, null, 0)
+                    : null;
                 int aFlat = atk.Atk;
                 int[] aDice = Array.Empty<int>();
                 if (!atkRolled)
@@ -130,12 +133,11 @@ namespace CombatOddsMod
                 else CombatMath.RangeWithOptionalCustomDie(minDef, maxDef, out dFlat, out dDice, defDieFaces, defKnownDie, defDieOutcomes);
                 int previewBaseDef = thorny ? 0 : def.InitDef;
 
-                long zhaoId = 0;
                 int zhaoAtk = 0;
                 int rawFox = 0;
                 bool hasZhaoPursuit = attacking && _cfg.ShowZhaoPursuit &&
                     CombatMath.HasDivineDescent(atkBuffs) &&
-                    FindActiveZhao(out zhaoId, out zhaoAtk, out rawFox);
+                    FindActiveZhao(out _, out zhaoAtk, out rawFox);
                 int fox = 0;
                 int targetPanelDef = 0;
                 int pAdjDelta = 0;
@@ -146,11 +148,11 @@ namespace CombatOddsMod
                     fox = EffectiveFoxLightInBattle(live.battleId, atk, rawFox);
                     targetPanelDef = PanelDefOf(def.PlayerId, SafeInt(() => def.InitDef));
                     if (!atkRolled && CardPointHelper.HasPlayedCard(atk, CombatMath.DragonRoarCardId) &&
-                        !HasBuffId(def.PlayerId, CombatMath.DragonRoarDebuffId))
+                        !ContainsBuff(defBuffs, CombatMath.DragonRoarDebuffId))
                         targetPanelDef -= Math.Min(3, targetPanelDef);
-                    var pAdj = BuffAdjOf(def.PlayerId, CombatMath.DamageContext.Skill, 12402, handDefIsMonster, CombatMath.ZhaoHeroId, excludeOneShot: true);
-                    var zhaoAtkAdj = AttackerBuffAdjOf(zhaoId, CombatMath.DamageContext.Skill, excludeOneShot: true);
-                    pAdjDelta = pAdj.Delta + (pAdj.Immune ? 0 : zhaoAtkAdj.Delta);
+                    var pAdj = BuffAdjOf(def.PlayerId, CombatMath.DamageContext.NormalBattle, 0, handDefIsMonster, handAtkHeroId, excludeOneShot: true);
+                    var pAtkAdj = CombatMath.EvaluateAttackerBuffs(atkBuffs, _attackerBuffTable, CombatMath.DamageContext.NormalBattle, excludeOneShot: true);
+                    pAdjDelta = pAdj.Delta + (pAdj.Immune ? 0 : seaxExtra + pAtkAdj.Delta);
                     pImmune = pAdj.Immune;
                     pMaxDmg = pAdj.MaxDamagePerHit;
                 }
@@ -204,7 +206,7 @@ namespace CombatOddsMod
                                 atkRolled ? atk.Atk : maxAtk,
                                 atkDieFaces,
                                 (atkRolled || monsterMarkedVsMoses) ? null : atkDieOutcomes,
-                                defDieOutcomes, defHasAirbag)
+                                defDodgeDieOutcomes, defHasAirbag)
                             : CombatMath.PreviewCardOdds(attacking, range.Min, range.Max, aFlat, aDice, dFlat, dDice,
                                 hp, handAdjustDelta, adjust.Immune, adjust.MaxDamagePerHit, config.Id, previewBaseDef, powerfulAttackActive,
                                 hasZhaoPursuit, zhaoAtk, fox, cardCost, targetPanelDef, pAdjDelta, pImmune, pMaxDmg,

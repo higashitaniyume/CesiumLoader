@@ -501,7 +501,7 @@ namespace CombatOddsMod
                 + "|" + buffFp + "|" + atkBuffFp + "|" + zhaoKey;
             if (key == _lastSyncedCardOdds) return;
             _lastSyncedCardOdds = key;
-            OnBattleUpdate(new Battle { BattleId = live.battleId, Attacker = a, Defender = d });
+            OnBattleUpdate(new Battle { BattleId = live.battleId, Attacker = a, Defender = d, FightBack = live.fightBack });
         }
 
         private static int _lastOrbitalDiscardCount;
@@ -551,7 +551,7 @@ namespace CombatOddsMod
                         "；轰炸次数 " + count + "；每次伤害 " + damage + "；理论总伤害 " + total +
                         "；随机目标为6格内怪物(由服务器决定)");
                 }
-                else if (skillId == 12402 || skillId == 12902 || skillId == 11403 || skillId == 12702)
+                else if (skillId == 12402 || skillId == 12902 || skillId == 11403 || skillId == 12702 || skillId == 30802)
                 {
                     string label = CombatMath.KnownSkillLabel(skillId);
                     SdkLog.Info("CombatOdds", "[技能识别] " + label + "；释放者=" + playerId);

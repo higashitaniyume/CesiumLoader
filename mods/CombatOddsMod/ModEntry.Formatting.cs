@@ -53,20 +53,8 @@ namespace CombatOddsMod
 
         private static string PctPlain(double p) => (p * 100.0).ToString("0.#") + "%";
 
-        /// <summary>buff 尾注: " (标记x2 / 狂暴)" —— 最多两项, 简短。</summary>
-        private static string BuffTail(List<string> applied)
-        {
-            if (applied == null || applied.Count == 0) return string.Empty;
-            var names = new List<string>();
-            foreach (var a in applied)
-            {
-                // a 形如 "标记 +1" / "狂暴 +1"; 只取名字部分。
-                int sp = a.IndexOf(' ');
-                names.Add(sp > 0 ? a.Substring(0, sp) : a);
-                if (names.Count >= 2) break;
-            }
-            return "  (" + string.Join(" / ", names.ToArray()) + ")";
-        }
+        /// <summary>buff 尾注: " (标记x2 / 狂暴)" —— 合并同名实例，最多两项。</summary>
+        private static string BuffTail(List<string> applied) => CombatMath.FormatBuffTail(applied);
 
         private static readonly Regex _ubb =
             new Regex(@"\[/?(color|size|b|i|u)(=[^\]]*)?\]",
