@@ -2,6 +2,31 @@
 
 欢迎您使用 **CesiumLoader** 模组加载器，衷心感谢您的信任与支持！如果您在游戏或模组加载过程中遇到任何异常、兼容问题或有改进建议，非常欢迎前往 [GitHub Issues](https://github.com/higashitaniyume/CesiumLoader/issues) 反馈，也可以加入企鹅群 **1078464597**（[点击加群](https://qm.qq.com/cgi-bin/qm/qr?k=tYrqev4U2Xr2PPAA4EkILA0NKmP3zgeU&jump_from=webapi&authKey=jHiIqsg0jEV53dBtQ9V3qXohKKHwLDGmfWprcrg7gueM9pU9iz+ST/QHR6d1j3wa)）或 [Discord 频道](https://discord.gg/SZaYSwGX94) 与我们联系交流，我们会认真倾听并尽力协助处理。
 
+## [4.5.4] - 2026-12-19
+
+### SDK 与运行时
+
+- **贴图替换网关容错增强**：`AssetGateway` 对 `ImageConversion.LoadImage` 缺失、`TextureManager` 缓存字段解析失败与单图解码失败改为明确告警；纹理缓存字典支持按类型沿继承链自动回退解析，并新增 `ApplyVisibleLoaderOverrides` 舞台 `GLoader` 直挂能力。
+- **启动期运行时兼容性探针**：新增 `RuntimeCompatibilityProbe` 并在首次进入模组初始化阶段自动执行，检测 `AstralParty.Runtime` 中被第三方工具注入的静态补丁类、共存的第三方模组框架程序集及关键贴图接口缺失，检出异常时输出 `[COMPAT]` 告警并汇总进 `RuntimeDump`。
+- **修复 `Il2CppInteropService` 程序集缓存 TTL 计时**：改用 `DateTime.UtcNow.Ticks` 并仅在重建缓存时更新时间戳，避免 32 位 `TickCount` 回绕及高频查询导致缓存永不过期。
+
+### 内置模组
+
+- `PlayerBehaviorMod`（`1.1.1`）：
+  - 修复同房间连续对局时下一把误继承上一把统计数据的问题：`matchKey` 优先使用服务端 `RoomInfo.info.StartTime`（并兼容观战模式回退）；对局结算后立即清理本地断点缓存文件，无可靠开局时间戳或观战/回放模式下不读写磁盘缓存。
+  - 提前对局会话切换时机并从 `RoomInfo` 预登记英雄/怪物实体，避免开局早期事件与断线重连 `SyncRoomS2C` / 重连缓存 RPC 在场景就绪后被误清空；切局时同步重置 Tab 悬浮窗渲染缓存。
+- `ContentPatcherMod`（`1.1.2`）：
+  - 首次贴图同步输出耗时、成功/失败数量与缓存状态摘要；解码失败的资产自动跳过重复重试，避免轮询空转。
+  - `TextureManager` 缓存持续不可用或被外部绕过时自动启用 `GLoader` 舞台直刷兜底；修复 `DebugLogging: true` 在默认 `Info` 日志级别下被过滤不输出的问题。
+- `GameStallDetectorMod`（`1.0.1`）：
+  - 优化异常堆栈来源归因：优先识别注入到游戏命名空间或全局命名空间的第三方静态补丁帧并归类为 `外来热更补丁(...)`，忽略异步堆栈分隔行，并将 `BattleShowDirector`、`StaticConfigure` 等全局命名空间游戏原版类准确归类为 `游戏本体(...)`。
+- `PvePanelMod`（`0.3.2`）：
+  - 修复右栏筹码刷新次数（`↻N`）在实机对局中不递增的问题（按同一选筹码流程中的不同 `Sn` 判定刷新），并将热键焦点检测的 `Application.isFocused` 隔离为独立 `NoInlining` 调用。
+- `ShopRelicPeekMod`（`1.3.3`）：
+  - 修复按下清空快捷键、离局或热重载配置后旧看板文本缓存未及时清除导致的短时闪回问题。
+- `ActivityLogMod`（`2.4.0`）：卸载时自动退订全部 `GameEvents` 回调并同步启动日志版本号。
+- 统一对齐 `FreeCameraMod`（`2.7.2`）、`TurnClockMod`（`1.4.3`）、`PveWaveForecastMod`（`1.1.1`）、`HubBridgeMod`（`1.0.3`）的模组声明与运行时版本号元数据。
+
 ## [4.5.3] - 2026-12-19
 
 ### 内置模组
