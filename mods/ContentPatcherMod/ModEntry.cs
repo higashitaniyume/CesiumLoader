@@ -12,7 +12,7 @@ using UnityEngine.SceneManagement;
 
 [assembly: ModManifest(
     "Content Patcher",
-    "1.1.1",
+    "1.1.2",
     "CesiumLoader",
     "通用声明式资源补丁引擎：读取内容包目录，统一覆盖 2D 贴图/拼贴、配表文本、音效语音、人物动作图集与 .usm 视频",
     Permissions = ModPermission.ReadGameState | ModPermission.UI | ModPermission.ModifyGameState | ModPermission.FileWrite,
@@ -24,7 +24,7 @@ namespace ContentPatcherMod
     public sealed class ModEntry : ModBase
     {
         public override string Name => "Content Patcher";
-        public override string Version => "1.1.1";
+        public override string Version => "1.1.2";
 
         private TextureApplier _textures;
         private DataApplier _data;
@@ -172,8 +172,12 @@ namespace ContentPatcherMod
 
             if (_settings.DebugLogging)
             {
-                for (int i = 0; i < plan.Count; i++)
-                    Log.Debug($"[Plan #{i}] {plan[i].Pack.Manifest.Id} -> {plan[i].Action} {plan[i].Target} ({plan[i].FromFile})");
+                // 用户显式开启 DebugLogging 时直接以 Info 级别输出，避免默认 logLevel=Info 过滤掉调试信息
+                int limit = Math.Min(plan.Count, 100);
+                for (int i = 0; i < limit; i++)
+                    Log.Info($"[DBG] [Plan #{i}] {plan[i].Pack.Manifest.Id} -> {plan[i].Action} {plan[i].Target} ({plan[i].FromFile})");
+                if (plan.Count > limit)
+                    Log.Info($"[DBG] [Plan] 其余 {plan.Count - limit} 条规则已省略");
             }
 
             count = sorted.Count;
@@ -183,7 +187,7 @@ namespace ContentPatcherMod
         private void ApplyPlan(List<PlannedPatch> plan, int count)
         {
             _data.Install(plan);
-            _textures.Install(plan);
+            _textures.Install(plan, _settings.DebugLogging);
             _audio.AttachGateway();
             _video.Install(plan, _settings.EnableUsmCardVideos);
             _anims.Install(

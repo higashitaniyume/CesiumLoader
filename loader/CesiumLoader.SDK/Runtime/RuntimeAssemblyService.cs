@@ -197,6 +197,24 @@ namespace CesiumLoader.SDK.Runtime
             return FindType(fullName) != null;
         }
 
+        /// <summary>获取指定程序集中可反射到的全部类型完整名列表(诊断用; 未加载返回空列表)。</summary>
+        public static List<string> GetTypeNames(string assemblySimpleName)
+        {
+            var result = new List<string>();
+            var asm = FindAssembly(assemblySimpleName);
+            if (asm == null) return result;
+
+            var index = GetTypeIndex(asm);
+            if (index == null || index.Count == 0) return result;
+
+            foreach (var key in index.Keys)
+            {
+                if (!string.IsNullOrEmpty(key)) result.Add(key);
+            }
+            result.Sort(StringComparer.Ordinal);
+            return result;
+        }
+
         /// <summary>查找所有基类名匹配的类型(诊断用; 较慢, 慎用)。</summary>
         public static List<Type> FindTypesByBaseName(string baseTypeName)
         {

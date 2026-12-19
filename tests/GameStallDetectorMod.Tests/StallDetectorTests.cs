@@ -227,6 +227,42 @@ namespace GameStallDetectorMod.Tests
         }
 
         [Fact]
+        public void StackSuspectClassifier_AttributesForeignRuntimePatchesAndGlobalGameTypesAccurately()
+        {
+            // Unity IL2CPP 冒号格式：GameLogic.BattleLogicPatch 排在正常模组回调之前时，不能跳过它去甩锅给正常模组
+            string il2cppBattleStack =
+                "GameLogic.BattleLogicPatch:BattleStart(Int32, Int64, Boolean)\n" +
+                "GameLogic.BattleLogic:BattleStart(Int32, Int64, Boolean)\n" +
+                "MonsterPathPredictor.Runtime.MonsterPathMod:OnBattleStart(Int32)";
+            Assert.Equal("外来热更补丁(GameLogic.BattleLogicPatch)",
+                StackSuspectClassifier.Classify(il2cppBattleStack));
+
+            // 全局命名空间静态补丁 + (at <...>:0) 尾部
+            Assert.Equal("外来热更补丁(StaticConfigurePatch)",
+                StackSuspectClassifier.Classify("StaticConfigurePatch.OnConfigureLoaded () (at <00000000000000000000000000000000>:0)"));
+
+            // 游戏命名空间下的异步状态机补丁帧
+            Assert.Equal("外来热更补丁(Core.Scene.SceneManagerPatch)",
+                StackSuspectClassifier.Classify("at Core.Scene.SceneManagerPatch+<LoadSceneAsync>d__4.MoveNext ()\nat UnityEngine.MonoBehaviour.StartCoroutine ()"));
+
+            // GameLogic.Api 外来静态入口
+            Assert.Equal("外来热更补丁(GameLogic.Api)",
+                StackSuspectClassifier.Classify("at GameLogic.Api.GetRoomInfo ()"));
+
+            // 忽略异步堆栈分隔线，且把全局命名空间游戏原版类正确归类为游戏本体
+            string separatorAndGlobalGame =
+                "--- End of stack trace from previous location where exception was thrown ---\n" +
+                "at BattleShowDirector.PlayBattle ()\n" +
+                "at StaticConfigure.Load ()";
+            Assert.Equal("游戏本体(BattleShowDirector)",
+                StackSuspectClassifier.Classify(separatorAndGlobalGame));
+
+            // 独立命名空间的正常模组若恰巧有 *Patch 后缀类，不应误判为外来热更补丁
+            Assert.Equal("模组(MyCoolMod.CardPatch)",
+                StackSuspectClassifier.Classify("at MyCoolMod.CardPatch.Apply ()"));
+        }
+
+        [Fact]
         public void ReportPath_PreservesSessionTimestampPidAndProfileSuffix()
         {
             string p1 = StallReportWriter.ResolveReportPath(@"D:\Game\AstralParty_ModLoader\logs\activity-mod-20261207-135426-107260.log");

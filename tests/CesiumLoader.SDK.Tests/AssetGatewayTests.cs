@@ -149,6 +149,29 @@ namespace CesiumLoader.SDK.Tests
             Assert.False(unhandled);
         }
 
+#pragma warning disable CS0169, CS0414, CS0649
+        private sealed class FakeTextureManagerExact
+        {
+            private Dictionary<string, object> _otherCache;
+            private Dictionary<string, object> _cachedTextureDict;
+        }
+
+        private class FakeTextureManagerBase
+        {
+            private Dictionary<string, object> _renamedTextureCache;
+        }
+
+        private sealed class FakeTextureManagerDerived : FakeTextureManagerBase
+        {
+            private Dictionary<int, object> _unrelated;
+        }
+
+        private sealed class FakeTextureManagerEmpty
+        {
+            private string _cachedTextureDict;
+        }
+#pragma warning restore CS0169, CS0414, CS0649
+
         [Fact]
         public void DispatchTextureLoad_ReturnsFalseWhenNotIntercepted()
         {
@@ -156,6 +179,23 @@ namespace CesiumLoader.SDK.Tests
             bool handled = AssetGateway.DispatchTextureLoad("UT_NonExistent", _ => okCalled = true, null);
             Assert.False(handled);
             Assert.False(okCalled);
+        }
+
+        [Fact]
+        public void FindTextureCacheField_PrefersExactNameAndFallsBackByType()
+        {
+            var expectedType = typeof(Dictionary<string, object>);
+
+            var exact = AssetGateway.FindTextureCacheField(typeof(FakeTextureManagerExact), expectedType);
+            Assert.NotNull(exact);
+            Assert.Equal("_cachedTextureDict", exact.Name);
+
+            var fallback = AssetGateway.FindTextureCacheField(typeof(FakeTextureManagerDerived), expectedType);
+            Assert.NotNull(fallback);
+            Assert.Equal("_renamedTextureCache", fallback.Name);
+
+            Assert.Null(AssetGateway.FindTextureCacheField(typeof(FakeTextureManagerEmpty), expectedType));
+            Assert.Null(AssetGateway.FindTextureCacheField(null, expectedType));
         }
     }
 }

@@ -68,6 +68,11 @@ namespace CesiumLoader.SDK.Assets
         private static bool _loadImageHasNonReadable;
         private static FieldInfo _cachedTextureDictField;
         private static MethodInfo _loaderExternalSuccess;
+        private static bool _loggedMissingLoadImage;
+        private static bool _loggedMissingTextureCacheField;
+        private static bool _loggedTextureCacheFieldFallback;
+        private static int _createTextureFailureLogs;
+        private const int MaxCreateTextureFailureLogs = 5;
 
         private static volatile bool _audioMapBuilt;
         private static Dictionary<uint, int> _wwiseIdToConfigId;
@@ -608,15 +613,37 @@ namespace CesiumLoader.SDK.Assets
             _texMethodsResolved = true;
             try
             {
-                var imgConv = RuntimeAssemblyService.FindTypeBySimpleName("ImageConversion");
+                var imgConv = RuntimeAssemblyService.FindType("UnityEngine.ImageConversion")
+                    ?? RuntimeAssemblyService.FindTypeBySimpleName("ImageConversion");
                 if (imgConv != null)
                 {
                     _loadImageMethod = imgConv.GetMethod("LoadImage", new[] { typeof(Texture2D), typeof(byte[]), typeof(bool) })
                         ?? imgConv.GetMethod("LoadImage", new[] { typeof(Texture2D), typeof(byte[]) });
                     _loadImageHasNonReadable = _loadImageMethod != null && _loadImageMethod.GetParameters().Length == 3;
                 }
-                _cachedTextureDictField = typeof(TextureManager).GetField("_cachedTextureDict", BindingFlags.Instance | BindingFlags.NonPublic);
-                _loaderExternalSuccess = typeof(GLoader).GetMethod("onExternalLoadSuccess", BindingFlags.Instance | BindingFlags.NonPublic);
+                if (_loadImageMethod == null && !_loggedMissingLoadImage)
+                {
+                    _loggedMissingLoadImage = true;
+                    SdkLog.Warn(Tag, "未解析到 UnityEngine.ImageConversion.LoadImage，自定义 2D 贴图将无法解码");
+                }
+
+                _cachedTextureDictField = FindTextureCacheField(typeof(TextureManager));
+                if (_cachedTextureDictField == null)
+                {
+                    if (!_loggedMissingTextureCacheField)
+                    {
+                        _loggedMissingTextureCacheField = true;
+                        SdkLog.Warn(Tag, "未找到 TextureManager 纹理缓存字典字段（热更程序集可能被外部补丁改动），将回退至 GLoader 舞台直刷");
+                    }
+                }
+                else if (!string.Equals(_cachedTextureDictField.Name, "_cachedTextureDict", StringComparison.Ordinal)
+                         && !_loggedTextureCacheFieldFallback)
+                {
+                    _loggedTextureCacheFieldFallback = true;
+                    SdkLog.Info(Tag, $"TextureManager 缓存字段已通过类型回退绑定: {_cachedTextureDictField.Name}");
+                }
+
+                _loaderExternalSuccess = typeof(GLoader).GetMethod("onExternalLoadSuccess", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
             }
             catch (Exception ex)
             {
@@ -624,17 +651,100 @@ namespace CesiumLoader.SDK.Assets
             }
         }
 
-        /// <summary>获取游戏 TextureManager 内部缓存字典。</summary>
-        public static Dictionary<string, NTexture> GetTextureCache()
+        /// <summary>在 TextureManager 类型上解析纹理缓存字典字段（优先按名 _cachedTextureDict，失败时按字段类型回退）。</summary>
+        internal static FieldInfo FindTextureCacheField(Type textureManagerType)
         {
+            return FindTextureCacheField(textureManagerType, typeof(Dictionary<string, NTexture>));
+        }
+
+        /// <summary>按字段名优先、字段类型回退的通用纹理缓存字典查找逻辑（便于离线单测）。</summary>
+        internal static FieldInfo FindTextureCacheField(Type textureManagerType, Type expectedCacheType)
+        {
+            if (textureManagerType == null || expectedCacheType == null) return null;
+            const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public;
+            var exact = textureManagerType.GetField("_cachedTextureDict", flags);
+            if (exact != null && expectedCacheType.IsAssignableFrom(exact.FieldType))
+                return exact;
+
+            Type cursor = textureManagerType;
+            int guard = 0;
+            while (cursor != null && guard++ < 8)
+            {
+                var fields = cursor.GetFields(flags | BindingFlags.DeclaredOnly);
+                for (int i = 0; i < fields.Length; i++)
+                {
+                    var field = fields[i];
+                    if (expectedCacheType.IsAssignableFrom(field.FieldType))
+                        return field;
+                }
+                cursor = cursor.BaseType;
+            }
+            return null;
+        }
+
+        /// <summary>当前运行时是否已解析到可用的 2D 贴图解码器（ImageConversion.LoadImage）。</summary>
+        public static bool IsTextureDecoderAvailable
+        {
+            get
+            {
+                EnsureTextureReflection();
+                return _loadImageMethod != null;
+            }
+        }
+
+        /// <summary>当前运行时是否已解析到 TextureManager 纹理缓存字段。</summary>
+        public static bool IsTextureCacheFieldResolved
+        {
+            get
+            {
+                EnsureTextureReflection();
+                return _cachedTextureDictField != null;
+            }
+        }
+
+        /// <summary>获取游戏 TextureManager 内部缓存字典；不可用时输出具体原因。</summary>
+        public static bool TryGetTextureCache(out Dictionary<string, NTexture> cache, out string unavailableReason)
+        {
+            cache = null;
+            unavailableReason = null;
             EnsureTextureReflection();
             try
             {
-                if (!SimpleSingletonProvider<TextureManager>.hasInstance || _cachedTextureDictField == null)
-                    return null;
-                return _cachedTextureDictField.GetValue(SimpleSingletonProvider<TextureManager>.inst) as Dictionary<string, NTexture>;
+                if (_cachedTextureDictField == null)
+                {
+                    unavailableReason = "TextureManager 缺少纹理缓存字典字段";
+                    return false;
+                }
+                if (!SimpleSingletonProvider<TextureManager>.hasInstance)
+                {
+                    unavailableReason = "TextureManager 尚未实例化 (hasInstance=False)";
+                    return false;
+                }
+                var inst = SimpleSingletonProvider<TextureManager>.inst;
+                if (inst == null)
+                {
+                    unavailableReason = "TextureManager.inst 为 null";
+                    return false;
+                }
+                cache = _cachedTextureDictField.GetValue(inst) as Dictionary<string, NTexture>;
+                if (cache == null)
+                {
+                    unavailableReason = $"TextureManager.{_cachedTextureDictField.Name} 为 null 或类型不匹配";
+                    return false;
+                }
+                return true;
             }
-            catch { return null; }
+            catch (Exception ex)
+            {
+                unavailableReason = "读取 TextureManager 缓存异常: " + ex.Message;
+                return false;
+            }
+        }
+
+        /// <summary>获取游戏 TextureManager 内部缓存字典。</summary>
+        public static Dictionary<string, NTexture> GetTextureCache()
+        {
+            return TryGetTextureCache(out var cache, out _) ? cache : null;
         }
 
         /// <summary>向 TextureManager 缓存注入自定义 NTexture。</summary>
@@ -744,6 +854,82 @@ namespace CesiumLoader.SDK.Assets
             }
         }
 
+        /// <summary>
+        /// 直接将自定义纹理映射覆盖到当前舞台上已命中目标 URL 的可见 FairyGUI GLoader。
+        /// 即使 TextureManager 缓存不可用或被第三方补丁绕过，依然能直接生效；
+        /// 纹理已一致时仅做引用比对，无额外写入开销。
+        /// </summary>
+        public static int ApplyVisibleLoaderOverrides(IDictionary<string, NTexture> textureOverrides)
+        {
+            if (textureOverrides == null || textureOverrides.Count == 0) return 0;
+            EnsureTextureReflection();
+            try
+            {
+                var root = GRoot.inst;
+                if (root == null) return 0;
+                return ApplyOverridesRecursive(root, textureOverrides, 0);
+            }
+            catch
+            {
+                return 0;
+            }
+        }
+
+        private static int ApplyOverridesRecursive(
+            GObject node,
+            IDictionary<string, NTexture> textureOverrides,
+            int depth)
+        {
+            if (node == null || node.isDisposed || depth > 24) return 0;
+            int applied = 0;
+
+            if (node is GLoader loader)
+            {
+                string url = loader.url;
+                if (!string.IsNullOrEmpty(url)
+                    && !(url.Length >= 5 && (url[0] == 'u' || url[0] == 'U') && url.StartsWith("ui://", StringComparison.OrdinalIgnoreCase))
+                    && textureOverrides.TryGetValue(url, out var target)
+                    && target != null
+                    && !target.disposed
+                    && !ReferenceEquals(loader.texture, target))
+                {
+                    if (_loaderExternalSuccess != null)
+                    {
+                        loader.ClearContent();
+                        target.AddRef();
+                        try
+                        {
+                            _loaderExternalSuccess.Invoke(loader, new object[] { target });
+                            if (ReferenceEquals(loader.texture, target)) applied++;
+                            else target.ReleaseRef();
+                        }
+                        catch
+                        {
+                            if (!ReferenceEquals(loader.texture, target)) target.ReleaseRef();
+                        }
+                    }
+                    else
+                    {
+                        try
+                        {
+                            loader.texture = target;
+                            applied++;
+                        }
+                        catch { }
+                    }
+                }
+            }
+
+            if (node is GComponent comp)
+            {
+                int count = comp.numChildren;
+                for (int i = 0; i < count; i++)
+                    applied += ApplyOverridesRecursive(comp.GetChildAt(i), textureOverrides, depth + 1);
+            }
+
+            return applied;
+        }
+
         /// <summary>从图片字节流创建 NTexture（默认 DestroyMethod.None）。</summary>
         public static NTexture CreateNTexture(byte[] imageBytes, string assetKey, bool readable = false)
         {
@@ -787,6 +973,7 @@ namespace CesiumLoader.SDK.Assets
                 bool ok = (bool)_loadImageMethod.Invoke(null, args);
                 if (!ok)
                 {
+                    LogCreateTextureFailure(assetKey, $"ImageConversion.LoadImage 返回 false (bytes={imageBytes.Length}, header={FormatHeaderHex(imageBytes)})");
                     UnityCall.DestroyObject(tex);
                     return null;
                 }
@@ -799,11 +986,41 @@ namespace CesiumLoader.SDK.Assets
                 nTex.destroyMethod = DestroyMethod.None;
                 return nTex;
             }
-            catch
+            catch (Exception ex)
             {
+                Exception inner = ex is TargetInvocationException tie && tie.InnerException != null ? tie.InnerException : ex;
+                LogCreateTextureFailure(assetKey, $"{inner.GetType().Name}: {inner.Message}");
                 UnityCall.DestroyObject(tex);
                 return null;
             }
+        }
+
+        private static void LogCreateTextureFailure(string assetKey, string detail)
+        {
+            int count = Interlocked.Increment(ref _createTextureFailureLogs);
+            if (count <= MaxCreateTextureFailureLogs)
+            {
+                SdkLog.Warn(Tag, $"解码自定义贴图失败 ({assetKey}): {detail}");
+            }
+            else if (count == MaxCreateTextureFailureLogs + 1)
+            {
+                SdkLog.Warn(Tag, "解码自定义贴图失败次数较多，后续同类错误已折叠");
+            }
+        }
+
+        private static string FormatHeaderHex(byte[] data)
+        {
+            if (data == null || data.Length == 0) return "(empty)";
+            int n = Math.Min(8, data.Length);
+            char[] hex = new char[n * 2];
+            const string digits = "0123456789ABCDEF";
+            for (int i = 0; i < n; i++)
+            {
+                byte b = data[i];
+                hex[i * 2] = digits[b >> 4];
+                hex[i * 2 + 1] = digits[b & 0xF];
+            }
+            return new string(hex);
         }
 
         private static void TryCompressAndFinalize(Texture2D tex)

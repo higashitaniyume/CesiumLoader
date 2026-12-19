@@ -272,5 +272,124 @@ namespace CesiumLoader.SDK.Tests
             Assert.NotEmpty(names);
             Assert.Contains("CesiumLoader.SDK", names);
         }
+
+        [Fact]
+        public void RuntimeAssemblyService_GetTypeNames_ListsLoadedAssemblyTypesSafely()
+        {
+            var types = RuntimeAssemblyService.GetTypeNames("CesiumLoader.SDK");
+
+            Assert.NotEmpty(types);
+            Assert.Contains("CesiumLoader.SDK.Diagnostics.RuntimeCompatibilityProbe", types);
+            Assert.Empty(RuntimeAssemblyService.GetTypeNames("No.Such.Assembly"));
+        }
+
+        // =====================================================================
+        // RuntimeCompatibilityProbe(外来热更补丁 / 共存框架 / 核心接口检测)
+        // =====================================================================
+
+        [Fact]
+        public void RuntimeCompatibilityProbe_ReportsCleanOnVanillaEnvironment()
+        {
+            var assemblies = new[]
+            {
+                "AstralParty.Runtime",
+                "CesiumLoader.SDK",
+                "ContentPatcherMod",
+                "UnityEngine.CoreModule",
+                "UnityEngine.ImageConversionModule"
+            };
+            var runtimeTypes = new[]
+            {
+                "Core.Scene.SceneManager",
+                "GameLogic.BattleLogic",
+                "Tools.TextureManager",
+                "__CesiumAssetHooks",
+                "CesiumLoader.SDK.Assets.AssetGateway"
+            };
+
+            var report = RuntimeCompatibilityProbe.Analyze(
+                assemblies,
+                runtimeTypes,
+                textureDecoderAvailable: true,
+                textureCacheFieldResolved: true);
+
+            Assert.False(report.HasIssues);
+            Assert.Empty(report.ForeignRuntimePatchTypes);
+            Assert.Empty(report.ForeignFrameworkAssemblies);
+            Assert.Empty(report.RuntimeIntegrityWarnings);
+            Assert.Empty(report.BuildWarningLines());
+        }
+
+        [Fact]
+        public void RuntimeCompatibilityProbe_DetectsForeignRuntimePatchesFrameworksAndIntegrityGaps()
+        {
+            var assemblies = new[]
+            {
+                "AstralParty.Runtime",
+                "CesiumLoader.SDK",
+                "BepInEx.Core",
+                "0Harmony",
+                "XingShu.Runtime"
+            };
+            var runtimeTypes = new[]
+            {
+                "__CesiumAssetHooks",
+                "Core.Scene.SceneManagerPatch",
+                "Core.Scene.SceneManagerPatch+<LoadScene>d__1",
+                "StaticConfigurePatch",
+                "GameLogic.BattleLogicPatch",
+                "GameLogic.Api",
+                "Tools.TextureManager"
+            };
+
+            var report = RuntimeCompatibilityProbe.Analyze(
+                assemblies,
+                runtimeTypes,
+                textureDecoderAvailable: false,
+                textureCacheFieldResolved: false);
+
+            Assert.True(report.HasIssues);
+            Assert.Equal(
+                new[]
+                {
+                    "Core.Scene.SceneManagerPatch",
+                    "GameLogic.Api",
+                    "GameLogic.BattleLogicPatch",
+                    "StaticConfigurePatch"
+                },
+                report.ForeignRuntimePatchTypes.ToArray());
+            Assert.Equal(
+                new[] { "0Harmony", "BepInEx.Core", "XingShu.Runtime" },
+                report.ForeignFrameworkAssemblies.ToArray());
+            Assert.Equal(2, report.RuntimeIntegrityWarnings.Count);
+
+            var warnings = report.BuildWarningLines();
+            Assert.Equal(4, warnings.Count);
+            Assert.Contains(warnings, w => w.Contains("StaticConfigurePatch") && w.Contains("GameLogic.BattleLogicPatch"));
+            Assert.Contains(warnings, w => w.Contains("BepInEx.Core") && w.Contains("0Harmony"));
+            Assert.Contains(warnings, w => w.Contains("ImageConversion.LoadImage"));
+            Assert.Contains(warnings, w => w.Contains("TextureManager"));
+        }
+
+        [Fact]
+        public void RuntimeDump_RendersCompatibilityWarningsWhenPresent()
+        {
+            var dump = new RuntimeDump
+            {
+                CapturedUtc = DateTime.UtcNow.ToString("o"),
+                SdkVersion = SdkVersion.Current,
+                CompatibilityWarnings = new List<string> { "检测到外来补丁: StaticConfigurePatch" }
+            };
+
+            string text = dump.ToText();
+            Assert.Contains("兼容性告警", text);
+            Assert.Contains("StaticConfigurePatch", text);
+
+            string json = dump.ToJson();
+            Assert.True(CesiumJson.TryDeserialize(json, out object parsed));
+            var map = parsed as Dictionary<string, object>;
+            Assert.NotNull(map);
+            Assert.True(map.ContainsKey("CompatibilityWarnings"));
+        }
     }
 }

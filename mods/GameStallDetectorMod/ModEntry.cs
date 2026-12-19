@@ -51,7 +51,7 @@ namespace GameStallDetectorMod
 
         public override string Name => "游戏卡死监测";
 
-        public override string Version => "1.0.0";
+        public override string Version => "1.0.1";
 
         public override void OnInitialize()
         {

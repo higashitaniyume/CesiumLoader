@@ -96,6 +96,18 @@ namespace CesiumLoader.SDK.Diagnostics
 
             try
             {
+                var compat = RuntimeCompatibilityProbe.LatestReport
+                    ?? (dump.RuntimeAssemblyLoaded ? RuntimeCompatibilityProbe.RunOnce() : null);
+                if (compat != null)
+                {
+                    var warnings = compat.BuildWarningLines();
+                    for (int i = 0; i < warnings.Count; i++) dump.CompatibilityWarnings.Add(warnings[i]);
+                }
+            }
+            catch { }
+
+            try
+            {
                 var mods = ModRegistry.All;
                 dump.ModCount = mods.Count;
                 for (int i = 0; i < mods.Count; i++) dump.Mods.Add(mods[i].ToString());

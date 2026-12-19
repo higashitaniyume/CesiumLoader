@@ -5,6 +5,7 @@ using System.Threading;
 using Cysharp.Threading.Tasks;
 using UnityEngine.SceneManagement;
 using CesiumLoader.SDK.Configuration;
+using CesiumLoader.SDK.Diagnostics;
 using CesiumLoader.SDK.Internals;
 using CesiumLoader.SDK.Logging;
 using CesiumLoader.SDK.Networking;
@@ -196,6 +197,9 @@ namespace CesiumLoader.SDK.Mods
                 BootCoordinator.MarkModInitialized(bootId);
                 return;
             }
+
+            // 首次进入模组初始化阶段时执行一次运行时兼容性探针（检测外来静态补丁 / 共存框架 / 关键反射接口）
+            RuntimeCompatibilityProbe.RunOnce();
 
             // ---- OnInitialize: 主线程 ----
             if (ctx != null) ctx.State = ModLifecycleState.Initializing;

@@ -131,8 +131,8 @@ namespace CesiumLoader.SDK.Runtime
         private static readonly Dictionary<string, IntPtr> _assemblyCache =
             new Dictionary<string, IntPtr>(StringComparer.OrdinalIgnoreCase);
         private static int _cacheStamp;
-        private static int _cacheTick;
-        private const int CacheTtlMs = 10000;
+        private static long _cacheBuiltUtcTicks;
+        private static readonly long CacheTtlTicks = TimeSpan.FromSeconds(10).Ticks;
 
         [ThreadStatic] private static bool _attachedByUs;
 
@@ -332,9 +332,12 @@ namespace CesiumLoader.SDK.Runtime
 
                 lock (_lock)
                 {
-                    if (_cacheTick != 0 && Environment.TickCount - _cacheTick > CacheTtlMs)
+                    long nowTicks = DateTime.UtcNow.Ticks;
+                    if (_cacheBuiltUtcTicks != 0 && (nowTicks - _cacheBuiltUtcTicks) > CacheTtlTicks)
+                    {
                         _assemblyCache.Clear();
-                    _cacheTick = Environment.TickCount;
+                        _cacheBuiltUtcTicks = 0;
+                    }
 
                     IntPtr cached;
                     if (_assemblyCache.TryGetValue(imageName, out cached)) return cached;
@@ -345,6 +348,8 @@ namespace CesiumLoader.SDK.Runtime
                     IntPtr count;
                     IntPtr array = t.DomainGetAssemblies(domain, out count);
                     if (array == IntPtr.Zero) { SetError("FindAssembly", "domain_get_assemblies 返回空"); return IntPtr.Zero; }
+
+                    if (_cacheBuiltUtcTicks == 0) _cacheBuiltUtcTicks = nowTicks;
 
                     long n = count.ToInt64();
                     for (long i = 0; i < n; i++)
@@ -593,7 +598,7 @@ namespace CesiumLoader.SDK.Runtime
             lock (_lock)
             {
                 _assemblyCache.Clear();
-                _cacheTick = 0;
+                _cacheBuiltUtcTicks = 0;
                 _cacheStamp++;
             }
         }

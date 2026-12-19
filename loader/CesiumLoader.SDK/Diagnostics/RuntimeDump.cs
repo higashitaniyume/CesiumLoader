@@ -103,6 +103,9 @@ namespace CesiumLoader.SDK.Diagnostics
         /// <summary>已加载程序集名(截断到前 80 个)。</summary>
         public List<string> Assemblies = new List<string>();
 
+        /// <summary>运行时兼容性告警(检测外来静态补丁、共存框架或关键接口缺失)。</summary>
+        public List<string> CompatibilityWarnings = new List<string>();
+
         /// <summary>多行文本。</summary>
         public string ToText()
         {
@@ -124,6 +127,11 @@ namespace CesiumLoader.SDK.Diagnostics
             sb.AppendLine("IL2CPP         : 就绪=" + Il2CppAvailable + " 线程已挂接=" + Il2CppAttached);
             sb.AppendLine("IL2CPP 明细    : " + (Il2CppDetail ?? "(未采集)"));
             sb.AppendLine("HybridCLR      : AstralParty.Runtime 已加载=" + RuntimeAssemblyLoaded);
+            if (CompatibilityWarnings != null && CompatibilityWarnings.Count > 0)
+            {
+                sb.AppendLine("兼容性告警     : " + CompatibilityWarnings.Count + " 条");
+                for (int i = 0; i < CompatibilityWarnings.Count; i++) sb.AppendLine("  ! " + CompatibilityWarnings[i]);
+            }
             sb.AppendLine("已注册 Mod     : " + ModCount + " 个");
             for (int i = 0; i < Mods.Count; i++) sb.AppendLine("  - " + Mods[i]);
             return sb.ToString();

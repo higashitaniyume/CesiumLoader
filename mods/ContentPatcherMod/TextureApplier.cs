@@ -33,11 +33,20 @@ namespace ContentPatcherMod
         private readonly Dictionary<string, LoadRule> _loads = new Dictionary<string, LoadRule>(StringComparer.Ordinal);
         private readonly Dictionary<string, List<EditRule>> _edits = new Dictionary<string, List<EditRule>>(StringComparer.Ordinal);
         private readonly Dictionary<string, NTexture> _composited = new Dictionary<string, NTexture>(StringComparer.Ordinal);
+        private readonly Dictionary<string, NTexture> _activeTextures = new Dictionary<string, NTexture>(StringComparer.Ordinal);
+        private readonly HashSet<string> _failedLoadKeys = new HashSet<string>(StringComparer.Ordinal);
         private readonly HashSet<string> _editingInFlight = new HashSet<string>(StringComparer.Ordinal);
         private readonly List<NTexture> _ownedTextures = new List<NTexture>();
         private readonly List<Texture2D> _ownedUnityTextures = new List<Texture2D>();
         private readonly HashSet<string> _refreshedKeysScratch = new HashSet<string>(StringComparer.Ordinal);
         private readonly ModLogger _log;
+
+        private const int CacheFallbackMissThreshold = 3;
+        private bool _debugLogging;
+        private bool _loggedInitialSyncSummary;
+        private bool _loggedCacheUnavailable;
+        private bool _loggedStageDirectOverride;
+        private int _cacheMissStreak;
 
         private IDisposable _subPre;
         private IDisposable _subPost;
@@ -47,9 +56,10 @@ namespace ContentPatcherMod
             _log = log;
         }
 
-        public void Install(IList<PlannedPatch> plan)
+        public void Install(IList<PlannedPatch> plan, bool debugLogging = false)
         {
             Dispose();
+            _debugLogging = debugLogging;
 
             for (int i = 0; i < plan.Count; i++)
             {
@@ -79,7 +89,7 @@ namespace ContentPatcherMod
             _subPost = AssetGateway.AddTexturePostProcessor(OnAfterTextureLoaded);
 
             // 预注入 Load 纹理（保证 Windows 端 TextureManager.AsyncLoad 直接命中缓存）
-            SyncCache();
+            SyncCache(isInitial: true);
             // 预触发 EditImage 纹理合成（仅针对配置了局部修改的少数键）
             foreach (var key in _edits.Keys)
             {
@@ -90,19 +100,57 @@ namespace ContentPatcherMod
             _log.Info($"TextureApplier 就绪: {_loads.Count} 项 Load, {_edits.Count} 项 EditImage");
         }
 
-        /// <summary>在 TextureManager 被游戏清空（如切场景）后，按需重新把自定义纹理挂回缓存，并仅刷新实际发生变更的 Key。</summary>
-        public void SyncCache()
+        /// <summary>
+        /// 在 TextureManager 被游戏清空（如切场景）后，按需重新把自定义纹理挂回缓存，并仅刷新实际发生变更的 Key；
+        /// 若 TextureManager 缓存持续不可用或被第三方补丁绕过，自动回退为对可见 GLoader 舞台直刷。
+        /// </summary>
+        public void SyncCache(bool isInitial = false)
         {
             if (_loads.Count == 0 && _composited.Count == 0) return;
 
-            var cache = AssetGateway.GetTextureCache();
-            if (cache == null) return;
+            bool cacheReady = AssetGateway.TryGetTextureCache(out var cache, out string cacheReason);
+            if (!cacheReady || cache == null)
+            {
+                _cacheMissStreak++;
+                if (isInitial)
+                {
+                    if (_debugLogging)
+                        _log.Info($"[DBG] TextureApplier 初始化时纹理缓存暂不可用 ({cacheReason})，将等待后续同步或回退舞台直刷");
+                    return;
+                }
 
+                if (_cacheMissStreak < CacheFallbackMissThreshold)
+                    return;
+
+                if (!_loggedCacheUnavailable)
+                {
+                    _loggedCacheUnavailable = true;
+                    _log.Warn($"TextureManager 纹理缓存持续不可用 ({cacheReason})，已切换至 GLoader 舞台直刷兜底");
+                }
+
+                long fallbackStartTicks = DateTime.UtcNow.Ticks;
+                EnsureLoadTexturesBuilt();
+                EmitInitialSyncSummaryIfNeeded(cacheAvailable: false, fallbackStartTicks);
+
+                int fallbackApplied = AssetGateway.ApplyVisibleLoaderOverrides(_activeTextures);
+                if (fallbackApplied > 0 && _debugLogging)
+                    _log.Info($"[DBG] TextureApplier 舞台直刷兜底已替换 {fallbackApplied} 个可见 GLoader");
+                return;
+            }
+
+            _cacheMissStreak = 0;
+            long startTicks = DateTime.UtcNow.Ticks;
             _refreshedKeysScratch.Clear();
             foreach (var kv in _loads)
             {
+                if (_failedLoadKeys.Contains(kv.Key)) continue;
                 var nTex = GetOrBuildLoadTexture(kv.Value);
-                if (nTex == null) continue;
+                if (nTex == null)
+                {
+                    _failedLoadKeys.Add(kv.Key);
+                    continue;
+                }
+                _activeTextures[kv.Key] = nTex;
                 if (cache.TryGetValue(kv.Key, out var existing) && ReferenceEquals(existing, nTex))
                     continue;
                 if (AssetGateway.InjectTextureCache(kv.Key, nTex))
@@ -112,6 +160,7 @@ namespace ContentPatcherMod
             foreach (var kv in _composited)
             {
                 if (kv.Value == null || kv.Value.disposed) continue;
+                _activeTextures[kv.Key] = kv.Value;
                 if (!cache.TryGetValue(kv.Key, out var existing) || !ReferenceEquals(existing, kv.Value))
                 {
                     if (AssetGateway.InjectTextureCache(kv.Key, kv.Value))
@@ -123,6 +172,72 @@ namespace ContentPatcherMod
             {
                 AssetGateway.RefreshVisibleLoaders(_refreshedKeysScratch, reloadIfUncached: false);
                 _refreshedKeysScratch.Clear();
+            }
+
+            // 防外部补丁绕过 _cachedTextureDict 直接加载原图：若可见 GLoader 仍显示原纹理，直接接管覆盖
+            if (_activeTextures.Count > 0)
+            {
+                int directReplaced = AssetGateway.ApplyVisibleLoaderOverrides(_activeTextures);
+                if (directReplaced > 0)
+                {
+                    if (!_loggedStageDirectOverride)
+                    {
+                        _loggedStageDirectOverride = true;
+                        _log.Info($"TextureApplier 舞台直刷兜底已接管 {directReplaced} 个可见 GLoader（可能存在晚绑定或外部补丁绕过纹理缓存）");
+                    }
+                    else if (_debugLogging)
+                    {
+                        _log.Info($"[DBG] TextureApplier 舞台直刷覆盖 {directReplaced} 个可见 GLoader");
+                    }
+                }
+            }
+
+            EmitInitialSyncSummaryIfNeeded(cacheAvailable: true, startTicks);
+        }
+
+        private void EnsureLoadTexturesBuilt()
+        {
+            foreach (var kv in _loads)
+            {
+                if (_failedLoadKeys.Contains(kv.Key)) continue;
+                var nTex = GetOrBuildLoadTexture(kv.Value);
+                if (nTex == null)
+                {
+                    _failedLoadKeys.Add(kv.Key);
+                    continue;
+                }
+                _activeTextures[kv.Key] = nTex;
+            }
+            foreach (var kv in _composited)
+            {
+                if (kv.Value != null && !kv.Value.disposed)
+                    _activeTextures[kv.Key] = kv.Value;
+            }
+        }
+
+        private void EmitInitialSyncSummaryIfNeeded(bool cacheAvailable, long startTicks)
+        {
+            if (_loggedInitialSyncSummary || _loads.Count == 0) return;
+            _loggedInitialSyncSummary = true;
+            long elapsedMs = Math.Max(0L, (DateTime.UtcNow.Ticks - startTicks) / TimeSpan.TicksPerMillisecond);
+            int loadedCount = 0;
+            foreach (var kv in _loads)
+            {
+                if (kv.Value.CachedTexture != null && !kv.Value.CachedTexture.disposed)
+                    loadedCount++;
+            }
+
+            if (loadedCount == 0)
+            {
+                _log.Warn($"TextureApplier 首次贴图同步失败: 0/{_loads.Count} 项成功 (失败 {_failedLoadKeys.Count} 项, 缓存={cacheAvailable}, 耗时 {elapsedMs}ms)，请检查上方 [ASSETS] 警告");
+            }
+            else if (_failedLoadKeys.Count > 0 || _debugLogging || !cacheAvailable)
+            {
+                _log.Info($"TextureApplier 首次贴图同步完成: {loadedCount}/{_loads.Count} 项生效 (失败 {_failedLoadKeys.Count} 项, 缓存={cacheAvailable}, 耗时 {elapsedMs}ms)");
+            }
+            else
+            {
+                _log.Info($"TextureApplier 首次贴图同步完成: {loadedCount}/{_loads.Count} 项生效 (缓存=True, 耗时 {elapsedMs}ms)");
             }
         }
 
@@ -137,15 +252,17 @@ namespace ContentPatcherMod
                 return true;
             }
 
-            if (_loads.TryGetValue(ctx.Url, out var rule))
+            if (_loads.TryGetValue(ctx.Url, out var rule) && !_failedLoadKeys.Contains(ctx.Url))
             {
                 var nTex = GetOrBuildLoadTexture(rule);
                 if (nTex != null)
                 {
+                    _activeTextures[ctx.Url] = nTex;
                     ctx.ResultNTexture = nTex;
                     ctx.Handled = true;
                     return true;
                 }
+                _failedLoadKeys.Add(ctx.Url);
             }
             return false;
         }
@@ -379,7 +496,13 @@ namespace ContentPatcherMod
             _loads.Clear();
             _edits.Clear();
             _composited.Clear();
+            _activeTextures.Clear();
+            _failedLoadKeys.Clear();
             _editingInFlight.Clear();
+            _loggedInitialSyncSummary = false;
+            _loggedCacheUnavailable = false;
+            _loggedStageDirectOverride = false;
+            _cacheMissStreak = 0;
 
             for (int i = 0; i < _ownedTextures.Count; i++)
             {
