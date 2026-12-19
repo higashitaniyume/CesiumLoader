@@ -63,6 +63,48 @@ namespace CombatOddsMod
         /// <summary>森秋幻境建筑/卡牌【开花仙人球】赋予攻方的【多刺】buff id（下次攻击无视防御方防御力，防御骰仍生效）。</summary>
         public const int ThornyBuffId = 8000501;
 
+        /// <summary>樱羽艾玛(308) PVE 主动技能【可能性】选到战斗牌时赋予目标的【拿出勇气】buff id（攻+2已并入面板，造成伤害+1）。</summary>
+        public const int EmmaCourageBuffId = 3080101;
+
+        /// <summary>筹码【仪礼剑】(50100) 的 buff id（累计增加造成伤害；获得时进度即 1，每次被击倒进度 +1）。</summary>
+        public const int CeremonialSwordBuffId = 5010001;
+
+        /// <summary>筹码【甜点旗帜】(50102) 的 buff id（使用巧克力蛋糕后每层使自身造成伤害 +1）。</summary>
+        public const int DessertFlagBuffId = 5010201;
+
+        /// <summary>潘大猛(110) PVP 被动【有好有坏】的 buff id（受到伤害 +1，STRBuff 描述为空）。</summary>
+        public const int PandaVulnerableBuffId = 1101101;
+
+        /// <summary>邦妮(127)专属事件【隐匿调查】(Event#12705)赋予的【隐匿】buff id（主动挑战怪物时，增加目标标记层数的攻击力，全队均可获得）。</summary>
+        public const int BonnieStealthBuffId = 1270202;
+
+        /// <summary>果冻大法师(1078) 被动【法术反制】的 buff id（战斗外受到伤害 -3）。</summary>
+        public const int SpellCounterBuffId = 10781201;
+
+        /// <summary>筹码【迷幻海鲜汤】的筹码与 buff id（战斗骰点只会是 1 或 6）。</summary>
+        public const int PsychedelicSoupRelicId = 50057;
+        public const int PsychedelicSoupBuffId = 5005701;
+
+        /// <summary>筹码【交错双鲤】的筹码与 buff id（攻击骰点只会是 6，且无法被反击）。</summary>
+        public const int TwinKoiRelicId = 50059;
+        public const int TwinKoiBuffId = 5005901;
+
+        /// <summary>筹码【安全气囊】的筹码、buff id 与触发充能消耗（受到 ≥ 当前生命值伤害时消耗 6 充能归零）。</summary>
+        public const int AirbagRelicId = 50086;
+        public const int AirbagBuffId = 5008601;
+        public const int AirbagEnergyCost = 6;
+
+        /// <summary>筹码【电磁炮】的筹码、buff id 与触发充能消耗（挑战怪物后消耗 4 充能造成 ceil(面板攻击/2) 伤害）。</summary>
+        public const int RailgunRelicId = 50091;
+        public const int RailgunBuffId = 5009101;
+        public const int RailgunEnergyCost = 4;
+
+        /// <summary>【金鳞】buff id（毒牙 10011 移除最多 2 层，每层提供 1 点防）。</summary>
+        public const int GoldenScaleBuffId = 10271101;
+
+        /// <summary>【觉醒】buff id（撕咬 10012 获得 1 层后，按觉醒层数最多 +4 攻）。</summary>
+        public const int AwakeningBuffId = 1261201;
+
         /// <summary>战斗牌【龙之咆哮】施加给防守方的 -3 防御 debuff id。</summary>
         public const int DragonRoarDebuffId = 1261203;
 
@@ -109,6 +151,69 @@ namespace CombatOddsMod
 
             min = lo;
             return dist;
+        }
+
+        /// <summary>
+        /// 解析单颗判定骰的离散等概率可能点数；返回 null 表示沿用标准连续 1..cap 分布。
+        /// 优先级：摩西 PVE 破绽固定点数 → 摩西 PVP 破绽上限截断 → 交错双鲤(攻击必出上限) → 迷幻海鲜汤(仅 1 或上限)。
+        /// </summary>
+        public static int[] ResolveJudgeDieOutcomes(int judgeFaces, bool hasTwinKoi, bool isAttacking,
+            bool hasPsychedelicSoup, int? fixedPoint = null, int maxCap = 0)
+        {
+            if (judgeFaces <= 0) judgeFaces = DefaultJudgeDiceFaces;
+            if (fixedPoint.HasValue)
+                return new[] { Math.Max(0, fixedPoint.Value) };
+            int cap = maxCap > 0 ? Math.Min(judgeFaces, maxCap) : judgeFaces;
+            if (isAttacking && hasTwinKoi)
+                return new[] { Math.Min(judgeFaces, cap) };
+            if (hasPsychedelicSoup)
+                return new[] { Math.Min(1, cap), Math.Min(judgeFaces, cap) };
+            return null;
+        }
+
+        /// <summary>
+        /// 在标准骰池基础上再卷积一颗自定义离散等概率骰子（如迷幻海鲜汤 {1, 6} 或交错双鲤 {6}）。
+        /// customDieOutcomes 为 null/空时直接复用 <see cref="Distribution"/>，零额外开销。
+        /// </summary>
+        public static double[] DistributionWithCustomDie(int flat, IReadOnlyList<int> diceFaces,
+            int[] customDieOutcomes, out int min)
+        {
+            if (customDieOutcomes == null || customDieOutcomes.Length == 0)
+                return Distribution(flat, diceFaces, out min);
+            if (customDieOutcomes.Length == 1)
+                return Distribution(flat + customDieOutcomes[0], diceFaces, out min);
+
+            int baseMin;
+            var baseDist = Distribution(flat, diceFaces, out baseMin);
+            int dieMin = customDieOutcomes[0];
+            int dieMax = customDieOutcomes[0];
+            for (int k = 1; k < customDieOutcomes.Length; k++)
+            {
+                if (customDieOutcomes[k] < dieMin) dieMin = customDieOutcomes[k];
+                if (customDieOutcomes[k] > dieMax) dieMax = customDieOutcomes[k];
+            }
+
+            var next = new double[baseDist.Length + (dieMax - dieMin)];
+            double per = 1.0 / customDieOutcomes.Length;
+            for (int i = 0; i < baseDist.Length; i++)
+            {
+                double p = baseDist[i];
+                if (p == 0.0) continue;
+                for (int k = 0; k < customDieOutcomes.Length; k++)
+                    next[i + (customDieOutcomes[k] - dieMin)] += p * per;
+            }
+            min = baseMin + dieMin;
+            return next;
+        }
+
+        /// <summary>取出离散骰面的最大值；为 null/空时返回默认上限。</summary>
+        public static int MaxOutcome(int[] outcomes, int fallbackMax)
+        {
+            if (outcomes == null || outcomes.Length == 0) return fallbackMax;
+            int best = outcomes[0];
+            for (int i = 1; i < outcomes.Length; i++)
+                if (outcomes[i] > best) best = outcomes[i];
+            return best;
         }
 
         // =====================================================================
@@ -223,10 +328,10 @@ namespace CombatOddsMod
         ///   默认基线 max(1,Atk-Def)；无特殊效果时，1 血目标选择防御必被击倒。
         /// maxDamage 为单次受伤上限(0 = 无上限)，例如宝藏桶"每次最多受到1点伤害"。
         /// </summary>
-        public static DefendResult Defend(int finalAttack, int defenderHp, int defenseFlat, IReadOnlyList<int> defenseDice, int minChip = 1, int damageAdjust = 0, bool immune = false, int maxDamage = 0)
+        public static DefendResult Defend(int finalAttack, int defenderHp, int defenseFlat, IReadOnlyList<int> defenseDice, int minChip = 1, int damageAdjust = 0, bool immune = false, int maxDamage = 0, int[] defenseDieOutcomes = null, bool lethalShield = false)
         {
             int min;
-            var dist = Distribution(defenseFlat, defenseDice, out min);
+            var dist = DistributionWithCustomDie(defenseFlat, defenseDice, defenseDieOutcomes, out min);
 
             double expDmg = 0.0, knock = 0.0;
             int minDmg = int.MaxValue, maxDmg = int.MinValue;
@@ -243,6 +348,7 @@ namespace CombatOddsMod
                 if (dmg < 0) dmg = 0;
                 if (maxDamage > 0 && dmg > maxDamage) dmg = maxDamage; // 单次受伤上限
                 if (immune) dmg = 0;                 // 护盾/免疫: 这一击归零
+                if (lethalShield && defenderHp > 0 && dmg >= defenderHp) dmg = 0; // 安全气囊: 致死伤害归零
                 expDmg += p * dmg;
                 damageDist[dmg] = (damageDist.TryGetValue(dmg, out double acc) ? acc : 0.0) + p;
                 if (dmg < minDmg) minDmg = dmg;
@@ -289,22 +395,37 @@ namespace CombatOddsMod
         /// </summary>
         public static DodgeResult Dodge(int finalAttack, int defenderHp, int attackerPoint,
             int judgeFaces = DefaultJudgeDiceFaces, int damageOnFail = -1, int damageAdjust = 0, bool immune = false, int maxDamage = 0,
-            int minPoint = 0, int dodgeBonus = 0)
+            int minPoint = 0, int dodgeBonus = 0, int[] dodgeDieOutcomes = null, bool lethalShield = false)
         {
             if (judgeFaces <= 0) judgeFaces = DefaultJudgeDiceFaces;
             if (minPoint < 1) minPoint = 1;
             if (minPoint > judgeFaces) minPoint = judgeFaces;
             if (damageOnFail < 0) damageOnFail = Math.Max(1, finalAttack); // 默认: 失败承受全额攻击(未防御)
 
-            int diceSpan = judgeFaces - minPoint + 1;
             // 闪避点数 = min(judgeFaces, rawRoll + dodgeBonus)。
             // 一般需 > attackerPoint；攻方骰点达到上限时需 = 上限(即 rawRoll + dodgeBonus >= judgeFaces)。
             int threshold = (attackerPoint >= judgeFaces ? judgeFaces - 1 : attackerPoint) - dodgeBonus;
-            int successFaces = judgeFaces - Math.Max(threshold, minPoint - 1);
-            if (successFaces < 0) successFaces = 0;
-            if (successFaces > diceSpan) successFaces = diceSpan;
-
-            double success = (double)successFaces / diceSpan;
+            double success;
+            if (dodgeDieOutcomes != null && dodgeDieOutcomes.Length > 0)
+            {
+                int wins = 0;
+                for (int i = 0; i < dodgeDieOutcomes.Length; i++)
+                {
+                    int roll = dodgeDieOutcomes[i];
+                    if (roll < minPoint) roll = minPoint;
+                    if (roll > judgeFaces) roll = judgeFaces;
+                    if (roll > threshold) wins++;
+                }
+                success = (double)wins / dodgeDieOutcomes.Length;
+            }
+            else
+            {
+                int diceSpan = judgeFaces - minPoint + 1;
+                int successFaces = judgeFaces - Math.Max(threshold, minPoint - 1);
+                if (successFaces < 0) successFaces = 0;
+                if (successFaces > diceSpan) successFaces = diceSpan;
+                success = (double)successFaces / diceSpan;
+            }
             double fail = 1.0 - success;
 
             int dmgFail = Math.Max(1, damageOnFail);
@@ -312,6 +433,7 @@ namespace CombatOddsMod
             if (dmgFail < 0) dmgFail = 0;
             if (maxDamage > 0 && dmgFail > maxDamage) dmgFail = maxDamage; // 单次受伤上限
             if (immune) dmgFail = 0;                     // 护盾/免疫
+            if (lethalShield && defenderHp > 0 && dmgFail >= defenderHp) dmgFail = 0; // 安全气囊: 致死伤害归零
             bool knockOnFail = defenderHp > 0 && dmgFail >= defenderHp;
 
             // This distribution has only zero and dmgFail. Preserve the
@@ -360,12 +482,13 @@ namespace CombatOddsMod
         /// </summary>
         public static AttackResult Attack(int attackFlat, IReadOnlyList<int> attackDice,
             int defenseFlat, IReadOnlyList<int> defenseDice, int targetHp, int minChip = 1, int damageAdjust = 0,
-            bool immune = false, int maxDamage = 0, int finalAttackBonusPercent = 0, int pursuitDamage = 0)
+            bool immune = false, int maxDamage = 0, int finalAttackBonusPercent = 0, int pursuitDamage = 0,
+            int[] attackDieOutcomes = null, int[] defenseDieOutcomes = null, bool targetLethalShield = false)
         {
             int atkMin;
-            var atk = Distribution(attackFlat, attackDice, out atkMin);
+            var atk = DistributionWithCustomDie(attackFlat, attackDice, attackDieOutcomes, out atkMin);
             int defMin;
-            var def = Distribution(defenseFlat, defenseDice, out defMin);
+            var def = DistributionWithCustomDie(defenseFlat, defenseDice, defenseDieOutcomes, out defMin);
 
             double expDmg = 0.0, kill = 0.0;
             int minDmg = int.MaxValue, maxDmg = int.MinValue;
@@ -389,6 +512,7 @@ namespace CombatOddsMod
                     if (dmg < 0) dmg = 0;
                     if (maxDamage > 0 && dmg > maxDamage) dmg = maxDamage; // 单次受伤上限
                     if (immune) dmg = 0;                 // 目标护盾/免疫
+                    if (targetLethalShield && targetHp > 0 && dmg >= targetHp) dmg = 0; // 安全气囊: 致死伤害归零
                     int totalDmg = dmg;
                     if (pursuitDamage > 0 && (targetHp <= 0 || dmg < targetHp))
                         totalDmg += pursuitDamage;
@@ -414,6 +538,8 @@ namespace CombatOddsMod
         }
 
         internal const int PowerfulAttackCardId = 10010;
+        internal const int FangCardId = 10011;
+        internal const int BiteCardId = 10012;
         internal const int DragonRoarCardId = 10013;
 
         internal static double PreviewCardOdds(bool attacking, int minBonus, int maxBonus,
@@ -421,7 +547,9 @@ namespace CombatOddsMod
             int targetHp, int damageAdjust = 0, bool immune = false, int maxDamage = 0,
             int cardId = 0, int baseDefense = 0, bool powerfulAttackActive = false,
             bool hasZhaoPursuit = false, int zhaoPanelAtk = 0, int foxLightLayers = 0, int cardCost = 0,
-            int targetPanelDef = 0, int pursuitDamageAdjust = 0, bool pursuitImmune = false, int pursuitMaxDamage = 0)
+            int targetPanelDef = 0, int pursuitDamageAdjust = 0, bool pursuitImmune = false, int pursuitMaxDamage = 0,
+            int[] attackDieOutcomes = null, int[] defenseDieOutcomes = null, bool targetLethalShield = false,
+            int targetGoldenScaleLayers = 0, int attackerAwakeningLayers = 0)
         {
             var dice = attacking ? attackDice : defenseDice;
             int flatBonus = minBonus;
@@ -438,8 +566,16 @@ namespace CombatOddsMod
 
             // The multiplier applies to the rolled attack total and does not stack.
             int attackBonusPercent = powerfulAttackActive || (attacking && cardId == PowerfulAttackCardId) ? 50 : 0;
+            int removedGoldenScales = 0;
             if (attacking && cardId == DragonRoarCardId)
                 defenseFlat -= Math.Min(3, Math.Max(0, baseDefense));
+            else if (attacking && cardId == FangCardId)
+            {
+                removedGoldenScales = Math.Min(2, Math.Max(0, targetGoldenScaleLayers));
+                defenseFlat -= Math.Min(removedGoldenScales, Math.Max(0, baseDefense));
+            }
+            else if (attacking && cardId == BiteCardId)
+                flatBonus += Math.Min(4, Math.Max(0, attackerAwakeningLayers) + 1);
 
             int pursuitDmg = 0;
             if (attacking && hasZhaoPursuit)
@@ -448,12 +584,14 @@ namespace CombatOddsMod
                 int pDef = Math.Max(0, targetPanelDef);
                 if (cardId == DragonRoarCardId)
                     pDef -= Math.Min(3, pDef);
+                else if (removedGoldenScales > 0)
+                    pDef -= Math.Min(removedGoldenScales, pDef);
                 pursuitDmg = ZhaoPursuitDamage(zhaoPanelAtk, effFox, pDef, pursuitDamageAdjust, pursuitImmune, pursuitMaxDamage);
             }
 
             var result = attacking
-                ? Attack(attackFlat + flatBonus, dice, defenseFlat, defenseDice, targetHp, 1, damageAdjust, immune, maxDamage, attackBonusPercent, pursuitDmg)
-                : Attack(attackFlat, attackDice, defenseFlat + flatBonus, dice, targetHp, 1, damageAdjust, immune, maxDamage, attackBonusPercent);
+                ? Attack(attackFlat + flatBonus, dice, defenseFlat, defenseDice, targetHp, 1, damageAdjust, immune, maxDamage, attackBonusPercent, pursuitDmg, attackDieOutcomes, defenseDieOutcomes, targetLethalShield)
+                : Attack(attackFlat, attackDice, defenseFlat + flatBonus, dice, targetHp, 1, damageAdjust, immune, maxDamage, attackBonusPercent, 0, attackDieOutcomes, defenseDieOutcomes, targetLethalShield);
             double probability = attacking ? result.KillProb : 1 - result.KillProb;
             return Math.Max(0, Math.Min(1, probability));
         }
@@ -468,7 +606,8 @@ namespace CombatOddsMod
             int damageAdjust = 0, bool immune = false, int maxDamage = 0,
             int dodgeMinPoint = 0, bool powerfulAttackActive = false,
             bool attackerRolled = false, int rolledAttackerPoint = 0, int rolledFinalAttack = 0,
-            int attackerJudgeFaces = 0)
+            int attackerJudgeFaces = 0, int[] attackerDieOutcomes = null, int[] defenderDieOutcomes = null,
+            bool lethalShield = false)
         {
             if (judgeFaces <= 0) judgeFaces = DefaultJudgeDiceFaces;
             int atkFaces = attackerJudgeFaces > 0 ? Math.Min(judgeFaces, attackerJudgeFaces) : judgeFaces;
@@ -477,18 +616,21 @@ namespace CombatOddsMod
             {
                 int failDmg = Math.Max(1, rolledFinalAttack - dodgeFailBaseDefense);
                 var rolled = Dodge(rolledFinalAttack, targetHp, rolledAttackerPoint, judgeFaces,
-                    failDmg, damageAdjust, immune, maxDamage, dodgeMinPoint, totalDodgeBonus);
+                    failDmg, damageAdjust, immune, maxDamage, dodgeMinPoint, totalDodgeBonus, defenderDieOutcomes, lethalShield);
                 return Math.Max(0, Math.Min(1, 1.0 - rolled.KnockdownProb));
             }
 
             if (maxAtkRange < minAtkRange) { int t = minAtkRange; minAtkRange = maxAtkRange; maxAtkRange = t; }
             int rangeWidth = maxAtkRange - minAtkRange + 1;
-            double pOutcome = 1.0 / (atkFaces * (double)rangeWidth);
+            bool customAtk = attackerDieOutcomes != null && attackerDieOutcomes.Length > 0;
+            int atkCount = customAtk ? attackerDieOutcomes.Length : atkFaces;
+            double pOutcome = 1.0 / (atkCount * (double)rangeWidth);
             double survive = 0.0;
 
-            for (int a = 1; a <= atkFaces; a++)
+            for (int idx = 0; idx < atkCount; idx++)
             {
-                double dodgeProb = Dodge(1, targetHp, a, judgeFaces, 1, 0, false, 0, dodgeMinPoint, totalDodgeBonus).SuccessProb;
+                int a = customAtk ? attackerDieOutcomes[idx] : (idx + 1);
+                double dodgeProb = Dodge(1, targetHp, a, judgeFaces, 1, 0, false, 0, dodgeMinPoint, totalDodgeBonus, defenderDieOutcomes).SuccessProb;
                 for (int r = minAtkRange; r <= maxAtkRange; r++)
                 {
                     int atkTotal = r + a;
@@ -498,7 +640,7 @@ namespace CombatOddsMod
                     failDmg += damageAdjust;
                     if (failDmg < 0) failDmg = 0;
                     if (maxDamage > 0 && failDmg > maxDamage) failDmg = maxDamage;
-                    if (immune) failDmg = 0;
+                    if (immune || (lethalShield && targetHp > 0 && failDmg >= targetHp)) failDmg = 0;
                     bool survivesOnFail = targetHp <= 0 || failDmg < targetHp;
                     survive += pOutcome * (survivesOnFail ? 1.0 : dodgeProb);
                 }
@@ -548,6 +690,24 @@ namespace CombatOddsMod
                 randomTerms = new[] { width };
             }
             else randomTerms = new[] { width, judgeFaces };
+        }
+
+        /// <summary>
+        /// 当存在自定义离散判定骰（如迷幻海鲜汤/交错双鲤）时，只拆出 [rangeMin, rangeMax] 的范围随机项，
+        /// 判定骰交由 <see cref="DistributionWithCustomDie"/> 独立卷积；否则等价于 <see cref="RangeWithJudgeDice"/>。
+        /// </summary>
+        public static void RangeWithOptionalCustomDie(int rangeMin, int rangeMax, out int flat,
+            out int[] randomTerms, int judgeFaces, int? knownPoint, int[] customDieOutcomes)
+        {
+            if (customDieOutcomes == null || customDieOutcomes.Length == 0)
+            {
+                RangeWithJudgeDice(rangeMin, rangeMax, out flat, out randomTerms, judgeFaces, knownPoint);
+                return;
+            }
+            if (rangeMax < rangeMin) { int t = rangeMin; rangeMin = rangeMax; rangeMax = t; }
+            int width = rangeMax - rangeMin + 1;
+            if (width <= 1) { flat = rangeMin; randomTerms = Array.Empty<int>(); }
+            else { flat = rangeMin - 1; randomTerms = new[] { width }; }
         }
 
     }

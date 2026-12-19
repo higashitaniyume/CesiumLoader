@@ -91,5 +91,38 @@ namespace CombatOddsMod.Tests
                 attackerRolled: true, rolledAttackerPoint: 6, rolledFinalAttack: 10);
             Assert.Equal(5.0 / 6.0, odds, 10);
         }
+
+        [Fact]
+        public void PreviewCardOdds_FangAndBite_ApplySpecialEffectsAndRespectCustomDiceAndAirbag()
+        {
+            // 毒牙(10011)：0 攻，移除目标最多 2 层金鳞(防 -2)。10 攻打 5 防(3层金鳞) 7 血 → 5->3 防，10-3=7 必杀
+            Assert.Equal(1.0, CombatMath.PreviewCardOdds(
+                true, 0, 0, 10, Array.Empty<int>(), 5, Array.Empty<int>(), 7,
+                cardId: CombatMath.FangCardId, baseDefense: 5, targetGoldenScaleLayers: 3), 10);
+            // 目标无金鳞时 10-5=5 < 7 → 0
+            Assert.Equal(0.0, CombatMath.PreviewCardOdds(
+                true, 0, 0, 10, Array.Empty<int>(), 5, Array.Empty<int>(), 7,
+                cardId: CombatMath.FangCardId, baseDefense: 5, targetGoldenScaleLayers: 0), 10);
+
+            // 撕咬(10012)：0 攻，获得 1 层觉醒后按层数最多 +4 攻。当前 2 层觉醒 → +3 攻；当前 5 层觉醒 → 上限 +4 攻
+            Assert.Equal(1.0, CombatMath.PreviewCardOdds(
+                true, 0, 0, 6, Array.Empty<int>(), 2, Array.Empty<int>(), 7,
+                cardId: CombatMath.BiteCardId, attackerAwakeningLayers: 2), 10);
+            Assert.Equal(0.0, CombatMath.PreviewCardOdds(
+                true, 0, 0, 6, Array.Empty<int>(), 2, Array.Empty<int>(), 9,
+                cardId: CombatMath.BiteCardId, attackerAwakeningLayers: 5), 10);
+
+            // 交错双鲤({6}) + 安全气囊(targetLethalShield=true)
+            Assert.Equal(1.0, CombatMath.PreviewCardOdds(
+                true, 1, 1, 5, Array.Empty<int>(), 4, Array.Empty<int>(), 8,
+                attackDieOutcomes: new[] { 6 }), 10);
+            Assert.Equal(0.0, CombatMath.PreviewCardOdds(
+                true, 1, 1, 5, Array.Empty<int>(), 4, Array.Empty<int>(), 8,
+                attackDieOutcomes: new[] { 6 }, targetLethalShield: true), 10);
+
+            // 闪避预览 + 安全气囊 → 必然存活
+            Assert.Equal(1.0, CombatMath.PreviewDodgeCardOdds(
+                2, 0, 20, 20, targetHp: 5, lethalShield: true), 10);
+        }
     }
 }

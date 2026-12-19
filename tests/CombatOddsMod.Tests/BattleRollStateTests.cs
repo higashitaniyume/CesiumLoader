@@ -256,5 +256,60 @@ namespace CombatOddsMod.Tests
             Assert.Equal(ChallengePreviewMode.Clear,
                 BattleRollState.ResolveChallengePreviewMode(previewEnabled: true, hasActiveBattle: false, fightWindowShowing: true, fightStep: 0, challengeWindowHiddenByUser: false));
         }
+
+        [Fact]
+        public void SimulatePreBattle_ScopeMarkDamageDoesNotStack_AndHandlesStealthAndTwinKoi()
+        {
+            // 双瞄具打 0 标记怪：新增 2 层标记（鹰眼 +4），但标记受伤增量仅 +1
+            var fresh = BattleRollState.SimulatePreBattle(new PreBattleSimInput
+            {
+                AttackerPanelAtk = 10,
+                DefenderIsMonster = true,
+                DefenderMarkLayers = 0,
+                HasNormalScope = true,
+                HasHawkScope = true,
+            });
+            Assert.Equal(2, fresh.ExtraMarkLayers);
+            Assert.Equal(1, fresh.ExtraMarkDamageDelta);
+            Assert.Equal(14, fresh.SimulatedAtk);
+
+            // 双瞄具打已有 1 层标记怪：鹰眼 +6，但标记受伤增量 = 0（不重复加伤）
+            var alreadyMarked = BattleRollState.SimulatePreBattle(new PreBattleSimInput
+            {
+                AttackerPanelAtk = 10,
+                DefenderIsMonster = true,
+                DefenderMarkLayers = 1,
+                HasNormalScope = true,
+                HasHawkScope = true,
+            });
+            Assert.Equal(2, alreadyMarked.ExtraMarkLayers);
+            Assert.Equal(0, alreadyMarked.ExtraMarkDamageDelta);
+            Assert.Equal(16, alreadyMarked.SimulatedAtk);
+
+            // 复现回放 1797152775385749 B#5507258：邦妮面板 6 攻 + 隐匿(1270202) 打 2 标记怪 → 6 + 3 + 2 = 11
+            var bonnieStealth = BattleRollState.SimulatePreBattle(new PreBattleSimInput
+            {
+                AttackerPanelAtk = 6,
+                AttackerHeroId = BattleRollState.BonnieHeroId,
+                DefenderIsMonster = true,
+                DefenderMarkLayers = 2,
+                AttackerHasBonnieStealth = true,
+            });
+            Assert.Equal(11, bonnieStealth.SimulatedAtk);
+            Assert.Contains("隐匿+2", bonnieStealth.BonusItems);
+
+            // 隐匿(1270202)对全队任意角色生效；交错双鲤(50059)禁反击
+            var allyStealthKoi = BattleRollState.SimulatePreBattle(new PreBattleSimInput
+            {
+                AttackerPanelAtk = 8,
+                AttackerHeroId = BattleRollState.Hero307Id,
+                DefenderIsMonster = true,
+                DefenderMarkLayers = 3,
+                AttackerHasBonnieStealth = true,
+                HasTwinKoi = true,
+            });
+            Assert.Equal(11, allyStealthKoi.SimulatedAtk);
+            Assert.True(allyStealthKoi.CannotFightBack);
+        }
     }
 }

@@ -33,6 +33,8 @@ namespace CombatOddsMod
                 case 10008: return new PointRange { Min = 3, Max = 3, IsAttack = true, IsValid = true }; // 暗影突袭
                 case 10009: return new PointRange { Min = 5, Max = 5, IsAttack = true, IsValid = true }; // 蓄力
                 case CombatMath.PowerfulAttackCardId: return new PointRange { Min = 6, Max = 6, IsAttack = true, IsValid = true };
+                case CombatMath.FangCardId: return new PointRange { Min = 0, Max = 0, IsAttack = true, IsValid = true }; // 毒牙(移除目标最多2层金鳞)
+                case CombatMath.BiteCardId: return new PointRange { Min = 0, Max = 0, IsAttack = true, IsValid = true }; // 撕咬(按觉醒层数最多+4攻)
                 case CombatMath.DragonRoarCardId: return new PointRange { Min = 3, Max = 3, IsAttack = true, IsValid = true };
                 default: return default;
             }
@@ -109,20 +111,24 @@ namespace CombatOddsMod
 
         internal static int GetKnownAttackCardBaseCost(int cardId)
         {
+            // 与 Card.bin 3.3.0-2.0.0 实际费用严格一致（供队友/观战手牌缓存不可用时回退）。
             switch (cardId)
             {
-                case 10001: // 轻击
-                case 10008: // 暗影突袭
-                    return 0;
-                case 10003: // 重击
-                case 10007: // 舍身一击
-                case 10009: // 蓄力
-                case CombatMath.DragonRoarCardId: // 龙之咆哮
+                case 10001: // 攻击(中)
                     return 1;
-                case 10005: // 必杀一击
+                case 10003: // 攻击(大)
+                case 10008: // 暗影突袭
+                case CombatMath.FangCardId: // 毒牙
+                case CombatMath.BiteCardId: // 撕咬
                     return 2;
-                case CombatMath.PowerfulAttackCardId: // 蓄力一击
+                case 10005: // 攻击(特大)
+                case CombatMath.PowerfulAttackCardId: // 全力攻击
+                case CombatMath.DragonRoarCardId: // 龙之咆哮
                     return 3;
+                case 10007: // 名刀：嘎呜切
+                    return 4;
+                case 10009: // 蓄力
+                    return 5;
                 default:
                     return -1;
             }

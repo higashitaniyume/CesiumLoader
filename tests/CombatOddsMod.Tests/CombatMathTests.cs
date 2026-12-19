@@ -1109,6 +1109,245 @@ namespace CombatOddsMod.Tests
             Assert.Equal(2.0 / 4.0, CombatMath.Dodge(10, 6, 6, minPoint: 3, dodgeBonus: 1).SuccessProb, 12);
         }
 
+        // ============================ 攻方造成伤害 Buff (艾玛拿出勇气 / 仪礼剑 / 甜点旗帜) ============================
+
+        [Fact]
+        public void EvaluateAttackerBuffs_EmmaCourage_AppliesEvenWithZeroProgressAndStacksAcrossInstances()
+        {
+            var table = CombatMath.DefaultAttackerBuffTable();
+
+            // 实机回放 1796714044825320：3080101 非叠层回合 Buff 的 Progress 恒为 0，仍稳定 +1 伤害
+            var single = CombatMath.EvaluateAttackerBuffs(
+                new[] { new CombatMath.TargetBuff(CombatMath.EmmaCourageBuffId, 0) }, table);
+            Assert.Equal(1, single.Delta);
+            Assert.Contains("拿出勇气 +1", single.Applied);
+
+            // 实机回放 1796885463550416：同回合获得两份 3080101 实例 → 伤害 +2
+            var doubled = CombatMath.EvaluateAttackerBuffs(
+                new[]
+                {
+                    new CombatMath.TargetBuff(CombatMath.EmmaCourageBuffId, 0),
+                    new CombatMath.TargetBuff(CombatMath.EmmaCourageBuffId, 0),
+                }, table);
+            Assert.Equal(2, doubled.Delta);
+            Assert.Equal(2, doubled.Applied.Count);
+        }
+
+        [Fact]
+        public void EvaluateAttackerBuffs_CeremonialSwordAndDessertFlag_ScaleWithProgress()
+        {
+            var table = CombatMath.DefaultAttackerBuffTable();
+
+            // 仪礼剑 5010001：拿到即 Progress=1 (+1)，每次被击倒递增为 2/3 (+2/+3)；0 层不生效
+            var sword0 = CombatMath.EvaluateAttackerBuffs(
+                new[] { new CombatMath.TargetBuff(CombatMath.CeremonialSwordBuffId, 0) }, table);
+            Assert.Equal(0, sword0.Delta);
+            Assert.Empty(sword0.Applied);
+
+            var sword1 = CombatMath.EvaluateAttackerBuffs(
+                new[] { new CombatMath.TargetBuff(CombatMath.CeremonialSwordBuffId, 1) }, table);
+            Assert.Equal(1, sword1.Delta);
+            Assert.Contains("仪礼剑 +1", sword1.Applied);
+
+            var sword3 = CombatMath.EvaluateAttackerBuffs(
+                new[] { new CombatMath.TargetBuff(CombatMath.CeremonialSwordBuffId, 3) }, table);
+            Assert.Equal(3, sword3.Delta);
+            Assert.Contains("仪礼剑x3 +3", sword3.Applied);
+
+            // 甜点旗帜 5010201：每层 +1，0 层忽略
+            var flag0 = CombatMath.EvaluateAttackerBuffs(
+                new[] { new CombatMath.TargetBuff(CombatMath.DessertFlagBuffId, 0) }, table);
+            Assert.Equal(0, flag0.Delta);
+
+            var flag2 = CombatMath.EvaluateAttackerBuffs(
+                new[] { new CombatMath.TargetBuff(CombatMath.DessertFlagBuffId, 2) }, table);
+            Assert.Equal(2, flag2.Delta);
+            Assert.Contains("甜点旗帜x2 +2", flag2.Applied);
+        }
+
+        [Fact]
+        public void EvaluateAttackerBuffs_CombinesMultipleBuffsAndIgnoresMapEvent()
+        {
+            var table = CombatMath.DefaultAttackerBuffTable();
+            var buffs = new[]
+            {
+                new CombatMath.TargetBuff(CombatMath.EmmaCourageBuffId, 0),
+                new CombatMath.TargetBuff(CombatMath.CeremonialSwordBuffId, 2),
+                new CombatMath.TargetBuff(CombatMath.DessertFlagBuffId, 1),
+                new CombatMath.TargetBuff(999999, 5), // 未知 buff 忽略
+            };
+
+            var normal = CombatMath.EvaluateAttackerBuffs(buffs, table, CombatMath.DamageContext.NormalBattle);
+            Assert.Equal(4, normal.Delta);
+            Assert.Equal(3, normal.Applied.Count);
+
+            var skill = CombatMath.EvaluateAttackerBuffs(buffs, table, CombatMath.DamageContext.Skill);
+            Assert.Equal(4, skill.Delta);
+
+            var mapEvent = CombatMath.EvaluateAttackerBuffs(buffs, table, CombatMath.DamageContext.MapEvent);
+            Assert.Equal(0, mapEvent.Delta);
+            Assert.Empty(mapEvent.Applied);
+        }
+
+        [Fact]
+        public void AttackerDamageBuffs_CombineWithCombatMathAndRespectImmunityAndCap()
+        {
+            var atkTable = CombatMath.DefaultAttackerBuffTable();
+            var defTable = CombatMath.DefaultBuffTable();
+
+            // 实机回放 1796714044825320：拿出勇气(3080101:0) + 仪礼剑(5010001:1) = +2
+            // Atk=21 Def=7 → base=14, actual=16；对 16 血目标必杀，无加成时击杀率为 0
+            var atkAdj = CombatMath.EvaluateAttackerBuffs(
+                new[]
+                {
+                    new CombatMath.TargetBuff(CombatMath.EmmaCourageBuffId, 0),
+                    new CombatMath.TargetBuff(CombatMath.CeremonialSwordBuffId, 1),
+                }, atkTable);
+            var withoutBonus = CombatMath.Attack(21, null, 7, null, targetHp: 16);
+            var withBonus = CombatMath.Attack(21, null, 7, null, targetHp: 16, damageAdjust: atkAdj.Delta);
+            Assert.Equal(0.0, withoutBonus.KillProb, 12);
+            Assert.Equal(1.0, withBonus.KillProb, 12);
+            Assert.Equal(16, withBonus.TypicalDamage);
+
+            // 目标有灰烬(10531201, 3层=-3) + 攻方仪礼剑(5010001, 2层=+2) → 净修正 -1
+            var defAdj = CombatMath.EvaluateTargetBuffs(
+                new[] { new CombatMath.TargetBuff(10531201, 3) }, defTable);
+            var sword2 = CombatMath.EvaluateAttackerBuffs(
+                new[] { new CombatMath.TargetBuff(CombatMath.CeremonialSwordBuffId, 2) }, atkTable);
+            var netAtk = CombatMath.Attack(15, null, 5, null, targetHp: 9, damageAdjust: defAdj.Delta + sword2.Delta);
+            Assert.Equal(9, netAtk.TypicalDamage);
+            Assert.Equal(1.0, netAtk.KillProb, 12);
+
+            // 目标免疫 / 宝藏桶单次上限 1：攻方增伤不突破免疫与单次受伤上限
+            var immuneHit = CombatMath.Attack(21, null, 7, null, targetHp: 1, damageAdjust: atkAdj.Delta, immune: true);
+            Assert.Equal(0, immuneHit.TypicalDamage);
+            Assert.Equal(0.0, immuneHit.KillProb, 12);
+
+            var cappedHit = CombatMath.Attack(21, null, 7, null, targetHp: 2, damageAdjust: atkAdj.Delta, maxDamage: 1);
+            Assert.Equal(1, cappedHit.TypicalDamage);
+            Assert.Equal(0.0, cappedHit.KillProb, 12);
+
+            // 防守方闪避失败时同样承受攻方增伤（10 攻打 11 血，有拿出勇气+1 → 失败承受 11 致死）
+            var dodgeNoBonus = CombatMath.Dodge(10, defenderHp: 11, attackerPoint: 3, damageAdjust: 0);
+            var dodgeWithCourage = CombatMath.Dodge(10, defenderHp: 11, attackerPoint: 3, damageAdjust: 1);
+            Assert.Equal(0.0, dodgeNoBonus.KnockdownProb, 12);
+            Assert.Equal(0.5, dodgeWithCourage.KnockdownProb, 12);
+
+            // 照【降神】追击：照自身带仪礼剑 2 层，追击伤害同样 +2
+            Assert.Equal(5, CombatMath.ZhaoPursuitDamage(zhaoPanelAtk: 5, foxLightLayers: 2, targetPanelDef: 4, damageAdjust: sword2.Delta));
+        }
+
+        // ============================ v3.0.8 审计修复：新筹码 / Buff / 骰面 / Bug 回归 ============================
+
+        [Fact]
+        public void MarkBonusDelta_IsFixedPlusOneAndDoesNotStack()
+        {
+            Assert.Equal(0, CombatMath.MarkBonusDelta(0, 0));
+            Assert.Equal(1, CombatMath.MarkBonusDelta(0, 1));
+            Assert.Equal(1, CombatMath.MarkBonusDelta(0, 2)); // 双瞄具只新增 +1 受伤
+            Assert.Equal(0, CombatMath.MarkBonusDelta(1, 1)); // 目标已有标记时不重复加伤
+            Assert.Equal(0, CombatMath.MarkBonusDelta(3, 2));
+        }
+
+        [Fact]
+        public void PandaVulnerable_SpellCounter_AndZhaoPursuitContext()
+        {
+            var table = CombatMath.DefaultBuffTable();
+
+            // 潘大猛 PVP 被动 1101101（Progress=0 非叠层）→ 受伤 +1
+            var panda = CombatMath.EvaluateTargetBuffs(
+                new[] { new CombatMath.TargetBuff(CombatMath.PandaVulnerableBuffId, 0) }, table);
+            Assert.Equal(1, panda.Delta);
+
+            // 果冻大法师 10781201【法术反制】：普通战斗不减伤，战斗外（Skill/Card/Relic）减 3
+            var scBuffs = new[] { new CombatMath.TargetBuff(CombatMath.SpellCounterBuffId, 0) };
+            var normal = CombatMath.EvaluateTargetBuffs(scBuffs, table, CombatMath.DamageContext.NormalBattle);
+            Assert.Equal(0, normal.Delta);
+            Assert.NotEmpty(normal.ContextOnly);
+            Assert.Equal(-3, CombatMath.EvaluateTargetBuffs(scBuffs, table, CombatMath.DamageContext.Skill, 12402, true, CombatMath.ZhaoHeroId).Delta);
+            Assert.Equal(-3, CombatMath.EvaluateTargetBuffs(scBuffs, table, CombatMath.DamageContext.Relic, CombatMath.RailgunRelicId, true, 102).Delta);
+            Assert.Equal(-3, CombatMath.EvaluateTargetBuffs(scBuffs, table, CombatMath.DamageContext.Card).Delta);
+
+            // 赛克斯渊蚀印记(1291202)：照(124)追击不吃渊蚀印记，赛克斯(129)才吃
+            var abyss = new[] { new CombatMath.TargetBuff(CombatMath.AbyssMarkBuffId, 3) };
+            Assert.Equal(0, CombatMath.EvaluateTargetBuffs(abyss, table, CombatMath.DamageContext.Skill, 12402, true, CombatMath.ZhaoHeroId).Delta);
+            Assert.Equal(3, CombatMath.EvaluateTargetBuffs(abyss, table, CombatMath.DamageContext.NormalBattle, 0, true, CombatMath.SeaxHeroId).Delta);
+        }
+
+        [Fact]
+        public void Airbag_NegatesLethalIncludingExactHpButAllowsNonLethal()
+        {
+            // 复现回放 1797067145482029 F3274：6 血受 6 伤（刚好相等）触发安全气囊归 0
+            var exact = CombatMath.Defend(13, defenderHp: 6, defenseFlat: 7, defenseDice: null, lethalShield: true);
+            Assert.Equal(0, exact.TypicalDamage);
+            Assert.Equal(0.0, exact.KnockdownProb, 12);
+
+            // 13 血受 31 伤归 0
+            var overkill = CombatMath.Defend(43, defenderHp: 13, defenseFlat: 12, defenseDice: null, lethalShield: true);
+            Assert.Equal(0, overkill.MaxDamage);
+            Assert.Equal(0.0, overkill.KnockdownProb, 12);
+
+            // 6 血受 5 伤（非致死）正常掉血
+            var chip = CombatMath.Defend(12, defenderHp: 6, defenseFlat: 7, defenseDice: null, lethalShield: true);
+            Assert.Equal(5, chip.TypicalDamage);
+            Assert.Equal(0.0, chip.KnockdownProb, 12);
+
+            // 闪避失败原本致死，有安全气囊则归 0、被击倒率 0
+            var dodge = CombatMath.Dodge(10, defenderHp: 6, attackerPoint: 3, lethalShield: true);
+            Assert.Equal(0.0, dodge.KnockdownProb, 12);
+            Assert.Equal(0.0, dodge.ExpectedDamage, 12);
+
+            // 攻击面对有安全气囊的 6 血目标（10 攻 vs 4 防 = 6）→ 归 0 且不击杀
+            var atk = CombatMath.Attack(10, null, 4, null, targetHp: 6, targetLethalShield: true);
+            Assert.Equal(0, atk.TypicalDamage);
+            Assert.Equal(0.0, atk.KillProb, 12);
+        }
+
+        [Fact]
+        public void RailgunDamage_MatchesOfficialReplaySamples()
+        {
+            Assert.Equal(3, CombatMath.RailgunDamage(5));
+            Assert.Equal(5, CombatMath.RailgunDamage(10));
+            Assert.Equal(7, CombatMath.RailgunDamage(14));
+            Assert.Equal(11, CombatMath.RailgunDamage(19, damageAdjust: 1)); // ceil(19/2)=10 + 标记1
+            Assert.Equal(14, CombatMath.RailgunDamage(22, damageAdjust: 3)); // 11 + 仪礼剑3
+            Assert.Equal(15, CombatMath.RailgunDamage(24, damageAdjust: 3)); // 12 + 仪礼剑3
+            Assert.Equal(6, CombatMath.RailgunDamage(8, damageAdjust: 2));
+            Assert.Equal(0, CombatMath.RailgunDamage(24, damageAdjust: 3, immune: true));
+            Assert.Equal(1, CombatMath.RailgunDamage(24, damageAdjust: 3, maxDamage: 1));
+        }
+
+        [Fact]
+        public void PsychedelicSoupAndTwinKoi_ComputeExactDiscreteDiceDistributions()
+        {
+            Assert.Equal(new[] { 1, 6 }, CombatMath.ResolveJudgeDieOutcomes(6, false, true, true));
+            Assert.Equal(new[] { 1, 3 }, CombatMath.ResolveJudgeDieOutcomes(6, false, true, true, maxCap: 3));
+            Assert.Equal(new[] { 6 }, CombatMath.ResolveJudgeDieOutcomes(6, true, true, false));
+            Assert.Equal(new[] { 3 }, CombatMath.ResolveJudgeDieOutcomes(6, true, true, true, maxCap: 3));
+            Assert.Null(CombatMath.ResolveJudgeDieOutcomes(6, true, false, false)); // 双鲤仅影响攻击骰
+            Assert.Equal(new[] { 0 }, CombatMath.ResolveJudgeDieOutcomes(6, true, true, true, fixedPoint: 0));
+
+            // 交错双鲤：5 攻 + 必 6 = 11，打 4 防 7 血 → 100% 击杀
+            CombatMath.RangeWithOptionalCustomDie(5, 5, out int aFlat, out int[] aDice, 6, null, new[] { 6 });
+            var koiAtk = CombatMath.Attack(aFlat, aDice, 4, null, targetHp: 7, attackDieOutcomes: new[] { 6 });
+            Assert.Equal(1.0, koiAtk.KillProb, 12);
+            Assert.Equal(7, koiAtk.TypicalDamage);
+
+            // 迷幻海鲜汤：5 攻 + {1,6} = {6,11} 各 50%，打 4 防 7 血 → 50% 击杀，期望 (2+7)/2 = 4.5
+            CombatMath.RangeWithOptionalCustomDie(5, 5, out int sFlat, out int[] sDice, 6, null, new[] { 1, 6 });
+            var soupAtk = CombatMath.Attack(sFlat, sDice, 4, null, targetHp: 7, attackDieOutcomes: new[] { 1, 6 });
+            Assert.Equal(0.5, soupAtk.KillProb, 12);
+            Assert.Equal(4.5, soupAtk.ExpectedDamage, 12);
+
+            // 迷幻海鲜汤闪避：面对攻骰 1..6 均为 50% 成功，面对 0 为 100%
+            Assert.Equal(0.5, CombatMath.Dodge(10, 6, 1, dodgeDieOutcomes: new[] { 1, 6 }).SuccessProb, 12);
+            Assert.Equal(0.5, CombatMath.Dodge(10, 6, 5, dodgeDieOutcomes: new[] { 1, 6 }).SuccessProb, 12);
+            Assert.Equal(0.5, CombatMath.Dodge(10, 6, 6, dodgeDieOutcomes: new[] { 1, 6 }).SuccessProb, 12);
+            Assert.Equal(1.0, CombatMath.Dodge(10, 6, 0, dodgeDieOutcomes: new[] { 1, 6 }).SuccessProb, 12);
+            // 叠加【闪避反击】(+2)：面对攻骰 2，1+2=3 > 2 → 100% 必闪
+            Assert.Equal(1.0, CombatMath.Dodge(10, 6, 2, dodgeBonus: 2, dodgeDieOutcomes: new[] { 1, 6 }).SuccessProb, 12);
+        }
+
         // ============================ 辅助 ============================
 
         private static double Sum(double[] a)

@@ -70,6 +70,8 @@ namespace CombatOddsMod
             if (effect.BuffId == 1221202) return context == DamageContext.Skill && causeId == 12203;
             if (effect.BuffId == AbyssMarkBuffId)
                 return IsSeaxDamageCause(sourceHeroId) || IsSeaxDamageCause(causeId);
+            if (effect.BuffId == SpellCounterBuffId)
+                return context != DamageContext.NormalBattle && context != DamageContext.MapEvent && context != DamageContext.Unknown;
             return false;
         }
 
@@ -141,6 +143,7 @@ namespace CombatOddsMod
                 case 12902: return "赛克斯·魔域转化";
                 case 11403: return "蓝海晴·虚弱印记";
                 case 12702: return "邦妮·隐匿行动";
+                case 30802: return "樱羽艾玛·可能性";
                 default: return null;
             }
         }
@@ -188,6 +191,7 @@ namespace CombatOddsMod
 
             // —— 易伤(受到伤害+) ——
             Add(new BuffDamageEffect(10006,   "标记",     +1, false, true,  false, "被标记目标受到伤害+1; 层数只影响持续时间", layerScoped: true));
+            Add(new BuffDamageEffect(PandaVulnerableBuffId, "有好有坏", +1, false, true, false, "潘大猛PVP被动: 受到伤害+1"));
             Add(new BuffDamageEffect(2000801, "狂暴",     +1, true,  true,  false, "卡牌狂暴: 每层攻击+3、受到伤害+1"));
             Add(new BuffDamageEffect(1140101, "宿命回响", +1, false, true,  false, "蓝海晴PVP: 受到伤害+1, 2回合"));
             Add(new BuffDamageEffect(1140102, "虚弱印记", +1, false, true,  false, "蓝海晴PVE: 怪物受到伤害+1, 2回合"));
@@ -229,8 +233,65 @@ namespace CombatOddsMod
             // 赛克斯 PVE 被动(技能 12912)：自身造成伤害时给目标叠 1 层, 每层使目标受到
             // 来自魔渊触须(召唤物 12911/12912)与赛克斯(角色 129)的伤害 +1, 持续 1 轮。
             Add(new BuffDamageEffect(AbyssMarkBuffId, "渊蚀印记", +1, true, false, false, "魔渊触须/赛克斯的伤害"));
+            Add(new BuffDamageEffect(SpellCounterBuffId, "法术反制", -3, false, false, false, "战斗外伤害"));
 
             return t;
+        }
+
+        /// <summary>
+        /// 攻方 buffId → 造成伤害修正规则。来自 Buff.bin + STRBuff 反编译并经官方实机回放对拍确认：
+        ///   · 3080101 拿出勇气(樱羽艾玛 PVE 技能 30802): 攻击力+2(已入面板)、造成伤害+1，非叠层(Progress=0 仍生效)，可多实例叠加。
+        ///   · 5010001 仪礼剑(筹码 50100): 获得即 1 层(Progress=1)，每次被击倒 +1，累计使造成伤害 +Progress。
+        ///   · 5010201 甜点旗帜(筹码 50102): 使用巧克力蛋糕后本回合生效，每层使自身造成伤害 +1(0 层不生效)。
+        /// 这类效果均在基础伤害 max(1, Atk-Def) 之后、目标单次伤害上限与免疫之前叠加，且对普通战斗与技能伤害同样生效。
+        /// </summary>
+        public static Dictionary<int, BuffDamageEffect> DefaultAttackerBuffTable()
+        {
+            var t = new Dictionary<int, BuffDamageEffect>();
+            void Add(BuffDamageEffect e) { t[e.BuffId] = e; }
+
+            Add(new BuffDamageEffect(EmmaCourageBuffId,     "拿出勇气", +1, false, true, false, "艾玛技能: 攻击力+2(已入面板)、造成伤害+1"));
+            Add(new BuffDamageEffect(CeremonialSwordBuffId, "仪礼剑",   +1, true,  true, false, "筹码仪礼剑: 累计增加造成伤害(初始1层，每被击倒+1)"));
+            Add(new BuffDamageEffect(DessertFlagBuffId,     "甜点旗帜", +1, true,  true, false, "筹码甜点旗帜: 每层使自身造成伤害+1"));
+
+            return t;
+        }
+
+        /// <summary>
+        /// 用攻方 buff 表对攻击方身上的 buff 求值，得到该攻方这一击的额外造成伤害修正。
+        /// 未在表中的 buff 一律忽略；MapEvent 语境（如地图凤凰事件）由服务器独立结算，返回 0。
+        /// </summary>
+        public static BuffAdjustment EvaluateAttackerBuffs(IEnumerable<TargetBuff> attackerBuffs,
+            Dictionary<int, BuffDamageEffect> table, DamageContext context = DamageContext.NormalBattle,
+            bool excludeOneShot = false)
+        {
+            var adj = new BuffAdjustment
+            {
+                Delta = 0,
+                Immune = false,
+                MaxDamagePerHit = 0,
+                Applied = new List<string>(),
+                ContextOnly = new List<string>(),
+            };
+            if (attackerBuffs == null || table == null || context == DamageContext.MapEvent) return adj;
+
+            foreach (var tb in attackerBuffs)
+            {
+                if (!table.TryGetValue(tb.BuffId, out var eff) || eff == null) continue;
+                if (excludeOneShot && eff.ConsumedOnHit) continue;
+                int layers = Math.Max(0, tb.Layers);
+                if (layers == 0 && (eff.PerLayer || eff.LayerScoped)) continue;
+
+                int contrib = eff.PerLayer ? eff.PerUnit * layers : eff.PerUnit;
+                adj.Delta += contrib;
+
+                string tag = eff.Name;
+                if (eff.PerLayer && layers > 1) tag += "x" + layers;
+                tag += (contrib >= 0 ? " +" : " ") + contrib;
+                adj.Applied.Add(tag);
+            }
+
+            return adj;
         }
 
         /// <summary>目标身上一条 buff 的实例(id + 层数)。用于喂给 <see cref="EvaluateTargetBuffs"/>。</summary>
@@ -343,6 +404,29 @@ namespace CombatOddsMod
             if (foxLightLayers <= 0 || immune) return 0;
             int dmg = Math.Max(0, zhaoPanelAtk) + foxLightLayers - Math.Max(0, targetPanelDef);
             if (dmg < 1) dmg = 1;
+            dmg += damageAdjust;
+            if (dmg < 0) dmg = 0;
+            if (maxDamage > 0 && dmg > maxDamage) dmg = maxDamage;
+            return dmg;
+        }
+
+        /// <summary>
+        /// 计算进战前新施加标记（如普通/鹰眼瞄具）带来的额外受伤增量。
+        /// 标记(10006)固定使受伤 +1，不按层数叠加；仅当目标原本无标记且本次会新增至少 1 层时返回 1。
+        /// </summary>
+        public static int MarkBonusDelta(int existingMarkLayers, int extraMarkLayers)
+        {
+            return existingMarkLayers <= 0 && extraMarkLayers > 0 ? 1 : 0;
+        }
+
+        /// <summary>
+        /// 筹码【电磁炮】(50091) 战后补刀伤害：ceil(当前面板攻击 / 2)，再叠加攻/守双方伤害修正与单次上限。
+        /// 实机回放确认向上取整且受【拿出勇气】/【仪礼剑】及目标易伤/减伤影响。
+        /// </summary>
+        public static int RailgunDamage(int attackerPanelAtk, int damageAdjust = 0, bool immune = false, int maxDamage = 0)
+        {
+            if (immune) return 0;
+            int dmg = (Math.Max(0, attackerPanelAtk) + 1) / 2;
             dmg += damageAdjust;
             if (dmg < 0) dmg = 0;
             if (maxDamage > 0 && dmg > maxDamage) dmg = maxDamage;

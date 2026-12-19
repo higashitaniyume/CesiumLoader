@@ -41,8 +41,10 @@ namespace CombatOddsMod
         public bool HasSportBand;       // 50073 运动手环：目标移速受影响时 +4 攻
         public bool HasTeaCake;         // 50049 佐茶蛋糕：攻击茶壶(1023/1024)时 +1 攻
         public bool HasAdrenalineHigh;  // 50024 肾上腺素-高效：HP<=50% 时无法被反击
+        public bool HasTwinKoi;         // 50059 交错双鲤：攻击骰点必为 6，且无法被反击
 
         // 进战条件 Buff / 角色状态
+        public bool AttackerHasBonnieStealth;     // 1270202 隐匿：主动挑战怪物时，增加目标标记层数的攻击力（全队均可获得）
         public bool AttackerHasMosesPrecisionAtk; // 1251102 精密攻击：下次交战 +4 攻
         public bool AttackerHasChaoFanDebuff;     // 3010102/3011202 粉丝：攻击超天酱(301)时 -1 攻
         public bool DefenderHasHero307PvpMark;    // 3071202 不正确(PVP)：希罗(307)攻击 +3 攻
@@ -54,6 +56,8 @@ namespace CombatOddsMod
     {
         public int SimulatedAtk;
         public int ExtraMarkLayers;
+        /// <summary>进战新上标记实际带来的受伤修正增量（0 或 1；标记固定受伤+1，不按层数叠加）。</summary>
+        public int ExtraMarkDamageDelta;
         public bool CannotFightBack;
         public readonly List<string> BonusItems = new List<string>();
     }
@@ -181,9 +185,9 @@ namespace CombatOddsMod
                     result.BonusItems.Add("佐茶蛋糕+1");
                 }
 
-                // 5) 肾上腺素-高效(50024)：血量 <= 50% 时无法被反击
-                if (input.HasAdrenalineHigh && input.AttackerMaxHp > 0 && input.AttackerHp > 0 &&
-                    input.AttackerHp * 2 <= input.AttackerMaxHp)
+                // 5) 肾上腺素-高效(50024)：血量 <= 50% 时无法被反击；交错双鲤(50059)：无法被反击
+                if ((input.HasAdrenalineHigh && input.AttackerMaxHp > 0 && input.AttackerHp > 0 &&
+                    input.AttackerHp * 2 <= input.AttackerMaxHp) || input.HasTwinKoi)
                 {
                     result.CannotFightBack = true;
                 }
@@ -194,6 +198,13 @@ namespace CombatOddsMod
                 {
                     atk += 3;
                     result.BonusItems.Add("邦妮标记+3");
+                }
+
+                // 邦妮专属事件【隐匿调查】(Event#12705)赋予的【隐匿】(1270202)：全队任意角色主动挑战怪物时，增加目标标记层数的攻击力
+                if (input.AttackerHasBonnieStealth && input.DefenderIsMonster && totalMarksAfterEntry > 0)
+                {
+                    atk += totalMarksAfterEntry;
+                    result.BonusItems.Add("隐匿+" + totalMarksAfterEntry);
                 }
 
                 if (input.AttackerHeroId == Hero307Id)
@@ -238,6 +249,7 @@ namespace CombatOddsMod
 
             result.SimulatedAtk = atk;
             result.ExtraMarkLayers = extraMarks;
+            result.ExtraMarkDamageDelta = CombatMath.MarkBonusDelta(input.DefenderMarkLayers, extraMarks);
             return result;
         }
 

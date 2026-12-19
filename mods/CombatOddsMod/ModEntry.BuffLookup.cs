@@ -52,6 +52,39 @@ namespace CombatOddsMod
         }
 
         /// <summary>
+        /// 读攻方身上的实时 buff，换算成这一击的额外造成伤害修正（如艾玛【拿出勇气】、筹码【仪礼剑】/【甜点旗帜】）。
+        /// </summary>
+        private static CombatMath.BuffAdjustment AttackerBuffAdjOf(long attackerId,
+            CombatMath.DamageContext context = CombatMath.DamageContext.NormalBattle, bool excludeOneShot = false)
+        {
+            if (attackerId == 0 || context == CombatMath.DamageContext.MapEvent)
+            {
+                return new CombatMath.BuffAdjustment
+                {
+                    Delta = 0,
+                    Immune = false,
+                    Applied = new List<string>(),
+                    ContextOnly = new List<string>(),
+                };
+            }
+
+            try
+            {
+                var ab = TargetBuffsOf(attackerId);
+                if (ab.Count > 0)
+                    return CombatMath.EvaluateAttackerBuffs(ab, _attackerBuffTable, context, excludeOneShot);
+            }
+            catch { }
+            return new CombatMath.BuffAdjustment
+            {
+                Delta = 0,
+                Immune = false,
+                Applied = new List<string>(),
+                ContextOnly = new List<string>(),
+            };
+        }
+
+        /// <summary>
         /// 渊蚀印记“进入战斗即 +1”：本场首次见到的层数记为进入前基准，
         /// 服务器落层前面板按 基准+1 预期（每层 +1），已落层后不再重复叠加。
         /// 仅用于投牌战斗预测（非投牌/实际伤害日志），且只在赛克斯系打怪时参与。
@@ -298,6 +331,54 @@ namespace CombatOddsMod
                     if (buffs[i].BuffId == buffId) return true;
             }
             catch { }
+            return false;
+        }
+
+        private static int CountBuffLayers(List<CombatMath.TargetBuff> buffs, int buffId)
+        {
+            if (buffs == null || buffs.Count == 0) return 0;
+            int sum = 0;
+            for (int i = 0; i < buffs.Count; i++)
+                if (buffs[i].BuffId == buffId && buffs[i].Layers > 0) sum += buffs[i].Layers;
+            return sum;
+        }
+
+        /// <summary>读取单位实时充能层数（BattleProperty.EnergyNum 优先，回退 Hero.EnergyNum）。</summary>
+        private static int EnergyOf(long unitId)
+        {
+            try
+            {
+                var pd = Players.Get(unitId);
+                if (pd?.Property?.EnergyNum != null)
+                    return Math.Max(0, pd.Property.EnergyNum.property.Value);
+            }
+            catch { }
+            try
+            {
+                var hero = Players.Get(unitId)?.player?.Hero ?? RoomHeroOf(unitId);
+                if (hero != null) return Math.Max(0, hero.EnergyNum);
+            }
+            catch { }
+            return 0;
+        }
+
+        /// <summary>判断单位是否持有指定筹码（同时检查筹码列表与关联 Buff，兼顾自己/队友/观战）。</summary>
+        private static bool HasRelicOrBuff(long unitId, int relicId, int buffId, List<CombatMath.TargetBuff> cachedBuffs = null)
+        {
+            try
+            {
+                var pd = Players.Get(unitId);
+                var ids = pd?.GetRelicIds();
+                if (ids != null)
+                {
+                    for (int i = 0; i < ids.Count; i++)
+                        if (ids[i] == relicId) return true;
+                }
+            }
+            catch { }
+            var buffs = cachedBuffs ?? TargetBuffsOf(unitId);
+            for (int i = 0; i < buffs.Count; i++)
+                if (buffs[i].BuffId == buffId) return true;
             return false;
         }
 

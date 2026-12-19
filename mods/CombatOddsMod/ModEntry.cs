@@ -57,6 +57,7 @@ namespace CombatOddsMod
         private static long _foxBattleId = -1;
         private static int _foxBaselineLayers = -1;
         private static readonly Dictionary<int, CombatMath.BuffDamageEffect> _buffTable = CombatMath.DefaultBuffTable();
+        private static readonly Dictionary<int, CombatMath.BuffDamageEffect> _attackerBuffTable = CombatMath.DefaultAttackerBuffTable();
 
         /// <summary>
         /// HUD 上"我们算的最终攻击"用蓝色 —— 与游戏自己那个白色数字区分开, 一眼能认出哪个是模组算的。
@@ -489,13 +490,14 @@ namespace CombatOddsMod
             string buffFp = BuffFingerprint(d.PlayerId);
             string atkBuffFp = BuffFingerprint(a.PlayerId);
             string zhaoKey = FindActiveZhao(out long zhaoId, out int zhaoAtk, out int rawFox)
-                ? (zhaoId + ":" + zhaoAtk + ":" + rawFox + ":" + PanelDefOf(d.PlayerId, d.InitDef))
+                ? (zhaoId + ":" + zhaoAtk + ":" + rawFox + ":" + PanelDefOf(d.PlayerId, d.InitDef) + ":" + BuffFingerprint(zhaoId))
                 : string.Empty;
             string key = live.battleId + "|" + knownA + "|" + aMin + "|" + aMax + "|" + knownD + "|" + dMin + "|" + dMax
                 + "|" + a.Atk + "|" + a.Point + "|" + d.Def + "|" + a.MinAtk + "|" + a.MaxAtk
                 + "|" + d.MinDef + "|" + d.MaxDef + "|" + dDodgeBonus + "|" + GameEvents.AttackerPoint
                 + "|" + defenderHp + "|" + attackerHp + "|" + d.InitDef
                 + "|" + buffKey.Delta + "|" + buffKey.Immune + "|" + buffKey.MaxDamagePerHit
+                + "|" + EnergyOf(a.PlayerId) + "|" + EnergyOf(d.PlayerId)
                 + "|" + buffFp + "|" + atkBuffFp + "|" + zhaoKey;
             if (key == _lastSyncedCardOdds) return;
             _lastSyncedCardOdds = key;
@@ -585,24 +587,7 @@ namespace CombatOddsMod
                     long defId = battle.Defender.PlayerId;
                     long zhaoId = 0;
                     FindActiveZhao(out zhaoId, out _, out _);
-                    foreach (var effect in update.EffectDatas)
-                    {
-                        if (effect == null) continue;
-                        var hp0 = effect.Hp;
-                        if (hp0 != null && (hp0.PlayerId == atkId || hp0.PlayerId == defId || (zhaoId != 0 && hp0.PlayerId == zhaoId))) { touchesBattle = true; break; }
-                        long effectPlayer = effect.PlayerId;
-                        if (effectPlayer != 0 && (effectPlayer == atkId || effectPlayer == defId || (zhaoId != 0 && effectPlayer == zhaoId)) &&
-                            (effect.Buff != null || effect.Hp != null || effect.MarkNum != null)) { touchesBattle = true; break; }
-                        // Buff 子变更带的 PlayerId 在 Buff.PlayerId（HeroAttrEffect.Buff）
-                        try
-                        {
-                            var buffChange = effect.Buff;
-                            if (buffChange != null && (buffChange.PlayerId == atkId || buffChange.PlayerId == defId || (zhaoId != 0 && buffChange.PlayerId == zhaoId))) { touchesBattle = true; break; }
-                            var markChange = effect.MarkNum;
-                            if (markChange != null && (markChange.PlayerId == atkId || markChange.PlayerId == defId)) { touchesBattle = true; break; }
-                        }
-                        catch { }
-                    }
+                    touchesBattle = EffectsTouchBattle(update.EffectDatas, atkId, defId, zhaoId);
                 }
                 foreach (var effect in update.EffectDatas)
                 {
@@ -630,6 +615,9 @@ namespace CombatOddsMod
                     string seaxCause = CombatMath.IsSeaxDamageCause(contextCauseId) ? "（赛克斯/魔渊触须）" : string.Empty;
                     bool targetIsMonster = IsMonster(hp.PlayerId);
                     var buffs = BuffAdjOf(hp.PlayerId, context, contextCauseId, targetIsMonster);
+                    var killerBuffs = hp.Killer != 0
+                        ? AttackerBuffAdjOf(hp.Killer, context)
+                        : default(CombatMath.BuffAdjustment);
 #if COMBATODDS_DEBUG_PROBES
                     LogAshDiagnostic(hp.PlayerId, buffs);
 #endif
@@ -639,6 +627,7 @@ namespace CombatOddsMod
                         " 点伤害；DamageType=" + context + "；Cause=" + source + seaxCause +
                         (skillLabel != null ? "（" + skillLabel + "）" : string.Empty) +
                         (buffs.Applied.Count > 0 ? "；已匹配修正=" + BuffTail(buffs.Applied) : string.Empty) +
+                        (killerBuffs.Applied != null && killerBuffs.Applied.Count > 0 ? "；攻方增伤=" + BuffTail(killerBuffs.Applied) : string.Empty) +
                         (buffs.ContextOnly.Count > 0 ? "；其他语境提示=" + string.Join("、", buffs.ContextOnly) : string.Empty) +
                         (hp.Killer != 0 ? "；Killer=" + hp.Killer : string.Empty);
                     SdkLog.Info("CombatOdds", line);
@@ -647,6 +636,38 @@ namespace CombatOddsMod
                     OnBattleUpdate(_lastBattle);
             }
             catch { }
+        }
+
+        private static bool EffectsTouchBattle(Google.Protobuf.Collections.RepeatedField<party.protocol.HeroAttrEffect> effects,
+            long atkId, long defId, long zhaoId)
+        {
+            if (effects == null) return false;
+            foreach (var effect in effects)
+            {
+                if (effect == null) continue;
+                var hp0 = effect.Hp;
+                if (hp0 != null && IsBattleUnit(hp0.PlayerId, atkId, defId, zhaoId)) return true;
+                long effectPlayer = effect.PlayerId;
+                if (effectPlayer != 0 && IsBattleUnit(effectPlayer, atkId, defId, zhaoId) &&
+                    (effect.Buff != null || effect.Hp != null || effect.MarkNum != null || effect.EnergyNum != null))
+                    return true;
+                try
+                {
+                    var buffChange = effect.Buff;
+                    if (buffChange != null && IsBattleUnit(buffChange.PlayerId, atkId, defId, zhaoId)) return true;
+                    var markChange = effect.MarkNum;
+                    if (markChange != null && (markChange.PlayerId == atkId || markChange.PlayerId == defId)) return true;
+                    var energyChange = effect.EnergyNum;
+                    if (energyChange != null && (energyChange.PlayerId == atkId || energyChange.PlayerId == defId)) return true;
+                }
+                catch { }
+            }
+            return false;
+        }
+
+        private static bool IsBattleUnit(long id, long atkId, long defId, long zhaoId)
+        {
+            return id == atkId || id == defId || (zhaoId != 0 && id == zhaoId);
         }
 
 

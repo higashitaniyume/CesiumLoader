@@ -152,10 +152,11 @@ namespace CombatOddsMod
                 string defBuffFp = BuffFingerprint(defId);
                 string atkBuffFp = BuffFingerprint(atkId);
                 string zhaoKey = FindActiveZhao(out long zhaoId, out int zhaoAtk, out int rawFox)
-                    ? (zhaoId + ":" + zhaoAtk + ":" + rawFox)
+                    ? (zhaoId + ":" + zhaoAtk + ":" + rawFox + ":" + BuffFingerprint(zhaoId))
                     : string.Empty;
 
                 string key = atkId + "|" + defId + "|" + sim.SimulatedAtk + "|" + sim.ExtraMarkLayers + "|"
+                    + sim.ExtraMarkDamageDelta + "|" + EnergyOf(atkId) + "|" + EnergyOf(defId) + "|"
                     + defBase + "|" + defHp + "|" + sim.CannotFightBack + "|"
                     + string.Join(",", sim.BonusItems) + "|" + defBuffFp + "|" + atkBuffFp + "|" + zhaoKey + "|"
                     + _cfg.ShowForOthers + "|" + _cfg.ShowPreBattlePreview + "|" + _cfg.ShowBuffBreakdown + "|"
@@ -223,6 +224,7 @@ namespace CombatOddsMod
                     DefenderMoveSpeedAffected = IsMoveSpeedAffected(defData),
                     DefenderCannotFightBack = baseCannotFightBack,
 
+                    AttackerHasBonnieStealth = HasBuffId(atkId, CombatMath.BonnieStealthBuffId),
                     AttackerHasMosesPrecisionAtk = HasBuffId(atkId, CombatMath.MosesPrecisionAtkBuffId),
                     AttackerHasChaoFanDebuff = HasBuffId(atkId, BattleRollState.ChaoFanBuff1Id) || HasBuffId(atkId, BattleRollState.ChaoFanBuff2Id),
                     DefenderHasHero307PvpMark = HasBuffId(defId, BattleRollState.Hero307PvpMarkBuffId),
@@ -246,11 +248,14 @@ namespace CombatOddsMod
                                     case BattleRollState.SportBandRelicId: input.HasSportBand = true; break;
                                     case BattleRollState.TeaCakeRelicId: input.HasTeaCake = true; break;
                                     case BattleRollState.AdrenalineHighRelicId: input.HasAdrenalineHigh = true; break;
+                                    case CombatMath.TwinKoiRelicId: input.HasTwinKoi = true; break;
                                 }
                             }
                         }
                     }
                     catch { }
+                    if (!input.HasTwinKoi && HasBuffId(atkId, CombatMath.TwinKoiBuffId))
+                        input.HasTwinKoi = true;
                 }
 
                 return input;
