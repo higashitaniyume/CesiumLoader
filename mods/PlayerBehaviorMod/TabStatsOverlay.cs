@@ -213,6 +213,14 @@ namespace PlayerBehaviorMod
             HideImmediate();
         }
 
+        internal void ResetSession()
+        {
+            HideImmediate();
+            _rowsData.Clear();
+            _lastStatsVersion = -1;
+            _lastRenderKey = null;
+        }
+
         internal void HideImmediate()
         {
             if (_animProgress == 0f && _lastAnimTicks == 0 && (_root == null || _root.isDisposed || !_root.visible))

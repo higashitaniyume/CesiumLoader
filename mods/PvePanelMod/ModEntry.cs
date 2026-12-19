@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 using CesiumLoader.SDK.Inputs;
 using CesiumLoader.SDK.Mods;
 using Core.Unit;
@@ -27,7 +28,7 @@ namespace PvePanelMod
     public sealed class PanelController : ModBase
     {
         public override string Name => "PVE 面板";
-        public override string Version => "0.3.1";
+        public override string Version => "0.3.2";
         public override string Author => "hajimi";
 
         private const float OfficialDimAlpha = 0f;   // 展开时直接隐藏官方左栏（两套信息叠在一起太乱）
@@ -142,7 +143,7 @@ namespace PvePanelMod
         /// </summary>
         private void HandleHotkeys()
         {
-            if (!_shown || !Application.isFocused) return;
+            if (!_shown || !IsAppFocusedSafe()) return;
             if (GRoot.inst != null && GRoot.inst.focus is GTextInput) return;
             if (Pressed(_leftKey)) _left.Toggle();
             if (Pressed(_handKey)) _left.ToggleHand();
@@ -153,6 +154,18 @@ namespace PvePanelMod
                 if (Config != null) { Config.Set(PanelConfigDocs.RightPanelHidden, _rightHidden); Config.SaveIfDirty(); }
                 _next = DateTime.MinValue;
             }
+        }
+
+        private static bool IsAppFocusedSafe()
+        {
+            try { return ReadApplicationIsFocused(); }
+            catch { return true; }
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static bool ReadApplicationIsFocused()
+        {
+            return Application.isFocused;
         }
 
         private static bool Pressed(KeyCode k)

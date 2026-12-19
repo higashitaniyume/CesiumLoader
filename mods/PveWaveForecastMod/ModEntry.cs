@@ -39,7 +39,7 @@ namespace PveWaveForecastMod
         private DateTime _nextScan;
 
         public override string Name { get { return "PVE 波次预告"; } }
-        public override string Version { get { return "1.1.0"; } }
+        public override string Version { get { return "1.1.1"; } }
 
         public override void OnInitialize()
         {

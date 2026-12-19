@@ -99,7 +99,7 @@ namespace ActivityLogMod
 
         private static void MainSafe()
         {
-            SdkLog.Info("ActivityLog", "=== 实时行为日志 v2.3.0 启动 ===");
+            SdkLog.Info("ActivityLog", "=== 实时行为日志 v2.4.0 启动 ===");
             SdkManifest.ExportSidecar(); // [ModManifest] → 同名 .json, 供 apt 模组列表读取
 
             _ctx = ModRegistry.GetOrRegister(typeof(ModEntry).Assembly);
@@ -145,8 +145,29 @@ namespace ActivityLogMod
             GameEvents.HandChanged += OnHandChanged;
             // 事件二选一(5317/5318)没有强类型事件, 走原始 Action 流; 服务端广播全房, 队友的也能看到
             GameEvents.RawAction += OnRawAction;
+            _ctx?.RegisterCleanup(UnsubscribeEvents);
             GameEvents.StartAutoHook();
             SdkLog.Info("ActivityLog", $"事件订阅完成({GameEvents.EventCount} 个事件), 含事件候选(5317/5318); 自动挂钩已启动");
+        }
+
+        private static void UnsubscribeEvents()
+        {
+            GameEvents.CardUsed -= OnCardUsed;
+            GameEvents.NoCard -= OnNoCard;
+            GameEvents.EffectCardUsed -= OnEffectCardUsed;
+            GameEvents.SkillUsed -= OnSkillUsed;
+            GameEvents.QuickCardUsed -= OnQuickCardUsed;
+            GameEvents.DiceResult -= OnDiceResult;
+            GameEvents.Move -= OnMove;
+            GameEvents.BattleUpdate -= OnBattleUpdate;
+            GameEvents.BattleDice -= OnBattleDice;
+            GameEvents.RewardCardSelected -= OnRewardCardSelected;
+            GameEvents.ShopCandidates -= OnShopCandidates;
+            GameEvents.RelicCandidates -= OnRelicCandidates;
+            GameEvents.RelicSelected -= OnRelicSelected;
+            GameEvents.RelicsSynced -= OnRelicsSynced;
+            GameEvents.HandChanged -= OnHandChanged;
+            GameEvents.RawAction -= OnRawAction;
         }
 
         // ============================== 事件处理 ==============================

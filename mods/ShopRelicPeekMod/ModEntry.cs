@@ -38,7 +38,7 @@ namespace ShopRelicPeekMod
         private DateTime _nextTextBuild = DateTime.MinValue;
 
         public override string Name => "商店与筹码看板";
-        public override string Version => "1.3.2";
+        public override string Version => "1.3.3";
         public override string Author => "CesiumLoader";
         public override string Description => "在游戏右上侧独立展示进店卡牌与选筹码候选历史，按一至四楼红绿蓝黄排列，支持按键一键清空";
 
@@ -133,6 +133,7 @@ namespace ShopRelicPeekMod
         public override void OnConfigChanged()
         {
             ReadConfig();
+            ResetCachedDisplay(resetRound: false);
             Log.Info("商店与筹码看板配置已重载: enabled=" + _cfg.Enabled + ", clearKey=" + _clearKeyCode);
         }
 
@@ -253,6 +254,7 @@ namespace ShopRelicPeekMod
                     SimpleSingletonProvider<Core.Scene.SceneManager>.inst.currentType.Value != SceneType.Battle)
                 {
                     _tracker.Clear();
+                    ResetCachedDisplay(resetRound: true);
                     _shopOverlay.Hide();
                     _relicOverlay.Hide();
                     return;
@@ -261,6 +263,7 @@ namespace ShopRelicPeekMod
                 if (!SimpleSingletonProvider<GameLogicManager>.hasInstance)
                 {
                     _tracker.Clear();
+                    ResetCachedDisplay(resetRound: true);
                     _shopOverlay.Hide();
                     _relicOverlay.Hide();
                     return;
@@ -270,6 +273,7 @@ namespace ShopRelicPeekMod
                 if (gm == null || gm.battle == null)
                 {
                     _tracker.Clear();
+                    ResetCachedDisplay(resetRound: true);
                     _shopOverlay.Hide();
                     _relicOverlay.Hide();
                     return;
@@ -352,6 +356,7 @@ namespace ShopRelicPeekMod
                     if (GRoot.inst != null && GRoot.inst.focus is GTextInput) return false;
 
                     _tracker.Clear();
+                    ResetCachedDisplay(resetRound: false);
                     _shopOverlay.Clear();
                     _relicOverlay.Clear();
                     return true;
@@ -511,6 +516,14 @@ namespace ShopRelicPeekMod
             return -1;
         }
 
+        private void ResetCachedDisplay(bool resetRound)
+        {
+            _cachedShopText = null;
+            _cachedRelicText = null;
+            _nextTextBuild = DateTime.MinValue;
+            if (resetRound) _lastRound = -1;
+        }
+
         private void Stop()
         {
             UpdateEvents.LateUpdate -= Draw;
@@ -518,6 +531,7 @@ namespace ShopRelicPeekMod
             GameEvents.RelicSelected -= OnRelicSelected;
             GameEvents.ShopSettled -= OnShopSettled;
             _tracker.Clear();
+            ResetCachedDisplay(resetRound: true);
             _shopOverlay.Clear();
             _relicOverlay.Clear();
         }

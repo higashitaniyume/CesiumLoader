@@ -46,6 +46,8 @@ namespace PlayerBehaviorMod
         private volatile bool _needEnsureHooks;
 
         private string _activeMatchKey;
+        private bool _activeMatchCanCache;
+        private volatile bool _matchSettled;
         private volatile int _currentRound;
         private long _nextWarnTicks;
         private long _nextEntitySyncTicks;
@@ -64,7 +66,7 @@ namespace PlayerBehaviorMod
         private long _nextCacheSaveTicks;
 
         public override string Name => "玩家行为统计";
-        public override string Version => "1.1.0";
+        public override string Version => "1.1.1";
         public override string Author => "CesiumLoader";
         public override string Description => "在局内 Esc 界面与长按 Tab 悬浮窗提供玩家行为统计：支持出牌记录（含效果牌、战斗攻防牌、快速跟牌、对手战斗牌自动解析与效果预览）及本局玩家实时数据（有效/原始伤害、累计获得星币、转出/收到星币、击倒怪物与被击倒次数），支持正常对局、观战与回放。";
 
@@ -147,14 +149,23 @@ namespace PlayerBehaviorMod
                     ? gm.room.roomController.roomStateType
                     : RoomStateType.WAIT;
 
-                bool inActiveMatch = inBattleScene && roomInfo != null &&
-                    (roomState == RoomStateType.RUNNING || roomState == RoomStateType.SETTLEMENT);
+                // 只要房间处于 RUNNING（含刚切场/断线重连预加载阶段），或处于战斗场景内的 SETTLEMENT，
+                // 即视为有效对局会话，避免开局/重连缓存 RPC 落地后在 clientFinishReady 变 true 时被误重置。
+                bool hasActiveSession = roomInfo != null &&
+                    (roomState == RoomStateType.RUNNING || (inBattleScene && roomState == RoomStateType.SETTLEMENT));
 
-                if (!inActiveMatch)
+                if (!hasActiveSession)
                 {
                     if (_activeMatchKey != null)
                     {
-                        FlushMatchCacheIfNeeded(force: true);
+                        if (_matchSettled)
+                        {
+                            ClearMatchCache();
+                        }
+                        else
+                        {
+                            FlushMatchCacheIfNeeded(force: true);
+                        }
                         ResetMatchSession();
                     }
                     _isReplayActive = false;
@@ -166,25 +177,22 @@ namespace PlayerBehaviorMod
                 ReplaySession replaySession = gm.replay?.Session;
                 bool isReplay = replaySession != null && replaySession.IsReplay;
                 _isReplayActive = isReplay;
+                bool isWatcher = !isReplay && gm.watch != null && gm.watch.PlayerIsWatcher();
 
-                // 实时对局重连/切场重建期间（clientFinishReady == false）避让，防止读到半成品 Battle/UI 状态
-                if (!isReplay && roomState == RoomStateType.RUNNING && (gm.battle == null || !gm.battle.clientFinishReady))
+                string matchKey = BuildMatchKey(roomInfo, out bool hasReliableStartTime);
+                EnsureMatchSession(matchKey, canCache: hasReliableStartTime && !isReplay && !isWatcher, isReplay, roomInfo);
+
+                if (roomState == RoomStateType.SETTLEMENT && !_matchSettled)
+                {
+                    _matchSettled = true;
+                    ClearMatchCache();
+                }
+
+                // 实时对局切场/重连重建期间（非战斗场景或 clientFinishReady == false）仅避让 UI 与 Battle.PlayerDatas 访问
+                if (!inBattleScene || (!isReplay && roomState == RoomStateType.RUNNING && (gm.battle == null || !gm.battle.clientFinishReady)))
                 {
                     _tabOverlay.HideImmediate();
                     return;
-                }
-
-                string matchKey = BuildMatchKey(roomInfo);
-                if (!string.Equals(_activeMatchKey, matchKey, StringComparison.Ordinal))
-                {
-                    ResetMatchSession();
-                    _activeMatchKey = matchKey;
-                    if (!isReplay)
-                    {
-                        TryRestoreMatchCache(matchKey);
-                        _needEnsureHooks = true;
-                    }
-                    Log.Info("进入新对局，重置玩家行为统计会话：" + matchKey + (isReplay ? " (回放)" : string.Empty));
                 }
 
                 if (_needEnsureHooks && !isReplay)
@@ -206,7 +214,7 @@ namespace PlayerBehaviorMod
                     _nextEntitySyncTicks = nowTicks + TimeSpan.FromMilliseconds(500).Ticks;
                     SyncEntityNamesAndStats(gm, seedCondOnly: !isReplay);
                 }
-                if (!isReplay)
+                if (!isReplay && !_matchSettled)
                 {
                     FlushMatchCacheIfNeeded(force: false);
                 }
@@ -228,7 +236,14 @@ namespace PlayerBehaviorMod
 
         public override void OnUnload()
         {
-            FlushMatchCacheIfNeeded(force: true);
+            if (_matchSettled)
+            {
+                ClearMatchCache();
+            }
+            else
+            {
+                FlushMatchCacheIfNeeded(force: true);
+            }
             StopListening();
             _escUi.Reset();
             _tabOverlay.Reset();
@@ -236,6 +251,8 @@ namespace PlayerBehaviorMod
             _statsStore.Reset();
             ResetReplaySyncState();
             _activeMatchKey = null;
+            _activeMatchCanCache = false;
+            _matchSettled = false;
             _isReplayActive = false;
         }
 
@@ -364,6 +381,14 @@ namespace PlayerBehaviorMod
             if (model?.Room == null || errId != 0 || !_config.Enabled || _isReplayActive) return;
             if (model.Room.State != Room.Types.State.Running) return;
 
+            string syncKey = MatchStatsSnapshotCache.BuildMatchKey(
+                model.Room.Id,
+                model.Room.StartTime,
+                fallbackStartTime: 0,
+                model.Room.ChoiceStartTime,
+                out bool hasReliableStartTime);
+            EnsureMatchSession(syncKey, canCache: hasReliableStartTime, isReplay: false, roomInfo: null);
+
             ReconcileRoomSnapshot(model.Room, forceHeroAlive: true, updateReplayHands: false);
             _needEnsureHooks = true;
             Log.Info("检测到断线重连房间同步，已按服务端 Hero.Cond 对账本局统计。");
@@ -384,7 +409,9 @@ namespace PlayerBehaviorMod
                     (int)Math.Min(int.MaxValue, s.KillCount),
                     (int)Math.Min(int.MaxValue, s.TotalDie));
             }
-            FlushMatchCacheIfNeeded(force: true);
+            // 对局已结算，不可再断线重连：立即清理本地断点缓存，避免同房间下一把误继承本局终值
+            _matchSettled = true;
+            ClearMatchCache();
         }
 
         private void OnHandChanged(long playerId, IReadOnlyList<CardInfo> cards)
@@ -833,9 +860,76 @@ namespace PlayerBehaviorMod
             }
         }
 
+        private void EnsureMatchSession(string matchKey, bool canCache, bool isReplay, RoomInfo roomInfo)
+        {
+            if (string.IsNullOrEmpty(matchKey)) return;
+            if (string.Equals(_activeMatchKey, matchKey, StringComparison.Ordinal))
+            {
+                if (!canCache) _activeMatchCanCache = false;
+                return;
+            }
+
+            ResetMatchSession();
+            _activeMatchKey = matchKey;
+            _activeMatchCanCache = canCache;
+            _matchSettled = false;
+
+            // 开局即从 RoomInfo 登记英雄与怪物 ID（先于 BattleStart 完成），避免首回合早期金币/伤害包被过滤
+            if (roomInfo != null)
+            {
+                SeedEntitiesFromRoomInfo(roomInfo);
+            }
+
+            if (canCache)
+            {
+                TryRestoreMatchCache(matchKey);
+            }
+            if (!isReplay)
+            {
+                _needEnsureHooks = true;
+            }
+            Log.Info("进入新对局，重置玩家行为统计会话：" + matchKey + (isReplay ? " (回放)" : string.Empty));
+        }
+
+        private void SeedEntitiesFromRoomInfo(RoomInfo roomInfo)
+        {
+            if (roomInfo == null) return;
+            try
+            {
+                var players = roomInfo.Players;
+                if (players != null)
+                {
+                    for (int i = 0; i < players.Count; i++)
+                    {
+                        RoomPlayer rp = players[i];
+                        if (rp == null || rp.Id == 0) continue;
+                        string name = ResolveRoomPlayerName(rp);
+                        if (!string.IsNullOrEmpty(name)) _cardStore.RegisterEntityName(rp.Id, name);
+                        bool isAlive = rp.Hero == null || rp.Hero.Hp > 0;
+                        _statsStore.RegisterHero(rp.Id, isAlive);
+                        RegisterHeroBuffs(rp.Hero);
+                    }
+                }
+                var monsters = roomInfo.Monsters;
+                if (monsters != null)
+                {
+                    for (int i = 0; i < monsters.Count; i++)
+                    {
+                        RoomPlayer m = monsters[i];
+                        if (m == null || m.Id == 0) continue;
+                        _statsStore.RegisterMonster(m.Id);
+                        RegisterHeroBuffs(m.Hero);
+                    }
+                }
+            }
+            catch { }
+        }
+
         private void ResetMatchSession()
         {
             _activeMatchKey = null;
+            _activeMatchCanCache = false;
+            _matchSettled = false;
             _currentRound = 0;
             _nextEntitySyncTicks = 0;
             _needEnsureHooks = false;
@@ -845,7 +939,7 @@ namespace PlayerBehaviorMod
             _lastSavedStatsVersion = -1;
             _nextCacheSaveTicks = 0;
             _escUi.ResetSessionState(_config);
-            _tabOverlay.Hide();
+            _tabOverlay.ResetSession();
         }
 
         private void ResetReplaySyncState()
@@ -880,7 +974,7 @@ namespace PlayerBehaviorMod
 
         private void FlushMatchCacheIfNeeded(bool force)
         {
-            if (_isReplayActive || string.IsNullOrEmpty(_activeMatchKey)) return;
+            if (_isReplayActive || _matchSettled || !_activeMatchCanCache || string.IsNullOrEmpty(_activeMatchKey)) return;
             long version = _statsStore.Version;
             if (version == _lastSavedStatsVersion) return;
 
@@ -894,6 +988,15 @@ namespace PlayerBehaviorMod
             MatchStatsSnapshotCache.TrySave(path, _activeMatchKey, _statsStore.ExportAllStats());
             _lastSavedStatsVersion = version;
             _nextCacheSaveTicks = now + TimeSpan.FromSeconds(3).Ticks;
+        }
+
+        private void ClearMatchCache()
+        {
+            _lastSavedStatsVersion = -1;
+            if (!Permissions.Require(ModPermission.FileWrite, "PlayerBehaviorMod.ClearMatchCache")) return;
+            string path = GetMatchCachePath();
+            if (string.IsNullOrEmpty(path)) return;
+            MatchStatsSnapshotCache.TryDelete(path);
         }
 
         private void RegisterBuffChange(HeroBuffChangeS2C buffChange)
@@ -933,14 +1036,17 @@ namespace PlayerBehaviorMod
             }
         }
 
-        private static string BuildMatchKey(RoomInfo room)
+        private static string BuildMatchKey(RoomInfo room, out bool hasReliableStartTime)
         {
+            hasReliableStartTime = false;
             if (room == null) return string.Empty;
             try
             {
-                string id = room.Id.ToString();
-                string start = room.StartTime.ToString();
-                return id + ":" + start;
+                long id = room.Id;
+                long protoStart = room.info != null ? room.info.StartTime : 0;
+                long fallbackStart = room.StartTime;
+                long choiceStart = room.info != null ? room.info.ChoiceStartTime : 0;
+                return MatchStatsSnapshotCache.BuildMatchKey(id, protoStart, fallbackStart, choiceStart, out hasReliableStartTime);
             }
             catch
             {

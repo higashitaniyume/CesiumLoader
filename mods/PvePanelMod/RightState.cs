@@ -113,7 +113,7 @@ namespace PvePanelMod
             }
         }
 
-        private void OnRelicOffered(RelicOffer o)
+        internal void OnRelicOffered(RelicOffer o)
         {
             if (o == null || o.RelicIds == null || o.RelicIds.Length == 0) return;
             lock (_lock)
@@ -121,7 +121,8 @@ namespace PvePanelMod
                 RightEntry e;
                 bool selecting = _byPlayer.TryGetValue(o.PlayerId, out e) && !e.IsShop && !e.Done;
                 if (selecting && o.Sn != 0 && o.Sn == e.Sn) return;
-                if (selecting && o.IsReroll) e.Rerolls++;
+                // Action 5211 服务端广播的 IsReroll 恒为 false，按 distinct Sn 判定同一选筹码过程中的刷新
+                if (selecting && (o.IsReroll || (o.Sn != 0 && o.Sn != e.Sn))) e.Rerolls++;
                 else if (!selecting) e = NewEntry(o.PlayerId, false);
                 e.Sn = o.Sn;
                 e.Ids = (int[])o.RelicIds.Clone();
@@ -130,7 +131,7 @@ namespace PvePanelMod
             }
         }
 
-        private void OnRelicSelected(long playerId, int relicId)
+        internal void OnRelicSelected(long playerId, int relicId)
         {
             lock (_lock)
             {

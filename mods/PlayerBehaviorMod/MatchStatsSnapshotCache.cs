@@ -19,6 +19,25 @@ namespace PlayerBehaviorMod
     {
         private const string HeaderPrefix = "MATCH|";
 
+        /// <summary>
+        /// 构造唯一对局标识：<c>RoomId:StartTime</c>。
+        /// 优先取服务端 protobuf <c>RoomInfo.info.StartTime</c>（<c>RoomInfo.StartTime</c> 仅观战逻辑赋值，普通对局恒为 0），
+        /// 仅当存在可靠开局时间戳时允许读写断线重连缓存，防止同房间再来一局误继承上一把数据。
+        /// </summary>
+        public static string BuildMatchKey(
+            long roomId,
+            long protoStartTime,
+            long fallbackStartTime,
+            long choiceStartTime,
+            out bool hasReliableStartTime)
+        {
+            long start = protoStartTime > 0
+                ? protoStartTime
+                : (fallbackStartTime > 0 ? fallbackStartTime : (choiceStartTime > 0 ? choiceStartTime : 0));
+            hasReliableStartTime = roomId != 0 && start > 0;
+            return roomId.ToString(CultureInfo.InvariantCulture) + ":" + start.ToString(CultureInfo.InvariantCulture);
+        }
+
         public static string Serialize(string matchKey, IReadOnlyList<PlayerMatchStats> items)
         {
             if (string.IsNullOrEmpty(matchKey)) return string.Empty;
@@ -115,6 +134,19 @@ namespace PlayerBehaviorMod
             {
                 return false;
             }
+        }
+
+        public static void TryDelete(string filePath)
+        {
+            if (string.IsNullOrEmpty(filePath)) return;
+            try
+            {
+                if (File.Exists(filePath))
+                {
+                    File.Delete(filePath);
+                }
+            }
+            catch { }
         }
 
         private static string SanitizeField(string s)

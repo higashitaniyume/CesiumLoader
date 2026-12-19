@@ -322,7 +322,7 @@ namespace FreeCameraMod
 
         public override string Name { get { return "自由相机"; } }
 
-        public override string Version { get { return "2.7.0"; } }
+        public override string Version { get { return "2.7.2"; } }
     }
 
     internal static class VectorExtensions

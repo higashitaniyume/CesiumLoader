@@ -246,5 +246,72 @@ namespace PlayerBehaviorMod.Tests
             Assert.Equal(12, s102.TransferGoldReceived);
             Assert.Equal(12, s102.TotalGoldEarned);
         }
+
+        [Fact]
+        public void BuildMatchKey_PrefersProtoStartTimeSoSameRoomRematchNeverCollides()
+        {
+            // 普通对局 RoomInfo.StartTime 恒为 0，必须优先取 protobuf Room.StartTime 区分同房间两把
+            string match1 = MatchStatsSnapshotCache.BuildMatchKey(
+                roomId: 814314,
+                protoStartTime: 1796885463,
+                fallbackStartTime: 0,
+                choiceStartTime: 1796885456,
+                out bool canCache1);
+            string match2 = MatchStatsSnapshotCache.BuildMatchKey(
+                roomId: 814314,
+                protoStartTime: 1796886900,
+                fallbackStartTime: 0,
+                choiceStartTime: 1796886890,
+                out bool canCache2);
+
+            Assert.True(canCache1);
+            Assert.True(canCache2);
+            Assert.Equal("814314:1796885463", match1);
+            Assert.Equal("814314:1796886900", match2);
+            Assert.NotEqual(match1, match2);
+
+            // 观战模式 protoStartTime 缺失时回退到 RoomInfo.StartTime
+            string spectateKey = MatchStatsSnapshotCache.BuildMatchKey(
+                roomId: 814314,
+                protoStartTime: 0,
+                fallbackStartTime: 1796887000,
+                choiceStartTime: 0,
+                out bool canCacheSpectate);
+            Assert.True(canCacheSpectate);
+            Assert.Equal("814314:1796887000", spectateKey);
+
+            // 无任何开局时间戳时禁止读写本地断点缓存，避免同房间跨局误继承
+            string unReliable = MatchStatsSnapshotCache.BuildMatchKey(
+                roomId: 814314,
+                protoStartTime: 0,
+                fallbackStartTime: 0,
+                choiceStartTime: 0,
+                out bool canCacheUnreliable);
+            Assert.False(canCacheUnreliable);
+            Assert.Equal("814314:0", unReliable);
+        }
+
+        [Fact]
+        public void SnapshotCache_TryDeleteRemovesPersistedFileAfterSettlement()
+        {
+            string tempDir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "pbm-cache-" + System.Guid.NewGuid().ToString("N"));
+            string cachePath = System.IO.Path.Combine(tempDir, "match-stats-cache.txt");
+            try
+            {
+                var items = new[] { new PlayerMatchStats(101, 50, 60, 80, 10, 5, 3, 1) };
+                MatchStatsSnapshotCache.TrySave(cachePath, "814314:1796885463", items);
+                Assert.True(MatchStatsSnapshotCache.TryLoad(cachePath, "814314:1796885463", out var loaded));
+                Assert.Single(loaded);
+
+                MatchStatsSnapshotCache.TryDelete(cachePath);
+                Assert.False(System.IO.File.Exists(cachePath));
+                Assert.False(MatchStatsSnapshotCache.TryLoad(cachePath, "814314:1796885463", out _));
+            }
+            finally
+            {
+                if (System.IO.Directory.Exists(tempDir))
+                    System.IO.Directory.Delete(tempDir, recursive: true);
+            }
+        }
     }
 }
