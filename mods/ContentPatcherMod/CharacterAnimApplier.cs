@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using System.Threading;
 using CesiumLoader.ContentPatcher;
 using CesiumLoader.SDK.Assets;
 using CesiumLoader.SDK.Configuration;
@@ -39,6 +40,21 @@ namespace ContentPatcherMod
             public PlannedPatch Patch;
             public List<Sprite> Sprites;
             public bool Loaded;
+            public bool MetadataPrepared;
+            public bool IsAtlasMode;
+            public string PrimaryAtlasNorm;
+            public List<AtlasFrame> ParsedAtlasFrames;
+            public List<string> PageImages;
+            public List<string> RequiredTextureRelPaths;
+        }
+
+        private sealed class PrewarmPageTask
+        {
+            public IContentPackSource Source;
+            public string PackId;
+            public string NormalizedRelPath;
+            public string DebugName;
+            public string CacheKey;
         }
 
         private sealed class HeroAnimBundle
@@ -47,6 +63,7 @@ namespace ContentPatcherMod
             public int SkinItemId; // 0 = 通配全部皮肤
             public Dictionary<string, ActionClip> Actions = new Dictionary<string, ActionClip>(StringComparer.OrdinalIgnoreCase);
             public ActionClip FallbackIdle;
+            public bool PrewarmQueued;
         }
 
         private struct ParsedSpriteInfo
@@ -130,7 +147,25 @@ namespace ContentPatcherMod
         private readonly List<Texture2D> _ownedTextures = new List<Texture2D>();
         private readonly ModLogger _log;
 
+        // 后台异步读盘 + 主线程分帧预热（每帧最多上传 1 页图集，彻底消除首帧同步解码卡顿）
+        private const long MaxPrefetchBufferBytes = 64L * 1024L * 1024L;
+        private readonly object _prefetchLock = new object();
+        private readonly Queue<PrewarmPageTask> _prefetchQueue = new Queue<PrewarmPageTask>();
+        private readonly Dictionary<string, byte[]> _prefetchedBytes = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
+        private long _prefetchedTotalBytes;
+        private bool _prefetchWorkerRunning;
+        private volatile bool _disposed;
+        private int _generation;
+
+        private readonly Queue<PrewarmPageTask> _prewarmUploadQueue = new Queue<PrewarmPageTask>();
+        private readonly HashSet<string> _prewarmQueuedKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        private readonly List<ActionClip> _prewarmClips = new List<ActionClip>();
+        private bool _loadedTextureSynchronouslyThisFrame;
+        private bool _hasEnteredBattle;
+
         private bool _fixFlicker = true;
+        private bool _prewarmAnims = true;
+        private bool _compressAtlases = false;
         private bool _beforeRenderHooked;
         private long _nextMapDiscoverTicks;
         private long _nextUiDiscoverTicks;
@@ -140,10 +175,17 @@ namespace ContentPatcherMod
             _log = log;
         }
 
-        public void Install(IList<PlannedPatch> plan, bool fixCharacterFlicker)
+        public void Install(
+            IList<PlannedPatch> plan,
+            bool fixCharacterFlicker,
+            bool prewarmCharacterAnims = true,
+            bool compressCharacterAtlases = false)
         {
             Dispose();
+            _disposed = false;
             _fixFlicker = fixCharacterFlicker;
+            _prewarmAnims = prewarmCharacterAnims;
+            _compressAtlases = compressCharacterAtlases;
 
             int clipCount = 0;
             for (int i = 0; i < plan.Count; i++)
@@ -192,7 +234,7 @@ namespace ContentPatcherMod
                 HookBeforeRenderSafe();
             }
 
-            _log.Info($"CharacterAnimApplier 就绪: {_bundles.Count} 套角色动作包 ({clipCount} 个动作，按需懒加载，防闪烁={_fixFlicker})");
+            _log.Info($"CharacterAnimApplier 就绪: {_bundles.Count} 套角色动作包 ({clipCount} 个动作，分帧预热={_prewarmAnims}，DXT5压缩={_compressAtlases}，防闪烁={_fixFlicker})");
         }
 
         public void OnSceneChanged(bool unloaded)
@@ -204,16 +246,23 @@ namespace ContentPatcherMod
             _nextMapDiscoverTicks = 0;
             _nextUiDiscoverTicks = 0;
 
-            // 切出对局或已无存活追踪角色时，释放已加载的动作纹理与精灵，避免显存跨局累积
-            if (unloaded && !IsInBattleScene() && _actors.Count == 0)
+            bool inBattle = IsInBattleScene();
+            if (inBattle)
             {
+                _hasEnteredBattle = true;
+            }
+            else if (CharacterAnimLogic.ShouldReleaseGraphicsOnSceneChange(unloaded, inBattle: false, _hasEnteredBattle, _actors.Count))
+            {
+                // 仅在结束对局退回大厅/登录界面后释放动作显存，选人加载页 -> 进地图期间保留预热贴图实现零卡顿进图
                 ReleaseLoadedGraphics();
+                _hasEnteredBattle = false;
             }
         }
 
         public void StepFrame()
         {
             if (_bundles.Count == 0) return;
+            _loadedTextureSynchronouslyThisFrame = false;
 
             // 1. PK 战斗小人直读 BattleShowDirector（零 FindObjectsOfType，且进战斗第 0 帧即接管）
             SyncBattleDirectorActors();
@@ -229,6 +278,7 @@ namespace ContentPatcherMod
             if (nowTicks >= _nextUiDiscoverTicks)
             {
                 bool inBattle = IsInBattleScene();
+                if (inBattle) _hasEnteredBattle = true;
                 _nextUiDiscoverTicks = nowTicks + TimeSpan.TicksPerMillisecond * (inBattle ? 500 : 200);
                 SyncDirectUiPanels();
                 if (!inBattle)
@@ -238,6 +288,12 @@ namespace ContentPatcherMod
             }
 
             ApplyAllActors(advanceClock: true);
+
+            // 2. 本帧未发生紧急同步解码时，按优先级每帧最多上传 1 页预热图集（选人加载期与开局前几帧无缝铺满）
+            if (_prewarmAnims && !_loadedTextureSynchronouslyThisFrame)
+            {
+                StepPrewarmBudget();
+            }
         }
 
         private void OnBeforeRender()
@@ -406,7 +462,7 @@ namespace ContentPatcherMod
                 return;
             }
 
-            RegisterOrUpdateActor(id, battle, renderer, bundle, isBattleActor: true, isUiActor: false);
+            RegisterOrUpdateActor(id, battle, renderer, bundle, isBattleActor: true, isUiActor: false, prewarmBundle: true);
         }
 
         private void SyncMapActors()
@@ -418,6 +474,7 @@ namespace ContentPatcherMod
                 var players = battleLogic?.PlayerDatas;
                 if (players == null || players.Count == 0) return;
 
+                _hasEnteredBattle = true;
                 for (int i = 0; i < players.Count; i++)
                 {
                     var pd = players[i];
@@ -432,7 +489,7 @@ namespace ContentPatcherMod
                     if (!IsUnityObjectAlive(renderer)) continue;
 
                     int id = GetInstanceIdSafe(renderer);
-                    RegisterOrUpdateActor(id, comp, renderer, bundle, isBattleActor: false, isUiActor: false);
+                    RegisterOrUpdateActor(id, comp, renderer, bundle, isBattleActor: false, isUiActor: false, prewarmBundle: true);
                 }
             }
             catch { }
@@ -503,7 +560,7 @@ namespace ContentPatcherMod
                 return;
             }
 
-            RegisterOrUpdateActor(id, comp, renderer, bundle, isBattleActor: false, isUiActor: true);
+            RegisterOrUpdateActor(id, comp, renderer, bundle, isBattleActor: false, isUiActor: true, prewarmBundle: true);
         }
 
         private void TrackWatchSlot(UIWatch_Com_Player slot)
@@ -536,7 +593,7 @@ namespace ContentPatcherMod
                 return;
             }
 
-            RegisterOrUpdateActor(id, comp, renderer, bundle, isBattleActor: false, isUiActor: true);
+            RegisterOrUpdateActor(id, comp, renderer, bundle, isBattleActor: false, isUiActor: true, prewarmBundle: true);
         }
 
         /// <summary>
@@ -644,8 +701,14 @@ namespace ContentPatcherMod
             SpriteRenderer renderer,
             HeroAnimBundle bundle,
             bool isBattleActor,
-            bool isUiActor)
+            bool isUiActor,
+            bool prewarmBundle = false)
         {
+            if (prewarmBundle && _prewarmAnims && bundle != null && !bundle.PrewarmQueued)
+            {
+                ScheduleBundlePrewarm(bundle);
+            }
+
             if (_actorByRendererId.TryGetValue(rendererId, out var existing))
             {
                 existing.Component = comp;
@@ -935,17 +998,324 @@ namespace ContentPatcherMod
         private void LoadActionClip(ActionClip clip)
         {
             clip.Loaded = true;
-            clip.Sprites = LoadActionSprites(clip.Patch);
+            clip.Sprites = LoadActionSprites(clip, allowSyncRead: true);
         }
 
-        private Texture2D GetOrLoadSharedAtlasTexture(IContentPackSource source, string packId, string normalizedRelPath, string debugName)
+        private void ScheduleBundlePrewarm(HeroAnimBundle bundle)
         {
-            string cacheKey = packId + "\n" + normalizedRelPath;
-            if (_sharedTextures.TryGetValue(cacheKey, out var cached) && IsUnityObjectAlive(cached))
-                return cached;
+            bundle.PrewarmQueued = true;
+            var ordered = new List<ActionClip>(bundle.Actions.Count);
+            foreach (var clip in bundle.Actions.Values)
+            {
+                if (!clip.Loaded)
+                    ordered.Add(clip);
+            }
+            if (ordered.Count == 0) return;
 
-            byte[] imgBytes = source.ReadBytes(normalizedRelPath);
-            NTexture nTex = AssetGateway.CreateNTexture(imgBytes, debugName, readable: false, compress: true);
+            ordered.Sort((a, b) =>
+            {
+                int pa = CharacterAnimLogic.GetActionPrewarmPriority(a.ActionName);
+                int pb = CharacterAnimLogic.GetActionPrewarmPriority(b.ActionName);
+                if (pa != pb) return pa.CompareTo(pb);
+                return string.Compare(a.ActionName, b.ActionName, StringComparison.OrdinalIgnoreCase);
+            });
+
+            int queuedPages = 0;
+            for (int i = 0; i < ordered.Count; i++)
+            {
+                var clip = ordered[i];
+                EnsureClipMetadata(clip);
+                if (clip.RequiredTextureRelPaths == null || clip.RequiredTextureRelPaths.Count == 0) continue;
+
+                var source = clip.Patch?.Pack?.Source;
+                if (source == null) continue;
+                string packId = clip.Patch.Pack.Manifest?.Id ?? "";
+
+                _prewarmClips.Add(clip);
+                for (int j = 0; j < clip.RequiredTextureRelPaths.Count; j++)
+                {
+                    string relNorm = clip.RequiredTextureRelPaths[j];
+                    string cacheKey = packId + "\n" + relNorm;
+                    if (_sharedTextures.ContainsKey(cacheKey) || !_prewarmQueuedKeys.Add(cacheKey))
+                        continue;
+
+                    var task = new PrewarmPageTask
+                    {
+                        Source = source,
+                        PackId = packId,
+                        NormalizedRelPath = relNorm,
+                        DebugName = "atlas_" + clip.Patch.Target + (j > 0 ? "_p" + j : ""),
+                        CacheKey = cacheKey
+                    };
+                    _prewarmUploadQueue.Enqueue(task);
+                    EnqueueBackgroundPrefetch(task);
+                    queuedPages++;
+                }
+            }
+
+            if (queuedPages > 0)
+            {
+                _log.Info($"开始分帧预热角色动作: Hero={bundle.HeroId} Skin={bundle.SkinItemId} ({ordered.Count} 个动作, {queuedPages} 页图集)");
+            }
+        }
+
+        private void EnqueueBackgroundPrefetch(PrewarmPageTask task)
+        {
+            int genToRun = -1;
+            lock (_prefetchLock)
+            {
+                if (_disposed) return;
+                if (_prefetchedBytes.ContainsKey(task.CacheKey)) return;
+                _prefetchQueue.Enqueue(task);
+                if (!_prefetchWorkerRunning)
+                {
+                    _prefetchWorkerRunning = true;
+                    genToRun = _generation;
+                }
+            }
+
+            if (genToRun >= 0)
+            {
+                try
+                {
+                    var worker = new Thread(() => PrefetchWorkerLoop(genToRun))
+                    {
+                        IsBackground = true,
+                        Name = "CPAnimPrefetch"
+                    };
+                    worker.Start();
+                }
+                catch
+                {
+                    lock (_prefetchLock) { _prefetchWorkerRunning = false; }
+                }
+            }
+        }
+
+        private void PrefetchWorkerLoop(int gen)
+        {
+            while (true)
+            {
+                PrewarmPageTask task = null;
+                bool waitForBudget = false;
+                lock (_prefetchLock)
+                {
+                    if (_disposed || gen != _generation || _prefetchQueue.Count == 0)
+                    {
+                        _prefetchWorkerRunning = false;
+                        return;
+                    }
+
+                    if (_prefetchedTotalBytes >= MaxPrefetchBufferBytes)
+                    {
+                        waitForBudget = true;
+                    }
+                    else
+                    {
+                        task = _prefetchQueue.Dequeue();
+                        if (_prefetchedBytes.ContainsKey(task.CacheKey))
+                            task = null;
+                    }
+                }
+
+                if (waitForBudget)
+                {
+                    Thread.Sleep(25);
+                    continue;
+                }
+
+                if (task == null) continue;
+
+                byte[] bytes = null;
+                try
+                {
+                    bytes = task.Source.ReadBytes(task.NormalizedRelPath);
+                }
+                catch { }
+
+                if (bytes != null && bytes.Length > 0)
+                {
+                    lock (_prefetchLock)
+                    {
+                        if (!_disposed && gen == _generation && !_prefetchedBytes.ContainsKey(task.CacheKey))
+                        {
+                            _prefetchedBytes[task.CacheKey] = bytes;
+                            _prefetchedTotalBytes += bytes.Length;
+                        }
+                    }
+                }
+            }
+        }
+
+        private bool TryTakePrefetchedBytes(string cacheKey, out byte[] bytes)
+        {
+            lock (_prefetchLock)
+            {
+                if (_prefetchedBytes.TryGetValue(cacheKey, out bytes))
+                {
+                    _prefetchedBytes.Remove(cacheKey);
+                    if (bytes != null)
+                    {
+                        _prefetchedTotalBytes -= bytes.Length;
+                        if (_prefetchedTotalBytes < 0) _prefetchedTotalBytes = 0;
+                    }
+                    return bytes != null && bytes.Length > 0;
+                }
+            }
+            bytes = null;
+            return false;
+        }
+
+        private void StepPrewarmBudget()
+        {
+            // 每帧最多上传 1 页图集到 GPU，彻底消除帧尖刺
+            int skipLimit = 8;
+            while (_prewarmUploadQueue.Count > 0 && skipLimit-- > 0)
+            {
+                var task = _prewarmUploadQueue.Peek();
+                if (_sharedTextures.TryGetValue(task.CacheKey, out var existing) && IsUnityObjectAlive(existing))
+                {
+                    _prewarmUploadQueue.Dequeue();
+                    continue;
+                }
+
+                if (TryTakePrefetchedBytes(task.CacheKey, out byte[] prefetched))
+                {
+                    _prewarmUploadQueue.Dequeue();
+                    CreateAndCacheSharedAtlasTexture(task.CacheKey, prefetched, task.DebugName);
+                    break;
+                }
+
+                bool workerActive;
+                lock (_prefetchLock) { workerActive = _prefetchWorkerRunning; }
+                if (workerActive)
+                {
+                    // 后台读盘尚未完成这一页，让出本帧等待下帧，绝不在主线程阻塞读盘
+                    break;
+                }
+
+                // 后台读盘已结束但该页未命中缓存，同步兜底 1 页
+                _prewarmUploadQueue.Dequeue();
+                GetOrLoadSharedAtlasTexture(task.Source, task.PackId, task.NormalizedRelPath, task.DebugName, countSyncLoad: false);
+                break;
+            }
+
+            // 把所需纹理页全部就绪的预热动作直接切片为 Sprite（纯元数据计算，耗时 < 0.1ms）
+            for (int i = _prewarmClips.Count - 1; i >= 0; i--)
+            {
+                var clip = _prewarmClips[i];
+                if (clip.Loaded)
+                {
+                    _prewarmClips.RemoveAt(i);
+                    continue;
+                }
+
+                if (AreClipTexturesReady(clip))
+                {
+                    clip.Loaded = true;
+                    clip.Sprites = LoadActionSprites(clip, allowSyncRead: false);
+                    _prewarmClips.RemoveAt(i);
+                }
+            }
+        }
+
+        private bool AreClipTexturesReady(ActionClip clip)
+        {
+            if (clip?.RequiredTextureRelPaths == null || clip.RequiredTextureRelPaths.Count == 0) return false;
+            string packId = clip.Patch?.Pack?.Manifest?.Id ?? "";
+            for (int i = 0; i < clip.RequiredTextureRelPaths.Count; i++)
+            {
+                string key = packId + "\n" + clip.RequiredTextureRelPaths[i];
+                if (!_sharedTextures.TryGetValue(key, out var tex) || !IsUnityObjectAlive(tex))
+                    return false;
+            }
+            return true;
+        }
+
+        private void EnsureClipMetadata(ActionClip clip)
+        {
+            if (clip == null || clip.MetadataPrepared) return;
+            clip.MetadataPrepared = true;
+
+            var p = clip.Patch;
+            var e = p?.Entry;
+            var source = p?.Pack?.Source;
+            if (e == null || source == null) return;
+
+            var required = new List<string>();
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            string atlasRel = !string.IsNullOrEmpty(e.AtlasFile)
+                ? e.AtlasFile
+                : (!string.IsNullOrEmpty(p.FromFile) && (e.Cols > 0 || !string.IsNullOrEmpty(e.AtlasData)) ? p.FromFile : "");
+
+            if (!string.IsNullOrEmpty(atlasRel))
+            {
+                clip.IsAtlasMode = true;
+                try
+                {
+                    string primaryNorm = ContentPackRules.NormalizeRelativePath(atlasRel);
+                    clip.PrimaryAtlasNorm = primaryNorm;
+                    if (seen.Add(primaryNorm)) required.Add(primaryNorm);
+
+                    if (!string.IsNullOrEmpty(e.AtlasData))
+                    {
+                        string jsonText = source.ReadText(ContentPackRules.NormalizeRelativePath(e.AtlasData));
+                        if (CesiumJson.TryDeserialize(jsonText, out object node) && node is IDictionary<string, object> dict)
+                        {
+                            clip.ParsedAtlasFrames = AtlasParser.ParseFromJsonObject(dict, out var pageImages);
+                            clip.PageImages = pageImages;
+                            if (pageImages != null)
+                            {
+                                for (int i = 0; i < pageImages.Count; i++)
+                                {
+                                    string pageNorm = CharacterAnimLogic.ResolveAtlasPagePath(primaryNorm, pageImages, i);
+                                    if (!string.IsNullOrEmpty(pageNorm) && seen.Add(pageNorm))
+                                        required.Add(pageNorm);
+                                }
+                            }
+                            if (clip.ParsedAtlasFrames != null)
+                            {
+                                for (int i = 0; i < clip.ParsedAtlasFrames.Count; i++)
+                                {
+                                    var f = clip.ParsedAtlasFrames[i];
+                                    if (f.Page > 0 || !string.IsNullOrEmpty(f.Image))
+                                    {
+                                        string pageNorm = CharacterAnimLogic.ResolveAtlasPagePath(primaryNorm, pageImages, f.Page, f.Image);
+                                        if (!string.IsNullOrEmpty(pageNorm) && seen.Add(pageNorm))
+                                            required.Add(pageNorm);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                catch (Exception ex)
+                {
+                    _log.Warn($"解析动作图集元数据失败 ({atlasRel}): {ex.Message}");
+                }
+            }
+            else if (e.Frames != null && e.Frames.Count > 0)
+            {
+                clip.IsAtlasMode = false;
+                for (int i = 0; i < e.Frames.Count; i++)
+                {
+                    try
+                    {
+                        string relNorm = ContentPackRules.NormalizeRelativePath(e.Frames[i]);
+                        if (seen.Add(relNorm)) required.Add(relNorm);
+                    }
+                    catch { }
+                }
+            }
+
+            clip.RequiredTextureRelPaths = required;
+        }
+
+        private Texture2D CreateAndCacheSharedAtlasTexture(string cacheKey, byte[] imgBytes, string debugName)
+        {
+            if (imgBytes == null || imgBytes.Length == 0) return null;
+            NTexture nTex = AssetGateway.CreateNTexture(imgBytes, debugName, readable: false, compress: _compressAtlases);
             if (!(nTex?.nativeTexture is Texture2D tex) || !IsUnityObjectAlive(tex))
                 return null;
 
@@ -955,35 +1325,50 @@ namespace ContentPatcherMod
             return tex;
         }
 
-        private List<Sprite> LoadActionSprites(PlannedPatch p)
+        private Texture2D GetOrLoadSharedAtlasTexture(
+            IContentPackSource source,
+            string packId,
+            string normalizedRelPath,
+            string debugName,
+            bool countSyncLoad = true)
+        {
+            string cacheKey = packId + "\n" + normalizedRelPath;
+            if (_sharedTextures.TryGetValue(cacheKey, out var cached) && IsUnityObjectAlive(cached))
+                return cached;
+
+            if (countSyncLoad)
+                _loadedTextureSynchronouslyThisFrame = true;
+
+            if (!TryTakePrefetchedBytes(cacheKey, out byte[] imgBytes))
+            {
+                imgBytes = source.ReadBytes(normalizedRelPath);
+            }
+            return CreateAndCacheSharedAtlasTexture(cacheKey, imgBytes, debugName);
+        }
+
+        private List<Sprite> LoadActionSprites(ActionClip clip, bool allowSyncRead)
         {
             var result = new List<Sprite>();
+            var p = clip?.Patch;
             if (p?.Entry == null || p.Pack?.Source == null) return result;
 
+            EnsureClipMetadata(clip);
             var e = p.Entry;
             var source = p.Pack.Source;
             string packId = p.Pack.Manifest?.Id ?? "";
 
             // 1) 图集模式（AtlasFile + AtlasData JSON [支持单页与多页] 或 Cols/Rows 网格切片）
-            string atlasRel = !string.IsNullOrEmpty(e.AtlasFile)
-                ? e.AtlasFile
-                : (!string.IsNullOrEmpty(p.FromFile) && (e.Cols > 0 || !string.IsNullOrEmpty(e.AtlasData)) ? p.FromFile : "");
-            if (!string.IsNullOrEmpty(atlasRel))
+            if (clip.IsAtlasMode && !string.IsNullOrEmpty(clip.PrimaryAtlasNorm))
             {
                 try
                 {
-                    string primaryNorm = ContentPackRules.NormalizeRelativePath(atlasRel);
-                    List<AtlasFrame> frames = null;
-                    List<string> pageImages = null;
+                    string primaryNorm = clip.PrimaryAtlasNorm;
+                    List<AtlasFrame> frames = clip.ParsedAtlasFrames;
+                    List<string> pageImages = clip.PageImages;
 
-                    if (!string.IsNullOrEmpty(e.AtlasData))
-                    {
-                        string jsonText = source.ReadText(ContentPackRules.NormalizeRelativePath(e.AtlasData));
-                        if (CesiumJson.TryDeserialize(jsonText, out object node) && node is IDictionary<string, object> dict)
-                            frames = AtlasParser.ParseFromJsonObject(dict, out pageImages);
-                    }
-
-                    Texture2D primaryTex = GetOrLoadSharedAtlasTexture(source, packId, primaryNorm, "atlas_" + p.Target);
+                    Texture2D primaryTex = allowSyncRead
+                        ? GetOrLoadSharedAtlasTexture(source, packId, primaryNorm, "atlas_" + p.Target)
+                        : (_sharedTextures.TryGetValue(packId + "\n" + primaryNorm, out var pt) ? pt : null);
                     if (primaryTex == null) return result;
 
                     if (frames == null && (e.Cols > 0 || e.Rows > 0 || e.CellWidth > 0))
@@ -998,6 +1383,7 @@ namespace ContentPatcherMod
                             e.FrameCount,
                             e.PivotX,
                             e.PivotY);
+                        clip.ParsedAtlasFrames = frames;
                     }
 
                     if (frames != null)
@@ -1017,7 +1403,9 @@ namespace ContentPatcherMod
 
                             if (!pageTexCache.TryGetValue(pageNorm, out var tex))
                             {
-                                tex = GetOrLoadSharedAtlasTexture(source, packId, pageNorm, "atlas_" + p.Target + "_p" + f.Page);
+                                tex = allowSyncRead
+                                    ? GetOrLoadSharedAtlasTexture(source, packId, pageNorm, "atlas_" + p.Target + "_p" + f.Page)
+                                    : (_sharedTextures.TryGetValue(packId + "\n" + pageNorm, out var pt2) ? pt2 : null);
                                 pageTexCache[pageNorm] = tex;
                             }
                             if (tex == null) continue;
@@ -1041,7 +1429,7 @@ namespace ContentPatcherMod
                 }
                 catch (Exception ex)
                 {
-                    _log.Warn($"加载动画图集失败 ({atlasRel}): {ex.Message}");
+                    _log.Warn($"加载动画图集失败 ({clip.PrimaryAtlasNorm}): {ex.Message}");
                     return result;
                 }
             }
@@ -1056,7 +1444,9 @@ namespace ContentPatcherMod
                     try
                     {
                         string rel = ContentPackRules.NormalizeRelativePath(e.Frames[i]);
-                        Texture2D tex = GetOrLoadSharedAtlasTexture(source, packId, rel, "frame_" + i);
+                        Texture2D tex = allowSyncRead
+                            ? GetOrLoadSharedAtlasTexture(source, packId, rel, "frame_" + i)
+                            : (_sharedTextures.TryGetValue(packId + "\n" + rel, out var ft) ? ft : null);
                         if (tex == null) continue;
                         var sp = CreateSpriteSafe(tex, new Rect(0, 0, GetTextureWidthSafe(tex), GetTextureHeightSafe(tex)), pivot, ppu);
                         if (sp == null) continue;
@@ -1073,10 +1463,27 @@ namespace ContentPatcherMod
             return result;
         }
 
+        private void ClearPrewarmQueues()
+        {
+            lock (_prefetchLock)
+            {
+                _generation++;
+                _prefetchQueue.Clear();
+                _prefetchedBytes.Clear();
+                _prefetchedTotalBytes = 0;
+            }
+            _prewarmUploadQueue.Clear();
+            _prewarmQueuedKeys.Clear();
+            _prewarmClips.Clear();
+        }
+
         private void ReleaseLoadedGraphics()
         {
+            ClearPrewarmQueues();
+
             foreach (var b in _bundles.Values)
             {
+                b.PrewarmQueued = false;
                 foreach (var clip in b.Actions.Values)
                 {
                     clip.Sprites = null;
@@ -1296,6 +1703,8 @@ namespace ContentPatcherMod
 
         public void Dispose()
         {
+            _disposed = true;
+            _hasEnteredBattle = false;
             if (_beforeRenderHooked)
             {
                 UnhookBeforeRenderSafe();

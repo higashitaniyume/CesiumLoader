@@ -233,6 +233,46 @@ namespace CesiumLoader.ContentPatcher
             return false;
         }
 
+        /// <summary>
+        /// 返回动作的分帧预热优先级（越小越早预热）：
+        /// 0 = 进图与选人最先播出的动作（Show/Idle/Walk/Walk-back）
+        /// 1 = 核心战斗动作（Fight-fanfare/Fight-idle/Fight-attack/Fight-hit/Fight-dodge/Fight-move）
+        /// 2 = 其余地图状态与交互动作
+        /// </summary>
+        public static int GetActionPrewarmPriority(string actionName)
+        {
+            if (string.IsNullOrEmpty(actionName)) return 2;
+
+            if (string.Equals(actionName, "Show", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(actionName, "Idle", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(actionName, "Walk", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(actionName, "Walk-back", StringComparison.OrdinalIgnoreCase))
+            {
+                return 0;
+            }
+
+            if (actionName.StartsWith("Fight-", StringComparison.OrdinalIgnoreCase))
+            {
+                return 1;
+            }
+
+            return 2;
+        }
+
+        /// <summary>
+        /// 判断切场时是否应当释放已加载的动作纹理与精灵：
+        /// 仅在确实进入过对局（hasEnteredBattle=true）且已切回非对局场景（大厅/登录）且无存活角色时释放；
+        /// 从选人/加载界面（Home）进入对局（Battle）期间保留在选人期预热好的纹理，避免进地图二次解码卡顿。
+        /// </summary>
+        public static bool ShouldReleaseGraphicsOnSceneChange(
+            bool unloaded,
+            bool inBattle,
+            bool hasEnteredBattle,
+            int activeActorCount)
+        {
+            return hasEnteredBattle && !inBattle && activeActorCount == 0;
+        }
+
         /// <summary>解析多页图集中某帧对应的归一化相对路径（单页返回 primaryAtlasRelPath）。</summary>
         public static string ResolveAtlasPagePath(
             string primaryAtlasRelPath,

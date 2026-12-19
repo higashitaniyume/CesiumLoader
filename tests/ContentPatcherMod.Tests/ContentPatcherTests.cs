@@ -305,5 +305,42 @@ namespace ContentPatcherMod.Tests
                 "assets/atlases/114_Fight_p1.png",
                 CharacterAnimLogic.ResolveAtlasPagePath("assets/atlases/114_Fight.png", pageImages, 1));
         }
+
+        [Fact]
+        public void CharacterAnimLogic_OrdersPrewarmPrioritiesAndKeepsPrewarmedTexturesIntoBattle()
+        {
+            // 进图最先播出的动作优先级最高 (0)，其次战斗动作 (1)，最后其余状态动作 (2)
+            Assert.Equal(0, CharacterAnimLogic.GetActionPrewarmPriority("Show"));
+            Assert.Equal(0, CharacterAnimLogic.GetActionPrewarmPriority("Idle"));
+            Assert.Equal(0, CharacterAnimLogic.GetActionPrewarmPriority("Walk"));
+            Assert.Equal(0, CharacterAnimLogic.GetActionPrewarmPriority("Walk-back"));
+
+            Assert.Equal(1, CharacterAnimLogic.GetActionPrewarmPriority("Fight-fanfare"));
+            Assert.Equal(1, CharacterAnimLogic.GetActionPrewarmPriority("Fight-idle-attack"));
+            Assert.Equal(1, CharacterAnimLogic.GetActionPrewarmPriority("Fight-attack"));
+            Assert.Equal(1, CharacterAnimLogic.GetActionPrewarmPriority("Fight-hit"));
+
+            Assert.Equal(2, CharacterAnimLogic.GetActionPrewarmPriority("Cheer"));
+            Assert.Equal(2, CharacterAnimLogic.GetActionPrewarmPriority("Electricshock"));
+            Assert.Equal(2, CharacterAnimLogic.GetActionPrewarmPriority("Die"));
+
+            // 从大厅选人加载界面进入对局（尚未进入过 Battle）时，不应释放选人期预热好的图集
+            Assert.False(CharacterAnimLogic.ShouldReleaseGraphicsOnSceneChange(
+                unloaded: true, inBattle: false, hasEnteredBattle: false, activeActorCount: 0));
+
+            // 对局进行中不应释放
+            Assert.False(CharacterAnimLogic.ShouldReleaseGraphicsOnSceneChange(
+                unloaded: true, inBattle: true, hasEnteredBattle: true, activeActorCount: 0));
+
+            // 结束对局退回大厅且无存活追踪角色时释放，防止跨局显存累积
+            Assert.True(CharacterAnimLogic.ShouldReleaseGraphicsOnSceneChange(
+                unloaded: true, inBattle: false, hasEnteredBattle: true, activeActorCount: 0));
+            Assert.True(CharacterAnimLogic.ShouldReleaseGraphicsOnSceneChange(
+                unloaded: false, inBattle: false, hasEnteredBattle: true, activeActorCount: 0));
+
+            // 大厅仍有存活预览角色时暂不释放
+            Assert.False(CharacterAnimLogic.ShouldReleaseGraphicsOnSceneChange(
+                unloaded: false, inBattle: false, hasEnteredBattle: true, activeActorCount: 1));
+        }
     }
 }

@@ -12,7 +12,7 @@ using UnityEngine.SceneManagement;
 
 [assembly: ModManifest(
     "Content Patcher",
-    "1.1.0",
+    "1.1.1",
     "CesiumLoader",
     "通用声明式资源补丁引擎：读取内容包目录，统一覆盖 2D 贴图/拼贴、配表文本、音效语音、人物动作图集与 .usm 视频",
     Permissions = ModPermission.ReadGameState | ModPermission.UI | ModPermission.ModifyGameState | ModPermission.FileWrite,
@@ -24,7 +24,7 @@ namespace ContentPatcherMod
     public sealed class ModEntry : ModBase
     {
         public override string Name => "Content Patcher";
-        public override string Version => "1.1.0";
+        public override string Version => "1.1.1";
 
         private TextureApplier _textures;
         private DataApplier _data;
@@ -186,7 +186,11 @@ namespace ContentPatcherMod
             _textures.Install(plan);
             _audio.AttachGateway();
             _video.Install(plan, _settings.EnableUsmCardVideos);
-            _anims.Install(plan, _settings.FixCharacterFlicker);
+            _anims.Install(
+                plan,
+                _settings.FixCharacterFlicker,
+                _settings.PrewarmCharacterAnims,
+                _settings.CompressCharacterAtlases);
 
             Log.Info($"ContentPatcher 已加载 {count} 个内容包，应用 {plan.Count} 条补丁规则 (ILHooks={AssetGateway.IsIlHooksAttached}, NativeHooks={AssetGateway.IsNativeHooksActive})");
         }
@@ -273,6 +277,8 @@ namespace ContentPatcherMod
                 Enabled = Config.Get("Enabled", true),
                 FixCharacterFlicker = Config.Get("FixCharacterFlicker", true),
                 EnableUsmCardVideos = Config.Get("EnableUsmCardVideos", true),
+                PrewarmCharacterAnims = Config.Get("PrewarmCharacterAnims", true),
+                CompressCharacterAtlases = Config.Get("CompressCharacterAtlases", false),
                 DebugLogging = Config.Get("DebugLogging", false),
                 DisabledPacks = Config.Get("DisabledPacks", new List<string>()) ?? new List<string>(),
                 PackOptions = Config.Get("PackOptions", new Dictionary<string, Dictionary<string, string>>())
@@ -282,6 +288,8 @@ namespace ContentPatcherMod
             Config.Set("Enabled", settings.Enabled);
             Config.Set("FixCharacterFlicker", settings.FixCharacterFlicker);
             Config.Set("EnableUsmCardVideos", settings.EnableUsmCardVideos);
+            Config.Set("PrewarmCharacterAnims", settings.PrewarmCharacterAnims);
+            Config.Set("CompressCharacterAtlases", settings.CompressCharacterAtlases);
             Config.Set("DebugLogging", settings.DebugLogging);
             Config.Set("DisabledPacks", settings.DisabledPacks);
             Config.Set("PackOptions", settings.PackOptions);

@@ -89,6 +89,8 @@ namespace CesiumLoader.ContentPatcher
         public Dictionary<string, Dictionary<string, string>> PackOptions { get; set; } = new Dictionary<string, Dictionary<string, string>>(StringComparer.OrdinalIgnoreCase);
         public bool FixCharacterFlicker { get; set; } = true;
         public bool EnableUsmCardVideos { get; set; } = true;
+        public bool PrewarmCharacterAnims { get; set; } = true;
+        public bool CompressCharacterAtlases { get; set; } = false;
         public bool DebugLogging { get; set; } = false;
     }
 }
