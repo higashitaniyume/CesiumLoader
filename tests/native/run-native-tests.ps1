@@ -1,4 +1,4 @@
-# run-native-tests.ps1 - 原生(C++)侧单元测试运行器
+﻿# run-native-tests.ps1 - 原生(C++)侧单元测试运行器
 #
 # 编译并运行 tests\native\test_*.cpp。第三方库是 vendored 的, 不需要包管理器。
 
@@ -17,7 +17,8 @@ $includes = @(
     (Join-Path $root 'loader\CesiumLoader'),
     (Join-Path $thirdParty 'fmt\include'),
     (Join-Path $thirdParty 'nlohmann_json\include'),
-    (Join-Path $thirdParty 'spdlog\include')
+    (Join-Path $thirdParty 'spdlog\include'),
+    (Join-Path $thirdParty 'minhook\include')
 )
 foreach ($p in $includes) {
     if (-not (Test-Path $p)) { throw "依赖缺失: $p" }

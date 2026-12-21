@@ -127,6 +127,7 @@
     <ClCompile Include="config\config.cpp" />
     <ClCompile Include="config\jsonc_patch.cpp" />
     <ClCompile Include="profile\profile.cpp" />
+    <ClCompile Include="fsredir\bundle_cache_guard.cpp" />
     <ClCompile Include="fsredir\fsredir.cpp" />
     <ClCompile Include="platform\console.cpp" />
     <ClCompile Include="platform\exports.cpp" />
@@ -170,6 +171,7 @@
     <ClInclude Include="config\jsonc.h" />
     <ClInclude Include="config\jsonc_patch.h" />
     <ClInclude Include="profile\profile.h" />
+    <ClInclude Include="fsredir\bundle_cache_guard.h" />
     <ClInclude Include="fsredir\fsredir.h" />
     <ClInclude Include="platform\loader.h" />
     <ClInclude Include="platform\build_info.h" />

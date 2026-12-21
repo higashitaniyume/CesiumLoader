@@ -1,0 +1,7 @@
+loader/CesiumLoader/fsredir/bundle_cache_guard.cpp
+loader/CesiumLoader/fsredir/fsredir.cpp
+third_party/minhook/src/buffer.c
+third_party/minhook/src/hook.c
+third_party/minhook/src/trampoline.c
+third_party/minhook/src/hde/hde32.c
+third_party/minhook/src/hde/hde64.c

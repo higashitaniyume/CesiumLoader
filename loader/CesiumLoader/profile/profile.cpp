@@ -103,50 +103,11 @@ bool name_is_valid(const std::wstring& name)
 
 // ---------- 从 exe 推导游戏目录 / app.info ----------
 
-// <游戏目录>\<exe 名>_Data
-bool find_data_dir(std::wstring& out)
-{
-    wchar_t exe[1024] = {};
-    const DWORD n = GetModuleFileNameW(nullptr, exe, 1024);
-    if (n == 0 || n >= 1024) return false;
-
-    const std::wstring exe_path = exe;
-    const size_t slash = exe_path.find_last_of(L"\\/");
-    if (slash == std::wstring::npos) return false;
-    const std::wstring dir = exe_path.substr(0, slash);
-
-    std::wstring stem = exe_path.substr(slash + 1);
-    const size_t dot = stem.find_last_of(L'.');
-    if (dot != std::wstring::npos) stem = stem.substr(0, dot);
-
-    const std::wstring primary = dir + L"\\" + stem + L"_Data";
-    if (dir_exists(primary)) { out = primary; return true; }
-
-    // 兜底: 扫描 <游戏目录>\*_Data(以防 exe 被改名/复制)
-    WIN32_FIND_DATAW fd{};
-    HANDLE h = FindFirstFileW((dir + L"\\*_Data").c_str(), &fd);
-    if (h == INVALID_HANDLE_VALUE) return false;
-    bool found = false;
-    do
-    {
-        if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) continue;
-        const std::wstring cand = dir + L"\\" + fd.cFileName;
-        if (GetFileAttributesW((cand + L"\\app.info").c_str()) != INVALID_FILE_ATTRIBUTES)
-        {
-            out = cand;
-            found = true;
-            break;
-        }
-    } while (FindNextFileW(h, &fd));
-    FindClose(h);
-    return found;
-}
-
 // app.info 内容为两行 UTF-8: 公司名 / 产品名(如 "feimo\nAstralParty_CN")
 bool read_app_info(std::wstring& company, std::wstring& product)
 {
     std::wstring data_dir;
-    if (!find_data_dir(data_dir)) return false;
+    if (!cesium::profile::find_data_dir(data_dir)) return false;
 
     const std::wstring file = data_dir + L"\\app.info";
     HANDLE h = CreateFileW(file.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
@@ -306,6 +267,45 @@ DWORD WINAPI seed_thread(LPVOID param)
 
 namespace cesium::profile
 {
+
+// <游戏目录>\<exe 名>_Data
+bool find_data_dir(std::wstring& out)
+{
+    wchar_t exe[1024] = {};
+    const DWORD n = GetModuleFileNameW(nullptr, exe, 1024);
+    if (n == 0 || n >= 1024) return false;
+
+    const std::wstring exe_path = exe;
+    const size_t slash = exe_path.find_last_of(L"\\/");
+    if (slash == std::wstring::npos) return false;
+    const std::wstring dir = exe_path.substr(0, slash);
+
+    std::wstring stem = exe_path.substr(slash + 1);
+    const size_t dot = stem.find_last_of(L'.');
+    if (dot != std::wstring::npos) stem = stem.substr(0, dot);
+
+    const std::wstring primary = dir + L"\\" + stem + L"_Data";
+    if (dir_exists(primary)) { out = primary; return true; }
+
+    // 兜底: 扫描 <游戏目录>\*_Data(以防 exe 被改名/复制)
+    WIN32_FIND_DATAW fd{};
+    HANDLE h = FindFirstFileW((dir + L"\\*_Data").c_str(), &fd);
+    if (h == INVALID_HANDLE_VALUE) return false;
+    bool found = false;
+    do
+    {
+        if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) continue;
+        const std::wstring cand = dir + L"\\" + fd.cFileName;
+        if (GetFileAttributesW((cand + L"\\app.info").c_str()) != INVALID_FILE_ATTRIBUTES)
+        {
+            out = cand;
+            found = true;
+            break;
+        }
+    } while (FindNextFileW(h, &fd));
+    FindClose(h);
+    return found;
+}
 
 bool prepare(const std::string& name_from_config, ProfilePaths& out)
 {

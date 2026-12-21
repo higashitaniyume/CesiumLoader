@@ -114,6 +114,9 @@
     <ClCompile Include="profile\profile.cpp">
       <Filter>profile</Filter>
     </ClCompile>
+    <ClCompile Include="fsredir\bundle_cache_guard.cpp">
+      <Filter>fsredir</Filter>
+    </ClCompile>
     <ClCompile Include="fsredir\fsredir.cpp">
       <Filter>fsredir</Filter>
     </ClCompile>
@@ -156,6 +159,9 @@
     </ClInclude>
     <ClInclude Include="profile\profile.h">
       <Filter>profile</Filter>
+    </ClInclude>
+    <ClInclude Include="fsredir\bundle_cache_guard.h">
+      <Filter>fsredir</Filter>
     </ClInclude>
     <ClInclude Include="fsredir\fsredir.h">
       <Filter>fsredir</Filter>

@@ -8,6 +8,7 @@
 
 #include "runtime/shutdown_guard.h"
 
+#include "fsredir/fsredir.h"
 #include "logging/logging.h"
 #include "platform/loader.h"
 
@@ -115,6 +116,18 @@ void hook_il2cpp_shutdown()
         g_completed.store(true, std::memory_order_release);
         const ULONGLONG now = real_now_ms();
         const ULONGLONG elapsed = (now >= start_ms) ? (now - start_ms) : 0ULL;
+        if (cesium::fsredir::bundle_shield_active())
+        {
+            const auto st = cesium::fsredir::stats();
+            cesium::log::write("[fsredir] bundle shield summary: infoSuppressed=" +
+                               std::to_string(st.info_writes_suppressed) +
+                               ", infoRecovered=" + std::to_string(st.info_read_recovered) +
+                               ", dataRecovered=" + std::to_string(st.data_recovered) +
+                               ", deletesBlocked=" + std::to_string(st.intact_deletes_blocked) +
+                               ", openFailures=" + std::to_string(st.bundle_open_failures) +
+                               ", unityTempRewrites=" + std::to_string(st.unity_temp_rewrites));
+        }
+        cesium::fsredir::cleanup_temp_dir();
         cesium::log::write("[lifecycle] il2cpp_shutdown completed in " + std::to_string(elapsed) + "ms");
         cesium::log::flush();
     }

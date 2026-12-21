@@ -38,6 +38,9 @@ struct ProfilePaths
     std::vector<std::wstring> seed_files;
 };
 
+// 查找当前游戏进程的 <游戏目录>\<exe>_Data 目录(fsredir 缓存护盾与 profile 共用)。
+bool find_data_dir(std::wstring& out);
+
 // 解析并准备 profile:
 //   name_from_config 为空 = 不启用(返回 true 且 active=false);
 //   任何失败都只记日志并返回 false —— 调用方应照常启动游戏, 不要因为

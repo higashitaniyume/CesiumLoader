@@ -148,6 +148,21 @@ static void set_env_w(const wchar_t* name, const std::wstring& value)
     SetEnvironmentVariableW(name, value.c_str());
 }
 
+// 共享 AssetBundles 缓存护盾紧急关闭口: CESIUM_BUNDLE_SHIELD=0|false|off|no 时关闭, 默认开启。
+static bool bundle_shield_env_enabled()
+{
+    wchar_t buf[32] = {};
+    const DWORD n = GetEnvironmentVariableW(L"CESIUM_BUNDLE_SHIELD", buf, 32);
+    if (n == 0 || n >= 32) return true;
+    std::wstring v(buf, n);
+    while (!v.empty() && (v.front() == L' ' || v.front() == L'\t')) v.erase(v.begin());
+    while (!v.empty() && (v.back() == L' ' || v.back() == L'\t' || v.back() == L'\r' || v.back() == L'\n')) v.pop_back();
+    if (_wcsicmp(v.c_str(), L"0") == 0 || _wcsicmp(v.c_str(), L"false") == 0 ||
+        _wcsicmp(v.c_str(), L"off") == 0 || _wcsicmp(v.c_str(), L"no") == 0)
+        return false;
+    return true;
+}
+
 // 启动环境: 游戏 / 引擎 / 进程。放在 mod 报告之前, 只打印一次。
 //   - 游戏版本 = Unity 的 Application.version(bundleVersion), 取不到就省略;
 //   - 引擎版本 = UnityPlayer.dll 的版本资源(不依赖 il2cpp, 兜底信息);
@@ -329,20 +344,46 @@ static DWORD boot_thread_impl()
     cesium::runtime::set_config(cfg);
     cesium::runtime::set_forward_enabled(cfg.forwardActivityLog);
 
-    // 3.4 多 profile(见 profile/profile.h): 把游戏读写账号/存档/回放的目录
-    //     %USERPROFILE%\AppData\LocalLow\<company>\<product> 重定向到 profile 目录。
-    //     时机: 必须早于游戏自身的文件访问 —— 实测那批访问都在 il2cpp 就绪之后
-    //     (≥5s), 这里刚过 loader lock 的 1.5s, 只有进程启动瞬间的 Player.log 会漏。
-    //     失败只记日志: profile 配错不应该挡住玩家进游戏。
+    // 3.4 多 profile 与共享 AssetBundles 缓存护盾(见 profile/profile.h 与 fsredir/fsredir.h):
+    //     - 若配置了非默认 profile: 把游戏读写账号/存档/回放的目录重定向到 profile 目录;
+    //     - 无论是否启用非默认 profile(默认档与多开档混跑时默认档也会独占写 __info), 均默认
+    //       启用 AssetBundles 缓存护盾(可通过 CESIUM_BUNDLE_SHIELD=0 紧急关闭)。
+    //     时机: 必须早于游戏自身的文件访问 —— 实测那批访问都在 il2cpp 就绪之后(>= 5s),
+    //     这里刚过 loader lock 的 1.5s, 只有进程启动瞬间的 Player.log 会漏。
+    //     失败只记日志: 不应该挡住玩家进游戏。
     run_optional_stage("profile", [&] {
         cesium::profile::ProfilePaths paths;
-        if (cesium::profile::prepare(cfg.profile, paths) && paths.active)
-        {
-            if (cesium::fsredir::install(paths.source_dir, paths.target_dir))
-                cesium::profile::start_seed(paths);   // 首次建 profile 时后台硬链接下载缓存
-            else
-                log_line("[profile] file redirection failed to install; the game will use its own folder");
+        const bool profile_ok = cesium::profile::prepare(cfg.profile, paths);
+        const bool profile_active = profile_ok && paths.active;
 
+        cesium::fsredir::InstallOptions opts;
+        if (profile_active)
+        {
+            opts.profile_src = paths.source_dir;
+            opts.profile_dst = paths.target_dir;
+        }
+        opts.bundle_shield_enabled = bundle_shield_env_enabled();
+        cesium::profile::find_data_dir(opts.data_dir);
+
+        if (profile_active || opts.bundle_shield_enabled)
+        {
+            if (cesium::fsredir::install(opts))
+            {
+                if (profile_active)
+                    cesium::profile::start_seed(paths);   // 首次建 profile 时后台硬链接下载缓存
+            }
+            else if (profile_active)
+            {
+                log_line("[profile] file redirection failed to install; the game will use its own folder");
+            }
+        }
+        else
+        {
+            log_line("[fsredir] bundle cache shield disabled via CESIUM_BUNDLE_SHIELD and no profile active; skipping file hooks");
+        }
+
+        if (profile_active)
+        {
             // 3.3.0 窗口标题带上 profile 名(见 window/windowtitle.h): 同时开多个实例时,
             //       任务栏 / Alt+Tab 里的标题能直接看出是哪个 profile。
             //       等窗口出现后由后台线程追加, 不阻塞引导; 失败只记日志。
