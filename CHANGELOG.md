@@ -2,6 +2,16 @@
 
 欢迎您使用 **CesiumLoader** 模组加载器，衷心感谢您的信任与支持！如果您在游戏或模组加载过程中遇到任何异常、兼容问题或有改进建议，非常欢迎前往 [GitHub Issues](https://github.com/higashitaniyume/CesiumLoader/issues) 反馈，也可以加入企鹅群 **1078464597**（[点击加群](https://qm.qq.com/cgi-bin/qm/qr?k=tYrqev4U2Xr2PPAA4EkILA0NKmP3zgeU&jump_from=webapi&authKey=jHiIqsg0jEV53dBtQ9V3qXohKKHwLDGmfWprcrg7gueM9pU9iz+ST/QHR6d1j3wa)）或 [Discord 频道](https://discord.gg/SZaYSwGX94) 与我们联系交流，我们会认真倾听并尽力协助处理。
 
+## [4.6.0] - 2026-12-21
+
+### 加载器
+
+- **多开共享 `AssetBundles` 缓存护盾**：解决多开实例共享同一份 `*_Data\com.unity.addressables\AssetBundles` 缓存时并发读写冲突导致进图加载条卡死 90% 的问题。默认档案与自定义多开档案均默认启用，无需额外磁盘空间；如需临时排查关闭，可通过进程环境变量 `CESIUM_BUNDLE_SHIELD=0` 禁用：
+  - **热缓存 `__info` 写入旁路与读共享增强**：对已存在有效缓存条目的冗余 `__info` 覆写直接旁路至空设备（单开模式下超过 24 小时仍自动放行一次时间戳刷新以维持缓存有效期，多开态全程旁路），同时放宽 `__info` 读取共享模式并在新包落盘瞬态窗口内短重试。
+  - **`__data` 只读内核防删与瞬态恢复**：收紧 `__data` 只读打开共享位为 `FILE_SHARE_READ`，允许多进程并行只读并阻止读取期间被其他进程删除或覆写；对跨进程替换空窗期出现的瞬时文件缺失增加有界短重试。
+  - **跨进程同行检测与完整包禁删护盾**：基于物理规范路径（自动消解目录联接）的内核命名互斥体识别同机多开实例；多开态下阻止删除完整有效的 `AssetBundles` 条目（引导引擎走原生内存加载回退），单开清理缓存与损坏包自愈照常放行。
+  - **`Unity\Temp` 同卷按进程隔离**：将 `LocalLow\Unity\Temp` 按进程重定向至 `<游戏>_Data\com.unity.addressables\.cesium-temp\pid_<pid>`（只读游戏目录自动回退至 `LocalLow\Unity\Temp_cesium\pid_<pid>`），使热更落盘保持同卷原子换名；启动时自动清理已退出进程的残留临时目录，正常退出时清理自身目录并记录护盾统计摘要。
+
 ## [4.5.4] - 2026-12-19
 
 ### SDK 与运行时
