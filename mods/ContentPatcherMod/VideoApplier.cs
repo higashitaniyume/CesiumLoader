@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using CesiumLoader.ContentPatcher;
 using CesiumLoader.SDK.Assets;
+using CesiumLoader.SDK.Audio;
 using CesiumLoader.SDK.Gameplay;
 using CesiumLoader.SDK.Logging;
 using GameLogic;
@@ -30,7 +31,10 @@ namespace ContentPatcherMod
             public string TrackingKey;
         }
 
-        private readonly Dictionary<string, string> _videoKeyOverrides = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        private readonly SkillVideoLayout _skillLayout = new SkillVideoLayout();
+        private readonly HashSet<string> _fullscreen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        private readonly Random _rng = new Random();
+        private readonly Dictionary<string, VideoChoices> _videoKeyOverrides = new Dictionary<string, VideoChoices>(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, CardVideoBinding> _cardVideoOverrides = new Dictionary<string, CardVideoBinding>(StringComparer.OrdinalIgnoreCase);
         private readonly List<UICom_Card> _trackedCards = new List<UICom_Card>(16);
         private readonly HashSet<UICom_Card> _trackedCardSet = new HashSet<UICom_Card>();
@@ -56,14 +60,22 @@ namespace ContentPatcherMod
             {
                 var p = plan[i];
                 if (!string.Equals(p.Action, "Load", StringComparison.OrdinalIgnoreCase)) continue;
-                if (string.IsNullOrWhiteSpace(p.Target) || string.IsNullOrEmpty(p.FromFile)) continue;
+                if (string.IsNullOrWhiteSpace(p.Target) || (p.Choices == null && string.IsNullOrEmpty(p.FromFile))) continue;
 
                 if (p.Target.StartsWith("Video:", StringComparison.OrdinalIgnoreCase))
                 {
                     string key = p.Target.Substring("Video:".Length).Trim();
-                    string physical = p.Pack.Source.TryGetPhysicalPath(p.FromFile);
-                    if (!string.IsNullOrEmpty(key) && !string.IsNullOrEmpty(physical))
-                        _videoKeyOverrides[key] = physical;
+                    if (string.IsNullOrEmpty(key)) continue;
+                    var choices = p.Choices;
+                    if (choices == null)
+                    {
+                        string physical = p.Pack.Source.TryGetPhysicalPath(p.FromFile);
+                        if (string.IsNullOrEmpty(physical)) continue;
+                        choices = new VideoChoices(physical);
+                    }
+                    _videoKeyOverrides[key] = choices;
+                    if (p.Entry.FullScreen) _fullscreen.Add(key);
+                    else _fullscreen.Remove(key);
                 }
                 else if (enableUsmCardVideos &&
                          (p.Target.StartsWith("CardVideo:", StringComparison.OrdinalIgnoreCase) ||
@@ -84,7 +96,7 @@ namespace ContentPatcherMod
                     _cardVideoOverrides[assetKey] = binding;
                     _cardVideoOverrides[rawId] = binding;
                     // 同时保护对应的原生视频 Key（若该 ID 本来有动态版）
-                    _videoKeyOverrides[assetKey] = physical;
+                    _videoKeyOverrides[assetKey] = new VideoChoices(physical);
                 }
             }
 
@@ -114,9 +126,20 @@ namespace ContentPatcherMod
         private bool OnVideoIntercept(VideoAssetContext ctx)
         {
             if (ctx == null || string.IsNullOrEmpty(ctx.Key)) return false;
-            if (_videoKeyOverrides.TryGetValue(ctx.Key, out string usmPath))
+            if (ctx.Key.StartsWith("VSkill_", StringComparison.OrdinalIgnoreCase))
             {
-                ctx.OverrideUsmPath = usmPath;
+                try { _skillLayout.Begin(_fullscreen.Contains(ctx.Key)); }
+                catch (Exception ex) { _log.Warn("Skill layout reset: " + ex.Message); }
+            }
+            if (_videoKeyOverrides.TryGetValue(ctx.Key, out VideoChoices choices))
+            {
+                ctx.OverrideUsmPath = choices.PickVideo(_rng);
+                string voice = choices.PickVoice(_rng);
+                if (voice != null)
+                {
+                    try { AudioService.PlayOneShot(voice, 1f, AudioChannel.Voice); }
+                    catch (Exception ex) { _log.Warn($"随机语音播放失败 ({ctx.Key}): {ex.Message}"); }
+                }
                 ctx.Handled = true;
                 return true;
             }
@@ -140,6 +163,7 @@ namespace ContentPatcherMod
 
         public void OnSceneChanged()
         {
+            try { _skillLayout.Reset(); } catch { }
             _trackedCards.Clear();
             _trackedCardSet.Clear();
             _nextDiscoverTicks = 0;
@@ -149,6 +173,12 @@ namespace ContentPatcherMod
         /// <summary>每帧轻量同步已发现卡牌；低频节流发现新卡牌与暂停空闲解码桥。</summary>
         public void StepFrame()
         {
+            try { _skillLayout.Update(); }
+            catch (Exception ex)
+            {
+                _log.Warn("Skill layout: " + ex.Message);
+                try { _skillLayout.Reset(); } catch { }
+            }
             if (_cardVideoOverrides.Count == 0) return;
 
             long nowTicks = DateTime.UtcNow.Ticks;
@@ -261,6 +291,8 @@ namespace ContentPatcherMod
 
         public void Dispose()
         {
+            _fullscreen.Clear();
+            try { _skillLayout.Reset(); } catch { }
             _subVideo?.Dispose();
             _subVideo = null;
             _subCardRender?.Dispose();

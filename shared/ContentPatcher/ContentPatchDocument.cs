@@ -36,6 +36,13 @@ namespace CesiumLoader.ContentPatcher
         /// </summary>
         public string Target { get; set; } = "";
         public string FromFile { get; set; } = "";
+
+        // Center and cover the viewport with a 16:9 skill cut-in.
+        public bool FullScreen { get; set; }
+
+        // Video and voice are selected independently, with FromFile as fallback.
+        public List<string> RandomVideos { get; set; }
+        public List<string> RandomVoices { get; set; }
         public ContentAreaRect FromArea { get; set; }
         public ContentAreaRect ToArea { get; set; }
         /// <summary>Overlay | Replace</summary>

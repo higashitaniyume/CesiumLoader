@@ -1,4 +1,4 @@
-# Content Patcher 音频与动态背景音乐
+# Content Patcher 音频与视频
 
 Content Patcher 在 **Windows**（原生 MCI 后端）和 **Android**（原生 `MediaPlayer` 后端）上均支持按文件路径直接播放自定义音频，无需在启动时将整首曲目解码为 PCM：
 
@@ -49,3 +49,23 @@ BGM_Map_Phase.Phase4=final.mp3
 - 目标文件变化时，由 SDK 统一驱动平滑淡出、静音点换曲与淡入，并实时联动游戏设置面板的主音量与音乐音量，不影响全局 `AudioChannel.Bgm` 通道音量。
 - 战斗或子界面临时挂起当前 BGM 时保留原有的多槽位续播机制；不支持 Wwise 节拍对齐或多轨同步混音。
 - Android 端切至后台或锁屏时会自动暂停自定义 BGM，切回前台后自动恢复；退出游戏时直接停止播放，避免音量突增。
+
+## 视频随机播放与技能全屏
+
+在内容包的 `content.json` 中向 `Changes` 添加一条 `Video:` 规则。以下示例在每次加载技能视频时独立抽取一段动画和一条语音。
+
+```json
+{
+  "Action": "Load",
+  "Target": "Video:VSkill_Hero101",
+  "FromFile": "videos/a.usm",
+  "RandomVideos": ["videos/a.usm", "videos/b.usm"],
+  "RandomVoices": ["audio/one.wav", "audio/two.mp3"],
+  "FullScreen": true
+}
+```
+
+- 三个新增字段均可省略。列表使用包内相对路径，支持 `{{Token}}`。每个有效条目等概率抽取，允许连续重复。同一目标的多条规则仍按原有顺序覆盖。
+- `RandomVideos` 仅接受 `.usm`。列表为空或没有可用文件时回退到 `FromFile`。建议保留该字段以兼容旧版。
+- `RandomVoices` 支持 `.wav` 和 `.mp3`，使用语音音量。没有有效语音时跳过附加播放。游戏原有语音和视频内置音轨不会自动静音。如需屏蔽原语音，请为对应的 `Audio:` 事件单独配置空的 `FromFile`。
+- `FullScreen` 默认关闭，仅对 `VSkill_` 技能窗口生效。开启后按 16∶9 居中铺满，其他屏幕比例会裁切边缘。窗口离场或切换技能后恢复原布局。

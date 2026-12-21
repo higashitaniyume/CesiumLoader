@@ -19,6 +19,7 @@ namespace CesiumLoader.ContentPatcher
         public string Action { get; set; }
         public string Target { get; set; }
         public string FromFile { get; set; }
+        internal VideoChoices Choices { get; set; }
         public int PriorityScore { get; set; }
         public int SequenceOrder { get; set; }
         public Dictionary<string, object> ResolvedFields { get; set; }
@@ -232,6 +233,8 @@ namespace CesiumLoader.ContentPatcher
                     Action = action,
                     Target = target,
                     FromFile = fromFile,
+                    Choices = target.StartsWith("Video:", StringComparison.OrdinalIgnoreCase)
+                        ? VideoChoices.Resolve(entry, pack.Source, ctx) : null,
                     PriorityScore = ParsePriority(entry.Priority),
                     SequenceOrder = seq++,
                     ResolvedFields = ResolveFieldMap(entry.Fields, ctx),
