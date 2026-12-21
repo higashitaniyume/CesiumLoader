@@ -9,24 +9,38 @@ namespace ContentPatcherMod
     // SkillWindow normally sizes loader_Character for 75:54. Only change that graph.
     internal sealed class SkillVideoLayout
     {
+        private const long PendingWindowTicks = TimeSpan.TicksPerMillisecond * 1000;
+
         private GGraph _graph;
         private float _width, _height, _x, _y;
-        private int _pending;
+        private float _parentWidth, _parentHeight;
+        private long _pendingUntilUtcTicks;
 
         internal void Begin(bool fullscreen)
         {
             Reset();
-            if (fullscreen) _pending = 30;
+            if (fullscreen) _pendingUntilUtcTicks = DateTime.UtcNow.Ticks + PendingWindowTicks;
         }
 
         internal void Reset()
         {
-            _pending = 0;
+            _pendingUntilUtcTicks = 0;
             var graph = _graph;
             _graph = null;
             if (graph == null || graph.isDisposed) return;
-            graph.SetSize(_width, _height, true);
-            graph.SetXY(_x, _y);
+
+            float w = _width, h = _height, x = _x, y = _y;
+            var parent = graph.parent;
+            if (parent != null && _parentWidth > 0f && _parentHeight > 0f)
+            {
+                SkillVideoFit.ComputeRestoredRect(
+                    _width, _height, _x, _y,
+                    _parentWidth, _parentHeight,
+                    parent.width, parent.height,
+                    out w, out h, out x, out y);
+            }
+            graph.SetSize(w, h, true);
+            graph.SetXY(x, y);
         }
 
         private static GGraph Find(GObject obj, int depth)
@@ -44,19 +58,31 @@ namespace ContentPatcherMod
 
         internal void Update()
         {
-            if (_graph == null && _pending == 0) return;
+            if (_graph == null && _pendingUntilUtcTicks == 0) return;
             var root = GRoot.inst;
+            if (root == null)
+            {
+                if (_graph != null) Reset();
+                else if (DateTime.UtcNow.Ticks >= _pendingUntilUtcTicks) _pendingUntilUtcTicks = 0;
+                return;
+            }
             if (_graph == null)
             {
-                _pending--;
+                if (DateTime.UtcNow.Ticks >= _pendingUntilUtcTicks)
+                {
+                    _pendingUntilUtcTicks = 0;
+                    return;
+                }
                 var graph = Find(root, 0);
-                if (graph == null || !graph.onStage) return;
+                if (graph == null || !graph.onStage || graph.parent == null) return;
                 _width = graph.width;
                 _height = graph.height;
                 _x = graph.x;
                 _y = graph.y;
+                _parentWidth = graph.parent.width;
+                _parentHeight = graph.parent.height;
                 _graph = graph;
-                _pending = 0;
+                _pendingUntilUtcTicks = 0;
             }
             if (_graph.isDisposed || !_graph.onStage || _graph.parent == null)
             {

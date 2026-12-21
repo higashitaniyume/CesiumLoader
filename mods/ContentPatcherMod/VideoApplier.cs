@@ -24,6 +24,12 @@ namespace ContentPatcherMod
     /// </summary>
     internal sealed class VideoApplier : IDisposable
     {
+        private sealed class VideoKeyBinding
+        {
+            public VideoChoices Choices;
+            public float VoiceVolume;
+        }
+
         private sealed class CardVideoBinding
         {
             public string UsmPath;
@@ -34,7 +40,8 @@ namespace ContentPatcherMod
         private readonly SkillVideoLayout _skillLayout = new SkillVideoLayout();
         private readonly HashSet<string> _fullscreen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         private readonly Random _rng = new Random();
-        private readonly Dictionary<string, VideoChoices> _videoKeyOverrides = new Dictionary<string, VideoChoices>(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, VideoKeyBinding> _videoKeyOverrides = new Dictionary<string, VideoKeyBinding>(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, object> _voiceClipCache = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, CardVideoBinding> _cardVideoOverrides = new Dictionary<string, CardVideoBinding>(StringComparer.OrdinalIgnoreCase);
         private readonly List<UICom_Card> _trackedCards = new List<UICom_Card>(16);
         private readonly HashSet<UICom_Card> _trackedCardSet = new HashSet<UICom_Card>();
@@ -69,12 +76,14 @@ namespace ContentPatcherMod
                     var choices = p.Choices;
                     if (choices == null)
                     {
+                        if (!p.FromFile.EndsWith(".usm", StringComparison.OrdinalIgnoreCase)) continue;
                         string physical = p.Pack.Source.TryGetPhysicalPath(p.FromFile);
                         if (string.IsNullOrEmpty(physical)) continue;
                         choices = new VideoChoices(physical);
                     }
-                    _videoKeyOverrides[key] = choices;
-                    if (p.Entry.FullScreen) _fullscreen.Add(key);
+                    float voiceVolume = p.Entry != null && p.Entry.Volume > 0f ? p.Entry.Volume : 1.0f;
+                    _videoKeyOverrides[key] = new VideoKeyBinding { Choices = choices, VoiceVolume = voiceVolume };
+                    if (p.Entry != null && p.Entry.FullScreen) _fullscreen.Add(key);
                     else _fullscreen.Remove(key);
                 }
                 else if (enableUsmCardVideos &&
@@ -96,7 +105,8 @@ namespace ContentPatcherMod
                     _cardVideoOverrides[assetKey] = binding;
                     _cardVideoOverrides[rawId] = binding;
                     // 同时保护对应的原生视频 Key（若该 ID 本来有动态版）
-                    _videoKeyOverrides[assetKey] = new VideoChoices(physical);
+                    _videoKeyOverrides[assetKey] = new VideoKeyBinding { Choices = new VideoChoices(physical), VoiceVolume = 1.0f };
+                    _fullscreen.Remove(assetKey);
                 }
             }
 
@@ -131,19 +141,33 @@ namespace ContentPatcherMod
                 try { _skillLayout.Begin(_fullscreen.Contains(ctx.Key)); }
                 catch (Exception ex) { _log.Warn("Skill layout reset: " + ex.Message); }
             }
-            if (_videoKeyOverrides.TryGetValue(ctx.Key, out VideoChoices choices))
+            if (_videoKeyOverrides.TryGetValue(ctx.Key, out VideoKeyBinding binding))
             {
-                ctx.OverrideUsmPath = choices.PickVideo(_rng);
-                string voice = choices.PickVoice(_rng);
+                ctx.OverrideUsmPath = binding.Choices.PickVideo(_rng);
+                string voice = binding.Choices.PickVoice(_rng);
                 if (voice != null)
                 {
-                    try { AudioService.PlayOneShot(voice, 1f, AudioChannel.Voice); }
+                    try
+                    {
+                        object clip = GetOrLoadVoiceClip(voice);
+                        if (clip != null) AudioService.PlayVoice(clip, binding.VoiceVolume);
+                    }
                     catch (Exception ex) { _log.Warn($"随机语音播放失败 ({ctx.Key}): {ex.Message}"); }
                 }
                 ctx.Handled = true;
                 return true;
             }
             return false;
+        }
+
+        private object GetOrLoadVoiceClip(string path)
+        {
+            if (string.IsNullOrEmpty(path)) return null;
+            if (_voiceClipCache.TryGetValue(path, out object cached) && cached != null)
+                return cached;
+            object clip = AudioService.LoadAudioFile(path, AudioChannel.Voice);
+            if (clip != null) _voiceClipCache[path] = clip;
+            return clip;
         }
 
         private void OnCardRendered(CardRenderContext ctx)
@@ -306,6 +330,7 @@ namespace ContentPatcherMod
             _trackedCardSet.Clear();
             _activeUsmPathsScratch.Clear();
             _videoKeyOverrides.Clear();
+            _voiceClipCache.Clear();
             _cardVideoOverrides.Clear();
             AssetGateway.ReleaseAllCustomUsmBridges();
         }

@@ -233,8 +233,10 @@ namespace CesiumLoader.ContentPatcher
                     Action = action,
                     Target = target,
                     FromFile = fromFile,
-                    Choices = target.StartsWith("Video:", StringComparison.OrdinalIgnoreCase)
-                        ? VideoChoices.Resolve(entry, pack.Source, ctx) : null,
+                    Choices = string.Equals(action, "Load", StringComparison.OrdinalIgnoreCase)
+                        && target.StartsWith("Video:", StringComparison.OrdinalIgnoreCase)
+                        ? VideoChoices.Resolve(entry, pack.Source, ctx, fromFile, pack.Manifest.Id, warnings)
+                        : null,
                     PriorityScore = ParsePriority(entry.Priority),
                     SequenceOrder = seq++,
                     ResolvedFields = ResolveFieldMap(entry.Fields, ctx),

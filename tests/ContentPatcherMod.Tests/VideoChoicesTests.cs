@@ -52,7 +52,8 @@ namespace ContentPatcherMod.Tests
                  "RandomVideos":["missing.usm"]}]}
                 """);
                 var pack = new LoadedContentPack { Source = src, Document = doc, Manifest = new ContentPackManifest { Id = "b" } };
-                var plan = ContentPackPlanner.BuildPlan(new[] {pack}, new ContentTokenContext(), null, new List<string>());
+                var warnings = new List<string>();
+                var plan = ContentPackPlanner.BuildPlan(new[] {pack}, new ContentTokenContext(), null, warnings);
                 var rng = new Random(17);
                 var combos = new HashSet<string>();
                 for (int i = 0; i < 100; i++)
@@ -64,6 +65,41 @@ namespace ContentPatcherMod.Tests
                 Assert.Null(plan[1].Choices);
                 Assert.Equal("b.usm", Path.GetFileName(plan[2].Choices.PickVideo(rng)));
                 Assert.Null(plan[2].Choices.PickVoice(rng));
+                Assert.Contains(warnings, w => w.Contains("missing.usm"));
+                Assert.Contains(warnings, w => w.Contains("1.wav"));
+                Assert.Contains(warnings, w => w.Contains("a.usm"));
+                Assert.Contains(warnings, w => w.Contains("../bad.wav"));
+            }
+            finally { Directory.Delete(dir, true); }
+        }
+
+        [Fact]
+        public void RejectsNonUsmFallbackAndSkipsNonLoadActions()
+        {
+            string dir = Directory.CreateTempSubdirectory().FullName;
+            try
+            {
+                using var src = new DirectoryContentPackSource(dir);
+                File.WriteAllText(Path.Combine(dir, "not_video.png"), "");
+                File.WriteAllText(Path.Combine(dir, "voice.wav"), "");
+                var doc = CesiumJson.Deserialize<ContentPatchDocument>("""
+                {"Changes":[
+                  {"Action":"Load","Target":"Video:BadFallback","FromFile":"not_video.png","RandomVoices":["voice.wav"]},
+                  {"Action":"Load","Target":"Video:NoVideo","RandomVoices":["voice.wav"]},
+                  {"Action":"EditData","Target":"Video:Ignored","RandomVideos":["missing.usm"]}
+                ]}
+                """);
+                var pack = new LoadedContentPack { Source = src, Document = doc, Manifest = new ContentPackManifest { Id = "testpack" } };
+                var warnings = new List<string>();
+                var plan = ContentPackPlanner.BuildPlan(new[] { pack }, new ContentTokenContext(), null, warnings);
+
+                Assert.Equal(3, plan.Count);
+                Assert.Null(plan[0].Choices);
+                Assert.Null(plan[1].Choices);
+                Assert.Null(plan[2].Choices);
+                Assert.Contains(warnings, w => w.Contains("not_video.png"));
+                Assert.Contains(warnings, w => w.Contains("Video:NoVideo"));
+                Assert.DoesNotContain(warnings, w => w.Contains("missing.usm"));
             }
             finally { Directory.Delete(dir, true); }
         }
