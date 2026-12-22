@@ -66,7 +66,7 @@ namespace PlayerBehaviorMod
         private long _nextCacheSaveTicks;
 
         public override string Name => "玩家行为统计";
-        public override string Version => "1.1.1";
+        public override string Version => "1.1.2";
         public override string Author => "CesiumLoader";
         public override string Description => "在局内 Esc 界面与长按 Tab 悬浮窗提供玩家行为统计：支持出牌记录（含效果牌、战斗攻防牌、快速跟牌、对手战斗牌自动解析与效果预览）及本局玩家实时数据（有效/原始伤害、累计获得星币、转出/收到星币、击倒怪物与被击倒次数），支持正常对局、观战与回放。";
 

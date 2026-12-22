@@ -17,13 +17,22 @@ namespace PlayerBehaviorMod
     /// 局内长按快捷键（默认 Tab）呼出的「本局玩家数据」顶层悬浮统计表。
     ///
     /// <para>
-    /// 挂载于 <c>GRoot.inst</c> 顶层且 <c>touchable = false</c>，松开按键即隐藏，
+    /// 挂载于 <c>GRoot.inst</c> 顶层（<c>sortingOrder = 40000</c>）且 <c>touchable = false</c>，松开按键即隐藏，
     /// 不阻塞局内鼠标与操作；ESC 菜单打开、输入框获焦、窗口失焦或按下 Alt+Tab 时自动避让。
     /// </para>
     /// </summary>
     internal sealed class TabStatsOverlay
     {
         private const string OverlayName = "__CesiumPlayerBehavior_TabStatsOverlay";
+
+        /// <summary>
+        /// Tab 悬浮窗在 <c>GRoot.inst</c> 下的排序层级：
+        /// 高于局内原生 HUD / 弹窗（<c>BattleInfo</c>=2、<c>HandCard</c>=40、<c>Fight</c>/<c>Land*</c>=2000~2600、
+        /// <c>Tips</c>/<c>Replay</c>/<c>OperateTime</c>≈20000）以及各模组常驻面板与悬停浮框
+        /// （<c>ShopRelicPeek</c>/<c>MapPeek</c>/<c>PvePanel</c>=25000~25030、<c>CombatOdds</c>/<c>PinnedRelics</c>/<c>ToysBadge</c>/<c>InMatchChat</c>=30000），
+        /// 同时低于系统确认弹窗、切场加载遮罩与网络等待层（<c>MessageBox</c>=159980、<c>Loading</c>=180020、<c>_modalWaitPane</c>=999999）。
+        /// </summary>
+        internal const int OverlaySortingOrder = 40000;
 
         private static readonly FieldInfo CachedSettingInBattleField =
             typeof(UIManager).GetField("_cachedSettingInBattle", BindingFlags.Instance | BindingFlags.NonPublic);
@@ -249,7 +258,7 @@ namespace PlayerBehaviorMod
 
         private void StepAnimation(GRoot groot, bool wantVisible)
         {
-            if (_root == null || _root.isDisposed) return;
+            if (_root == null || _root.isDisposed || !ReferenceEquals(_root.parent, groot)) return;
 
             long nowTicks = DateTime.UtcNow.Ticks;
             float dt = _lastAnimTicks > 0
@@ -293,9 +302,11 @@ namespace PlayerBehaviorMod
             _root.SetXY(_baseX, _baseY + slideY);
             _root.visible = true;
 
-            if (_root.parent == groot && groot.GetChildIndex(_root) != groot.numChildren - 1)
+            // FairyGUI 中 GRoot 子节点按 sortingOrder 升序渲染，SetChildIndex 仅对 sortingOrder == 0 生效且会被夹在所有正层级节点之下；
+            // 因此固定维护高 sortingOrder 置顶，避免被 BattleInfoPanel 内的头顶攻防标签、罪证数及其他 HUD/模组覆盖层遮挡。
+            if (_root.sortingOrder != OverlaySortingOrder)
             {
-                groot.SetChildIndex(_root, groot.numChildren - 1);
+                _root.sortingOrder = OverlaySortingOrder;
             }
         }
 
@@ -341,7 +352,7 @@ namespace PlayerBehaviorMod
 
         private void EnsureOverlay(GRoot groot)
         {
-            if (ReferenceEquals(_parent, groot) && _root != null && !_root.isDisposed) return;
+            if (ReferenceEquals(_parent, groot) && _root != null && !_root.isDisposed && ReferenceEquals(_root.parent, groot)) return;
 
             DisposeOverlay();
             GObject stale = groot.GetChild(OverlayName);
@@ -351,7 +362,14 @@ namespace PlayerBehaviorMod
             }
 
             _parent = groot;
-            _root = new GComponent { name = OverlayName, visible = false, touchable = false, alpha = 0f };
+            _root = new GComponent
+            {
+                name = OverlayName,
+                visible = false,
+                touchable = false,
+                alpha = 0f,
+                sortingOrder = OverlaySortingOrder
+            };
             _root.SetPivot(0.5f, 0.5f, asAnchor: false);
             _border = new GGraph { touchable = false };
             _bg = new GGraph { touchable = false };
