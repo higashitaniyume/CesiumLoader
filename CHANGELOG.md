@@ -2,6 +2,13 @@
 
 欢迎您使用 **CesiumLoader** 模组加载器，衷心感谢您的信任与支持！如果您在游戏或模组加载过程中遇到任何异常、兼容问题或有改进建议，非常欢迎前往 [GitHub Issues](https://github.com/higashitaniyume/CesiumLoader/issues) 反馈，也可以加入企鹅群 **1078464597**（[点击加群](https://qm.qq.com/cgi-bin/qm/qr?k=tYrqev4U2Xr2PPAA4EkILA0NKmP3zgeU&jump_from=webapi&authKey=jHiIqsg0jEV53dBtQ9V3qXohKKHwLDGmfWprcrg7gueM9pU9iz+ST/QHR6d1j3wa)）或 [Discord 频道](https://discord.gg/SZaYSwGX94) 与我们联系交流，我们会认真倾听并尽力协助处理。
 
+## [4.6.2] - 2026-12-22
+
+### 内置模组
+
+- `PlayerBehaviorMod`（`1.1.2`）：
+  - 提升长按快捷键呼出的「本局玩家数据」悬浮统计表层级（`GRoot` `sortingOrder = 40000`），避免被头顶攻防标签、罪证数、原生局内 HUD / 弹窗及其他模组常驻覆盖层与悬停提示遮挡，同时保持位于系统确认弹窗与切场加载遮罩之下。
+
 ## [4.6.1] - 2026-12-22
 
 ### SDK 与运行时
