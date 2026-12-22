@@ -2,6 +2,26 @@
 
 欢迎您使用 **CesiumLoader** 模组加载器，衷心感谢您的信任与支持！如果您在游戏或模组加载过程中遇到任何异常、兼容问题或有改进建议，非常欢迎前往 [GitHub Issues](https://github.com/higashitaniyume/CesiumLoader/issues) 反馈，也可以加入企鹅群 **1078464597**（[点击加群](https://qm.qq.com/cgi-bin/qm/qr?k=tYrqev4U2Xr2PPAA4EkILA0NKmP3zgeU&jump_from=webapi&authKey=jHiIqsg0jEV53dBtQ9V3qXohKKHwLDGmfWprcrg7gueM9pU9iz+ST/QHR6d1j3wa)）或 [Discord 频道](https://discord.gg/SZaYSwGX94) 与我们联系交流，我们会认真倾听并尽力协助处理。
 
+## [4.6.1] - 2026-12-22
+
+### SDK 与运行时
+
+- **停用安卓失焦自动静音**：移除 `AndroidAudioBackend` 对 `Application.focusChanged` 的 BGM 暂停挂钩，避免安卓端切出小窗、浮窗或分屏时自定义背景音乐意外消失。
+- **游戏音量缓存与 BGM 轮询优化**：
+  - `GameAudioBridge` 为主音量、BGM、音效与语音增加内存缓存（常态 30 秒 TTL；游戏设置窗口打开时自动缩短至 250ms 并在关闭瞬间立即刷新），避免周期性同步音量触发高频同步磁盘读取造成主线程卡顿；`AudioService.SyncVolumeFromGameSettings()` 会立即失效缓存并刷新当前播放音量。
+  - `TryGetPlayingBgmBank()` 改为优先读取 `BGMModule._currentPlayback` 并按 Bank 字典 O(1) 查找；复用 Wwise RTPC 与反射调用参数数组；常态 BGM 监视周期恢复为 250ms（切歌淡入淡出仍为 40ms），原版 BGM 静音压制在设置窗关闭时按 1000ms 间隔执行。
+- **RPC 守护与回调中枢减负**：
+  - `RpcDelegateChain` 缓存程序集短名并新增复用状态的 `InspectFast` 巡检路径，大幅降低 `RpcCallbackGuard` 每 1.5 秒全槽位巡检的堆分配与反射开销，同时完整保留直接/间接闭环与嵌套深度检测。
+  - `RpcCallbackHubCore` 缓存槽位快照数组，减少 `EnsureAllInstalled()` 的锁竞争与重复分配。
+
+### 内置模组
+
+- `ContentPatcherMod`（`1.2.0`）：
+  - `Video:` 规则新增 `RandomVideos`、`RandomVoices` 与 `FullScreen` 可选字段，支持独立随机视频与语音播放（经独占 `Voice` 通道）以及 16:9 技能演出全屏自适应铺满。
+  - 优化 `TextureApplier` 缓存巡检策略：正常缓存健康时不再每秒全树遍历 `GRoot.inst`，改为初始化、切场（含切场后 2 秒补扫）、低频安全巡检或检出外部补丁绕过时执行，并消除单次同步内的重复舞台遍历。
+- `AutoThanksMod`（`1.4.3`）：移除每帧 `OnUpdate()` 中多余的 `RpcCallbackHub.EnsureAllHooked()` 调用，并在未请求抬升资料页时跳过 `AccountInfoWindow` 反射查询。
+- `CombatOddsMod`（`3.0.9`）：移除 `SkillCooldownTracker` 0.1 秒轮询中多余的 `RpcCallbackHub.EnsureAllHooked()` 调用。
+
 ## [4.6.0] - 2026-12-21
 
 ### 加载器

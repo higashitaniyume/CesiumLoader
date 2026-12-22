@@ -49,7 +49,7 @@ namespace AutoThanksMod
         private string _excludedPlayerIds = string.Empty;
 
         public override string Name { get { return "自动感谢"; } }
-        public override string Version { get { return "1.4.2"; } }
+        public override string Version { get { return "1.4.3"; } }
         public override string Author { get { return "CesiumLoader"; } }
         public override string Description { get { return "队友帮助后延迟发送感谢，游戏结束后按间隔自动点赞其他真人玩家（默认跳过结束前仍掉线/已屏蔽玩家），支持局内单人跳过与可选资料页入口。"; } }
 
