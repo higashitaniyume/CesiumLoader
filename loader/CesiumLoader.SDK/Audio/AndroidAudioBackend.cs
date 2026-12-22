@@ -47,8 +47,6 @@ namespace CesiumLoader.SDK.Audio
 
         private bool _isBgmPlaying;
         private bool _isBgmPaused;
-        private bool _pausedByFocusLoss;
-        private bool _focusHookInstalled;
         private bool _isVoicePlaying;
 
         public bool IsAvailable
@@ -112,10 +110,9 @@ namespace CesiumLoader.SDK.Audio
                     ReleasePlayer(probe);
 
                     _available = true;
-                    if (!_focusHookInstalled && UnityCall.HookApplicationFocusChanged(OnApplicationFocusChanged))
-                    {
-                        _focusHookInstalled = true;
-                    }
+                    // 不订阅 Application.focusChanged 暂停自定义 BGM：
+                    // 安卓小窗/分屏/浮窗切出（如左侧划出 QQ 小窗）会触发 hasFocus=false，
+                    // 而游戏本体与 Wwise BGMVolume=0 覆盖仍持续运行，导致自定义 BGM 意外静音或恢复失败。
                     SdkLog.Info(Tag, "AndroidAudioBackend 就绪：已启用安卓原生 MediaPlayer 音频后端。");
                 }
                 catch (Exception ex)
@@ -198,7 +195,6 @@ namespace CesiumLoader.SDK.Audio
                     _lastSentBgmEffectiveVolume = eff;
                     _isBgmPlaying = true;
                     _isBgmPaused = false;
-                    _pausedByFocusLoss = false;
                 }
             }
             catch (Exception ex)
@@ -231,7 +227,6 @@ namespace CesiumLoader.SDK.Audio
                             _isBgmPaused = false;
                         }
                         _isBgmPlaying = true;
-                        _pausedByFocusLoss = false;
                         return;
                     }
 
@@ -259,7 +254,6 @@ namespace CesiumLoader.SDK.Audio
                     _lastSentBgmEffectiveVolume = eff;
                     _isBgmPlaying = true;
                     _isBgmPaused = false;
-                    _pausedByFocusLoss = false;
                 }
             }
             catch (Exception ex)
@@ -289,7 +283,6 @@ namespace CesiumLoader.SDK.Audio
                         _lastSentBgmEffectiveVolume = eff;
                         _isBgmPlaying = true;
                         _isBgmPaused = false;
-                        _pausedByFocusLoss = false;
                         return;
                     }
 
@@ -311,7 +304,6 @@ namespace CesiumLoader.SDK.Audio
                         _lastSentBgmEffectiveVolume = eff;
                         _isBgmPlaying = true;
                         _isBgmPaused = false;
-                        _pausedByFocusLoss = false;
                         return;
                     }
 
@@ -322,7 +314,6 @@ namespace CesiumLoader.SDK.Audio
                     _lastSentBgmEffectiveVolume = eff;
                     _isBgmPlaying = true;
                     _isBgmPaused = false;
-                    _pausedByFocusLoss = false;
                 }
             }
             catch (Exception ex)
@@ -371,7 +362,6 @@ namespace CesiumLoader.SDK.Audio
                 _lastSentBgmEffectiveVolume = -1f;
                 _isBgmPlaying = false;
                 _isBgmPaused = false;
-                _pausedByFocusLoss = false;
             }
         }
 
@@ -386,7 +376,6 @@ namespace CesiumLoader.SDK.Audio
                     _isBgmPlaying = false;
                     _isBgmPaused = !string.IsNullOrEmpty(_activeBgmPath);
                 }
-                _pausedByFocusLoss = false;
             }
         }
 
@@ -403,7 +392,6 @@ namespace CesiumLoader.SDK.Audio
                     SafeCall(_bgmPlayer, "start");
                     _isBgmPlaying = true;
                     _isBgmPaused = false;
-                    _pausedByFocusLoss = false;
                 }
             }
         }
@@ -484,33 +472,6 @@ namespace CesiumLoader.SDK.Audio
                 {
                     SafeCall(_bgmPlayer, "setVolume", eff, eff);
                     _lastSentBgmEffectiveVolume = eff;
-                }
-            }
-        }
-
-        private void OnApplicationFocusChanged(bool hasFocus)
-        {
-            lock (_lock)
-            {
-                if (!hasFocus)
-                {
-                    if (_bgmPlayer != null && _isBgmPlaying)
-                    {
-                        SafeCall(_bgmPlayer, "pause");
-                        _isBgmPlaying = false;
-                        _isBgmPaused = true;
-                        _pausedByFocusLoss = true;
-                    }
-                }
-                else if (_pausedByFocusLoss && _bgmPlayer != null && !string.IsNullOrEmpty(_activeBgmPath))
-                {
-                    _pausedByFocusLoss = false;
-                    float eff = ComputeEffective(AudioChannel.Bgm, _activeBgmTrackVolume);
-                    SafeCall(_bgmPlayer, "setVolume", eff, eff);
-                    _lastSentBgmEffectiveVolume = eff;
-                    SafeCall(_bgmPlayer, "start");
-                    _isBgmPlaying = true;
-                    _isBgmPaused = false;
                 }
             }
         }

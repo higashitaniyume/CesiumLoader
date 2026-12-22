@@ -535,5 +535,94 @@ namespace CesiumLoader.SDK.Tests
                 AudioService.SetVolume(AudioChannel.Bgm, 1.0f);
             }
         }
+
+        [Fact]
+        public void GameAudioBridge_VolumeCache_AvoidsRepeatedReadsAndRefreshesWithSettingWindow()
+        {
+            long nowTicks = new DateTime(2026, 12, 22, 0, 0, 0, DateTimeKind.Utc).Ticks;
+            float masterVol = 80f;
+            float bgmVol = 50f;
+            bool settingOpen = false;
+            int masterReads = 0;
+            int bgmReads = 0;
+
+            GameAudioBridge.ResetVolumeCacheForTesting();
+            GameAudioBridge.UtcNowTicksForTesting = () => nowTicks;
+            GameAudioBridge.IsSettingWindowOpenForTesting = () => settingOpen;
+            GameAudioBridge.MasterVolumeReaderForTesting = () => { masterReads++; return masterVol; };
+            GameAudioBridge.BgmVolumeReaderForTesting = () => { bgmReads++; return bgmVol; };
+            AudioService.SyncWithGameSettings = true;
+
+            try
+            {
+                // 1. 常态下连续高频调用 ComputeEffectiveVolume / SyncActiveBgmVolume，30s 内每个通道只读一次底层设置（零重复 ES3 I/O）
+                Assert.Equal(0.4f, AudioService.ComputeEffectiveVolume(AudioChannel.Bgm, 1.0f), 4);
+                Assert.Equal(1, masterReads);
+                Assert.Equal(1, bgmReads);
+
+                for (int i = 0; i < 20; i++)
+                {
+                    nowTicks += TimeSpan.TicksPerMillisecond * 250; // 累计 5 秒
+                    Assert.Equal(0.4f, AudioService.ComputeEffectiveVolume(AudioChannel.Bgm, 1.0f), 4);
+                }
+                Assert.Equal(1, masterReads);
+                Assert.Equal(1, bgmReads);
+
+                // 2. 超过常态 TTL (30s) 后刷新一次
+                nowTicks += TimeSpan.TicksPerSecond * 26;
+                bgmVol = 60f;
+                Assert.Equal(0.48f, AudioService.ComputeEffectiveVolume(AudioChannel.Bgm, 1.0f), 4);
+                Assert.Equal(2, masterReads);
+                Assert.Equal(2, bgmReads);
+
+                // 3. 打开设置窗口后 TTL 缩短为 250ms，拖动滑条可即时响应
+                settingOpen = true;
+                nowTicks += TimeSpan.TicksPerMillisecond * 300;
+                bgmVol = 100f;
+                Assert.Equal(0.8f, AudioService.ComputeEffectiveVolume(AudioChannel.Bgm, 1.0f), 4);
+                Assert.Equal(3, masterReads);
+                Assert.Equal(3, bgmReads);
+
+                // 设置窗口内 100ms (< 250ms) 仍命中缓存，避免单帧内反复读盘
+                nowTicks += TimeSpan.TicksPerMillisecond * 100;
+                bgmVol = 25f;
+                Assert.Equal(0.8f, AudioService.ComputeEffectiveVolume(AudioChannel.Bgm, 1.0f), 4);
+                Assert.Equal(3, masterReads);
+                Assert.Equal(3, bgmReads);
+
+                // 4. 关闭设置窗口瞬间（即使仅过了 50ms）立即失效缓存，精准读回最终滑条值
+                settingOpen = false;
+                nowTicks += TimeSpan.TicksPerMillisecond * 50;
+                Assert.Equal(0.2f, AudioService.ComputeEffectiveVolume(AudioChannel.Bgm, 1.0f), 4);
+                Assert.Equal(4, masterReads);
+                Assert.Equal(4, bgmReads);
+
+                // 5. 显式调用 SyncVolumeFromGameSettings 立即失效缓存并刷新正在播放的自定义 BGM 音量
+                var clip = new AudioClipHandle(null, "home", 0, 0, 0, 0, "home.mp3");
+                AudioService.RegisterReplacement(10021, clip, 1.0f);
+                AudioEvents.DispatchBgmForTesting(10021, "BGM_Home", bankId: 1002);
+                Assert.Equal(0.2f, _backend.CurrentBgmVolume, 4);
+
+                bgmVol = 50f;
+                AudioService.SyncVolumeFromGameSettings();
+                Assert.Equal(5, masterReads);
+                Assert.Equal(5, bgmReads);
+                Assert.Equal(0.4f, _backend.CurrentBgmVolume, 4);
+            }
+            finally
+            {
+                AudioService.SyncWithGameSettings = false;
+                GameAudioBridge.ResetVolumeCacheForTesting();
+            }
+        }
+
+        [Fact]
+        public void AndroidAudioBackend_DoesNotPauseOnFocusLoss()
+        {
+            var flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Static
+                | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic;
+            Assert.Null(typeof(AndroidAudioBackend).GetMethod("OnApplicationFocusChanged", flags));
+            Assert.Null(typeof(AndroidAudioBackend).GetField("_pausedByFocusLoss", flags));
+        }
     }
 }

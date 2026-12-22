@@ -525,6 +525,11 @@ namespace AutoThanksMod
 
         private void SyncElevatedAccountWindow(UIManager uiManager, SettingInBattleWindow settingWin)
         {
+            if (_elevatedAccountWin == null && DateTime.UtcNow > _bringProfileFrontUntilUtc)
+            {
+                return;
+            }
+
             AccountInfoWindow accountWin = GetCachedWindow<AccountInfoWindow>(uiManager, CachedAccountInfoField);
             if (accountWin == null || !accountWin.isShowing)
             {

@@ -229,13 +229,11 @@ namespace AutoThanksMod
 
         private void EnsureHooked()
         {
+            // 已订阅时由 RpcCallbackHub 自身 1000ms 后台循环负责保活重挂，
+            // 绝不能在每帧 OnUpdate 里反复调用 EnsureAllHooked 引发全槽位反射风暴。
+            if (_sayPhraseSub != null) return;
             var rpc = MonoSingletonProvider<NetManager>.inst?.RPC?.SayPhraseNotifyS2C;
             if (rpc == null || rpc.OnSayPhraseNotifyS2CServerCallBackAsync == null) return;
-            if (_sayPhraseSub != null)
-            {
-                RpcCallbackHub.EnsureAllHooked();
-                return;
-            }
             long generation;
             lock (_gate) { generation = ++_generation; _acceptNotices = true; }
             _sayPhraseSub = RpcCallbackHub.Subscribe<SayPhraseNotifyS2CRPC, SayPhraseNotifyS2C>(

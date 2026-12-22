@@ -32,22 +32,65 @@ namespace CesiumLoader.SDK.Audio
         private static FieldInfo _audioManagerInstField;
         private static PropertyInfo _audioManagerInstProp;
         private static PropertyInfo _audioManagerHasInstanceProp;
+        private static FieldInfo _uiManagerInstField;
+        private static PropertyInfo _uiManagerInstProp;
+        private static PropertyInfo _uiManagerHasInstanceProp;
+        private static FieldInfo _cachedSettingWindowField;
+        private static PropertyInfo _windowIsShowingProp;
         private static FieldInfo _bgmModuleField;
         private static FieldInfo _bgmPlaybacksField;
         private static FieldInfo _bgmCurrentPlaybackField;
         private static FieldInfo _playbackBankIdField;
         private static PropertyInfo _playbackStateFullNameProp;
         private static FieldInfo _playbackStatusField;
+        private static FieldInfo _playbackHasStartedField;
         private static FieldInfo _playbackIsReleasedField;
         private static FieldInfo _playbackReleaseRequestedField;
         private static FieldInfo _playbackEventEndedField;
+        private static bool _playbackStatusEnumValuesResolved;
+        private static object _playingStatusValue;
+        private static object _suspendedStatusValue;
         private static Action<int> _cachedGameOriginalPlaySound;
         private static object _cachedGameOriginalAudioManager;
+
+        // 音量缓存：GameSettings.Get*Volume 每次都会走 ES3.Load 同步读盘（安卓 /dev/fuse 高开销）。
+        // 游戏内仅 UI.SettingWindow 会修改音量，因此常态使用长 TTL 缓存，仅在设置窗口打开期间缩短 TTL，
+        // 设置窗口关闭瞬间立即失效一次缓存以精确落盘最新滑条值。
+        private const long SteadyVolumeCacheTtlTicks = 30L * TimeSpan.TicksPerSecond;
+        private const long SettingOpenVolumeCacheTtlTicks = 250L * TimeSpan.TicksPerMillisecond;
+        private static readonly object _volumeCacheLock = new object();
+        private static bool _wasSettingWindowShowing;
+        private static bool _hasCachedMasterVol;
+        private static float _cachedMasterVol = 70f;
+        private static long _cachedMasterVolTicks;
+        private static bool _hasCachedBgmVol;
+        private static float _cachedBgmVol = 50f;
+        private static long _cachedBgmVolTicks;
+        private static bool _hasCachedSfxVol;
+        private static float _cachedSfxVol = 80f;
+        private static long _cachedSfxVolTicks;
+        private static bool _hasCachedVoiceVol;
+        private static float _cachedVoiceVol = 100f;
+        private static long _cachedVoiceVolTicks;
+
+        // 仅供单元测试注入，避免离线测试依赖真实游戏程序集与 ES3 磁盘 I/O
+        internal static Func<float> MasterVolumeReaderForTesting;
+        internal static Func<float> BgmVolumeReaderForTesting;
+        internal static Func<float> SfxVolumeReaderForTesting;
+        internal static Func<float> VoiceVolumeReaderForTesting;
+        internal static Func<bool> IsSettingWindowOpenForTesting;
+        internal static Func<long> UtcNowTicksForTesting;
+
+        // 反射参数数组复用：消除周期性 BGM 静音压制与 IsBGMPlaying 查询的堆分配
+        private static readonly object[] BgmMuteRtpcArgs = new object[] { "BGMVolume", 0f };
+        [ThreadStatic] private static object[] _rtpcArgsScratch;
+        [ThreadStatic] private static object[] _singleIntArgScratch;
 
         // 背景音乐配表(惰性解析, 只在读取成功后缓存)
         private static readonly object _bgmTableLock = new object();
         private static List<BgmBankInfo> _bgmTable;
         private static Dictionary<int, BgmBankInfo> _bgmByPlayEvent;
+        private static Dictionary<int, BgmBankInfo> _bgmByBank;
 
         private static void EnsureInit()
         {
@@ -114,8 +157,71 @@ namespace CesiumLoader.SDK.Audio
 
                     _bgmModuleField = audioMgrType.GetField("_bgmModule", BindingFlags.NonPublic | BindingFlags.Instance);
                 }
+
+                Type uiMgrType = RuntimeAssemblyService.FindType("UI.UIManager");
+                if (uiMgrType != null)
+                {
+                    _cachedSettingWindowField = uiMgrType.GetField("_cachedSettingWindow", BindingFlags.NonPublic | BindingFlags.Instance);
+                    Type uiSingletonType = uiMgrType.BaseType;
+                    if (uiSingletonType != null && uiSingletonType.IsGenericType)
+                    {
+                        _uiManagerInstField = uiSingletonType.GetField("_inst", BindingFlags.NonPublic | BindingFlags.Static);
+                        _uiManagerInstProp = uiSingletonType.GetProperty("inst", BindingFlags.Public | BindingFlags.Static);
+                        _uiManagerHasInstanceProp = uiSingletonType.GetProperty("hasInstance", BindingFlags.Public | BindingFlags.Static);
+                    }
+                }
+
+                Type fguiWindowType = RuntimeAssemblyService.FindType("FairyGUI.Window");
+                if (fguiWindowType != null)
+                {
+                    _windowIsShowingProp = fguiWindowType.GetProperty("isShowing", BindingFlags.Public | BindingFlags.Instance);
+                }
             }
             catch { }
+        }
+
+        private static object GetUIManagerInstance()
+        {
+            EnsureInit();
+            try
+            {
+                if (_uiManagerInstField != null)
+                {
+                    return _uiManagerInstField.GetValue(null);
+                }
+
+                if (_uiManagerHasInstanceProp != null && !(bool)_uiManagerHasInstanceProp.GetValue(null, null)) return null;
+                return _uiManagerInstProp?.GetValue(null, null);
+            }
+            catch { return null; }
+        }
+
+        /// <summary>
+        /// 检测游戏设置窗口（UI.SettingWindow）当前是否正在显示。
+        /// 仅读取已有缓存字段，不会触发 UIManager 或 SettingWindow 的懒加载构造，零磁盘 I/O。
+        /// </summary>
+        internal static bool IsSettingWindowOpen()
+        {
+            if (IsSettingWindowOpenForTesting != null)
+            {
+                try { return IsSettingWindowOpenForTesting(); }
+                catch { return false; }
+            }
+
+            EnsureInit();
+            if (_cachedSettingWindowField == null || _windowIsShowingProp == null) return false;
+
+            object uiMgr = GetUIManagerInstance();
+            if (uiMgr == null) return false;
+
+            try
+            {
+                object settingWin = _cachedSettingWindowField.GetValue(uiMgr);
+                if (settingWin == null) return false;
+                object showing = _windowIsShowingProp.GetValue(settingWin, null);
+                return showing is bool isShowing && isShowing;
+            }
+            catch { return false; }
         }
 
         /// <summary>
@@ -286,29 +392,159 @@ namespace CesiumLoader.SDK.Audio
         public static float GetGameMasterVolume()
         {
             EnsureInit();
-            try { return _getMasterVol != null ? (float)_getMasterVol.Invoke(null, null) : 70f; }
-            catch { return 70f; }
+            return GetCachedVolume(
+                ref _hasCachedMasterVol,
+                ref _cachedMasterVol,
+                ref _cachedMasterVolTicks,
+                _getMasterVol,
+                MasterVolumeReaderForTesting,
+                70f);
         }
 
         public static float GetGameBgmVolume()
         {
             EnsureInit();
-            try { return _getBgmVol != null ? (float)_getBgmVol.Invoke(null, null) : 50f; }
-            catch { return 50f; }
+            return GetCachedVolume(
+                ref _hasCachedBgmVol,
+                ref _cachedBgmVol,
+                ref _cachedBgmVolTicks,
+                _getBgmVol,
+                BgmVolumeReaderForTesting,
+                50f);
         }
 
         public static float GetGameSfxVolume()
         {
             EnsureInit();
-            try { return _getSfxVol != null ? (float)_getSfxVol.Invoke(null, null) : 80f; }
-            catch { return 80f; }
+            return GetCachedVolume(
+                ref _hasCachedSfxVol,
+                ref _cachedSfxVol,
+                ref _cachedSfxVolTicks,
+                _getSfxVol,
+                SfxVolumeReaderForTesting,
+                80f);
         }
 
         public static float GetGameVoiceVolume()
         {
             EnsureInit();
-            try { return _getVoiceVol != null ? (float)_getVoiceVol.Invoke(null, null) : 100f; }
-            catch { return 100f; }
+            return GetCachedVolume(
+                ref _hasCachedVoiceVol,
+                ref _cachedVoiceVol,
+                ref _cachedVoiceVolTicks,
+                _getVoiceVol,
+                VoiceVolumeReaderForTesting,
+                100f);
+        }
+
+        /// <summary>清除已缓存的游戏设置音量，促使下一次读取直接刷新。</summary>
+        internal static void InvalidateVolumeCache()
+        {
+            lock (_volumeCacheLock)
+            {
+                InvalidateVolumeCacheLocked();
+            }
+        }
+
+        /// <summary>单元测试专用：重置音量缓存与测试读取委托。</summary>
+        internal static void ResetVolumeCacheForTesting()
+        {
+            lock (_volumeCacheLock)
+            {
+                _wasSettingWindowShowing = false;
+                InvalidateVolumeCacheLocked();
+                _cachedMasterVol = 70f;
+                _cachedBgmVol = 50f;
+                _cachedSfxVol = 80f;
+                _cachedVoiceVol = 100f;
+            }
+            MasterVolumeReaderForTesting = null;
+            BgmVolumeReaderForTesting = null;
+            SfxVolumeReaderForTesting = null;
+            VoiceVolumeReaderForTesting = null;
+            IsSettingWindowOpenForTesting = null;
+            UtcNowTicksForTesting = null;
+        }
+
+        private static void InvalidateVolumeCacheLocked()
+        {
+            _hasCachedMasterVol = false;
+            _hasCachedBgmVol = false;
+            _hasCachedSfxVol = false;
+            _hasCachedVoiceVol = false;
+            _cachedMasterVolTicks = 0;
+            _cachedBgmVolTicks = 0;
+            _cachedSfxVolTicks = 0;
+            _cachedVoiceVolTicks = 0;
+        }
+
+        private static float GetCachedVolume(
+            ref bool hasCached,
+            ref float cachedValue,
+            ref long cachedTicks,
+            MethodInfo gameGetter,
+            Func<float> testReader,
+            float fallback)
+        {
+            EnsureInit();
+            bool settingOpen = IsSettingWindowOpen();
+            long nowTicks = UtcNowTicksForTesting != null ? UtcNowTicksForTesting() : DateTime.UtcNow.Ticks;
+
+            lock (_volumeCacheLock)
+            {
+                if (!settingOpen && _wasSettingWindowShowing)
+                {
+                    // 设置窗口刚关闭：立即失效全部通道缓存，确保立刻同步玩家最终拖动的音量。
+                    _wasSettingWindowShowing = false;
+                    InvalidateVolumeCacheLocked();
+                }
+                else if (settingOpen)
+                {
+                    _wasSettingWindowShowing = true;
+                }
+
+                long ttlTicks = settingOpen ? SettingOpenVolumeCacheTtlTicks : SteadyVolumeCacheTtlTicks;
+                if (hasCached && nowTicks >= cachedTicks && (nowTicks - cachedTicks) < ttlTicks)
+                {
+                    return cachedValue;
+                }
+            }
+
+            float value = fallback;
+            bool readOk = false;
+            try
+            {
+                if (testReader != null)
+                {
+                    value = testReader();
+                    readOk = true;
+                }
+                else if (gameGetter != null)
+                {
+                    value = (float)gameGetter.Invoke(null, null);
+                    readOk = true;
+                }
+            }
+            catch
+            {
+                readOk = false;
+            }
+
+            if (readOk)
+            {
+                lock (_volumeCacheLock)
+                {
+                    cachedValue = value;
+                    cachedTicks = nowTicks;
+                    hasCached = true;
+                }
+                return value;
+            }
+
+            lock (_volumeCacheLock)
+            {
+                return hasCached ? cachedValue : fallback;
+            }
         }
 
         public static void SetWwiseRtpc(string rtpcName, float value)
@@ -319,7 +555,18 @@ namespace CesiumLoader.SDK.Audio
                 object audioManager = GetAudioManagerInstance();
                 if (audioManager != null && _setRtpcValue != null)
                 {
-                    _setRtpcValue.Invoke(audioManager, new object[] { rtpcName, value });
+                    object[] args;
+                    if (value == 0f && string.Equals(rtpcName, "BGMVolume", StringComparison.Ordinal))
+                    {
+                        args = BgmMuteRtpcArgs;
+                    }
+                    else
+                    {
+                        args = _rtpcArgsScratch ?? (_rtpcArgsScratch = new object[2]);
+                        args[0] = rtpcName;
+                        args[1] = value;
+                    }
+                    _setRtpcValue.Invoke(audioManager, args);
                 }
             }
             catch { }
@@ -457,6 +704,7 @@ namespace CesiumLoader.SDK.Audio
                 lock (_bgmTableLock)
                 {
                     _bgmByPlayEvent = byPlayEvent;
+                    _bgmByBank = byBank;
                     _bgmTable = list;
                 }
 
@@ -518,17 +766,13 @@ namespace CesiumLoader.SDK.Audio
         {
             info = null;
             if (bankId == 0) return false;
-            if (!TryGetBgmTable(out var banks)) return false;
+            if (!TryGetBgmTable(out _)) return false;
 
-            for (int i = 0; i < banks.Count; i++)
+            lock (_bgmTableLock)
             {
-                if (banks[i].BankId == bankId)
-                {
-                    info = banks[i];
-                    return true;
-                }
+                if (_bgmByBank == null) return false;
+                return _bgmByBank.TryGetValue(bankId, out info);
             }
-            return false;
         }
 
         /// <summary>某个 BGM 银行的曲目当前是否正在播放（游戏自己的 BGM 状态机判定）。</summary>
@@ -540,8 +784,75 @@ namespace CesiumLoader.SDK.Audio
             object audioManager = GetAudioManagerInstance();
             if (audioManager == null) return false;
 
-            try { return (bool)_isBgmPlayingMethod.Invoke(audioManager, new object[] { bankId }); }
+            try
+            {
+                object[] args = _singleIntArgScratch ?? (_singleIntArgScratch = new object[1]);
+                args[0] = bankId;
+                return (bool)_isBgmPlayingMethod.Invoke(audioManager, args);
+            }
             catch { return false; }
+        }
+
+        private static void EnsurePlaybackReflection(Type playbackType)
+        {
+            if (playbackType == null) return;
+            const BindingFlags flags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance;
+            if (_playbackBankIdField == null) _playbackBankIdField = playbackType.GetField("BankID", flags);
+            if (_playbackStateFullNameProp == null) _playbackStateFullNameProp = playbackType.GetProperty("StateFullName", flags);
+            if (_playbackStatusField == null) _playbackStatusField = playbackType.GetField("Status", flags);
+            if (_playbackHasStartedField == null) _playbackHasStartedField = playbackType.GetField("HasStarted", flags);
+            if (_playbackIsReleasedField == null) _playbackIsReleasedField = playbackType.GetField("IsReleased", flags);
+            if (_playbackReleaseRequestedField == null) _playbackReleaseRequestedField = playbackType.GetField("ReleaseRequested", flags);
+            if (_playbackEventEndedField == null) _playbackEventEndedField = playbackType.GetField("EventEnded", flags);
+
+            if (!_playbackStatusEnumValuesResolved && _playbackStatusField != null && _playbackStatusField.FieldType.IsEnum)
+            {
+                _playbackStatusEnumValuesResolved = true;
+                try { _playingStatusValue = Enum.Parse(_playbackStatusField.FieldType, "Playing", false); } catch { }
+                try { _suspendedStatusValue = Enum.Parse(_playbackStatusField.FieldType, "Suspended", false); } catch { }
+            }
+        }
+
+        private static bool IsPlaybackActivePlaying(object playback)
+        {
+            if (playback == null) return false;
+            EnsurePlaybackReflection(playback.GetType());
+            if (_playbackStatusField == null || _playbackHasStartedField == null || _playbackEventEndedField == null)
+            {
+                return false;
+            }
+            if (_playbackIsReleasedField != null && (_playbackIsReleasedField.GetValue(playback) as bool? == true))
+            {
+                return false;
+            }
+            if (_playbackHasStartedField.GetValue(playback) as bool? != true)
+            {
+                return false;
+            }
+            if (_playbackEventEndedField.GetValue(playback) as bool? == true)
+            {
+                return false;
+            }
+
+            object status = _playbackStatusField.GetValue(playback);
+            if (status == null) return false;
+            if (_playingStatusValue != null) return status.Equals(_playingStatusValue);
+            return string.Equals(status.ToString(), "Playing", StringComparison.Ordinal);
+        }
+
+        private static bool TryReadPlaybackBankId(object playback, out int bankId)
+        {
+            bankId = 0;
+            if (playback == null) return false;
+            EnsurePlaybackReflection(playback.GetType());
+            if (_playbackBankIdField == null) return false;
+            object raw = _playbackBankIdField.GetValue(playback);
+            if (raw is int id && id != 0)
+            {
+                bankId = id;
+                return true;
+            }
+            return false;
         }
 
         /// <summary>
@@ -571,10 +882,7 @@ namespace CesiumLoader.SDK.Audio
                 object playback = _bgmCurrentPlaybackField?.GetValue(bgmModule);
                 if (playback == null) return null;
 
-                Type playbackType = playback.GetType();
-                if (_playbackBankIdField == null) _playbackBankIdField = playbackType.GetField("BankID", flags);
-                if (_playbackStateFullNameProp == null) _playbackStateFullNameProp = playbackType.GetProperty("StateFullName", flags);
-
+                EnsurePlaybackReflection(playback.GetType());
                 if (_playbackBankIdField == null || _playbackStateFullNameProp == null) return null;
                 object rawBankId = _playbackBankIdField.GetValue(playback);
                 if (!(rawBankId is int currentBankId) || currentBankId != bankId) return null;
@@ -612,34 +920,114 @@ namespace CesiumLoader.SDK.Audio
                 object playback = dict[bankId];
                 if (playback == null) return false;
 
-                Type playbackType = playback.GetType();
-                const BindingFlags flags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance;
-                if (_playbackStatusField == null) _playbackStatusField = playbackType.GetField("Status", flags);
-                if (_playbackIsReleasedField == null) _playbackIsReleasedField = playbackType.GetField("IsReleased", flags);
-                if (_playbackReleaseRequestedField == null) _playbackReleaseRequestedField = playbackType.GetField("ReleaseRequested", flags);
-                if (_playbackEventEndedField == null) _playbackEventEndedField = playbackType.GetField("EventEnded", flags);
+                EnsurePlaybackReflection(playback.GetType());
 
                 if (_playbackIsReleasedField != null && (_playbackIsReleasedField.GetValue(playback) as bool? == true)) return false;
                 if (_playbackReleaseRequestedField != null && (_playbackReleaseRequestedField.GetValue(playback) as bool? == true)) return false;
                 if (_playbackEventEndedField != null && (_playbackEventEndedField.GetValue(playback) as bool? == true)) return false;
 
                 object status = _playbackStatusField?.GetValue(playback);
-                return status != null && string.Equals(status.ToString(), "Suspended", StringComparison.Ordinal);
+                if (status == null) return false;
+                if (_suspendedStatusValue != null) return status.Equals(_suspendedStatusValue);
+                return string.Equals(status.ToString(), "Suspended", StringComparison.Ordinal);
             }
             catch { return false; }
         }
 
         /// <summary>
         /// 找出当前正在播放的 BGM。
-        /// <paramref name="previousEventConfigId"/> 是上一次识别到的曲目：若同时有多个 bank 处于播放态，
-        /// 优先返回与它不同的那个，从而识别出「切到新曲子」而不是重复处理旧曲子。
+        /// 优先直接读取 <c>BGMModule._currentPlayback</c>（O(1)、零数组分配），
+        /// 避免每次轮询遍历全部 30+ 个 BGM Bank 反射调用 <c>IsBGMPlaying(bankId)</c>；
+        /// 若反射字段不可用则回退为逐 bank 扫描。
         /// </summary>
         internal static bool TryGetPlayingBgmBank(int previousEventConfigId, out BgmBankInfo info)
         {
             info = null;
             if (!TryGetBgmTable(out var banks)) return false;
-            if (!IsAudioManagerReady) return false;
+            object audioManager = GetAudioManagerInstance();
+            if (audioManager == null) return false;
 
+            // O(1) 快速路径：直读 BGMModule._currentPlayback 与活跃 _playbacks
+            if (_bgmModuleField != null)
+            {
+                try
+                {
+                    object bgmModule = _bgmModuleField.GetValue(audioManager);
+                    if (bgmModule != null)
+                    {
+                        const BindingFlags flags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance;
+                        if (_bgmCurrentPlaybackField == null)
+                        {
+                            _bgmCurrentPlaybackField = bgmModule.GetType().GetField("_currentPlayback", flags);
+                        }
+                        if (_bgmPlaybacksField == null)
+                        {
+                            _bgmPlaybacksField = bgmModule.GetType().GetField("_playbacks", flags);
+                        }
+
+                        if (_bgmCurrentPlaybackField != null)
+                        {
+                            object currentPlayback = _bgmCurrentPlaybackField.GetValue(bgmModule);
+                            if (currentPlayback != null)
+                            {
+                                EnsurePlaybackReflection(currentPlayback.GetType());
+                                if (_playbackStatusField != null && _playbackHasStartedField != null && _playbackEventEndedField != null)
+                                {
+                                    if (IsPlaybackActivePlaying(currentPlayback)
+                                        && TryReadPlaybackBankId(currentPlayback, out int currentBankId)
+                                        && TryGetBgmInfoByBank(currentBankId, out BgmBankInfo currentInfo))
+                                    {
+                                        info = currentInfo;
+                                        return true;
+                                    }
+                                }
+                            }
+
+                            var playbacks = _bgmPlaybacksField?.GetValue(bgmModule) as System.Collections.IDictionary;
+                            if (playbacks != null)
+                            {
+                                if (playbacks.Count == 0)
+                                {
+                                    return false;
+                                }
+
+                                // 仅检查当前已加载的 1~2 个活跃播放对象（而非配表全部 30+ 个 Bank）
+                                bool canInspectPlaybacks = true;
+                                BgmBankInfo firstActive = null;
+                                foreach (object pb in playbacks.Values)
+                                {
+                                    if (pb == null) continue;
+                                    EnsurePlaybackReflection(pb.GetType());
+                                    if (_playbackStatusField == null || _playbackHasStartedField == null || _playbackEventEndedField == null)
+                                    {
+                                        canInspectPlaybacks = false;
+                                        break;
+                                    }
+                                    if (!IsPlaybackActivePlaying(pb)) continue;
+                                    if (!TryReadPlaybackBankId(pb, out int pbBankId)) continue;
+                                    if (!TryGetBgmInfoByBank(pbBankId, out BgmBankInfo pbInfo)) continue;
+
+                                    if (pbInfo.PlayEventConfigId != previousEventConfigId)
+                                    {
+                                        info = pbInfo;
+                                        return true;
+                                    }
+                                    if (firstActive == null) firstActive = pbInfo;
+                                }
+
+                                if (canInspectPlaybacks)
+                                {
+                                    info = firstActive;
+                                    return info != null;
+                                }
+                            }
+                        }
+                    }
+                }
+                catch { }
+            }
+
+            // 兼容回退：逐 bank 调用 AudioManager.IsBGMPlaying(bankId)
             BgmBankInfo first = null;
             for (int i = 0; i < banks.Count; i++)
             {

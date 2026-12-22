@@ -42,11 +42,16 @@ namespace ContentPatcherMod
         private readonly ModLogger _log;
 
         private const int CacheFallbackMissThreshold = 3;
+        private const long SteadyStageOverrideIntervalTicks = 10L * TimeSpan.TicksPerSecond;
+        private const long CompatStageOverrideIntervalTicks = 2L * TimeSpan.TicksPerSecond;
+        private const long PostSceneFollowUpDelayTicks = 2L * TimeSpan.TicksPerSecond;
         private bool _debugLogging;
         private bool _loggedInitialSyncSummary;
         private bool _loggedCacheUnavailable;
         private bool _loggedStageDirectOverride;
         private int _cacheMissStreak;
+        private long _nextStageOverrideTicks;
+        private long _pendingPostSceneOverrideTicks;
 
         private IDisposable _subPre;
         private IDisposable _subPost;
@@ -89,7 +94,7 @@ namespace ContentPatcherMod
             _subPost = AssetGateway.AddTexturePostProcessor(OnAfterTextureLoaded);
 
             // 预注入 Load 纹理（保证 Windows 端 TextureManager.AsyncLoad 直接命中缓存）
-            SyncCache(isInitial: true);
+            SyncCache(isInitial: true, forceStageOverride: true);
             // 预触发 EditImage 纹理合成（仅针对配置了局部修改的少数键）
             foreach (var key in _edits.Keys)
             {
@@ -103,8 +108,10 @@ namespace ContentPatcherMod
         /// <summary>
         /// 在 TextureManager 被游戏清空（如切场景）后，按需重新把自定义纹理挂回缓存，并仅刷新实际发生变更的 Key；
         /// 若 TextureManager 缓存持续不可用或被第三方补丁绕过，自动回退为对可见 GLoader 舞台直刷。
+        /// 常态下跳过每 1 秒一次的全树 GRoot.inst 深度遍历，仅在初始化、切场（含切场后 2s 补扫）、
+        /// 检测到外部补丁/绕过或 10s 低频安全巡检时执行全舞台直刷。
         /// </summary>
-        public void SyncCache(bool isInitial = false)
+        public void SyncCache(bool isInitial = false, bool forceStageOverride = false)
         {
             if (_loads.Count == 0 && _composited.Count == 0) return;
 
@@ -140,6 +147,11 @@ namespace ContentPatcherMod
 
             _cacheMissStreak = 0;
             long startTicks = DateTime.UtcNow.Ticks;
+            if (forceStageOverride && !isInitial)
+            {
+                _pendingPostSceneOverrideTicks = startTicks + PostSceneFollowUpDelayTicks;
+            }
+
             _refreshedKeysScratch.Clear();
             foreach (var kv in _loads)
             {
@@ -168,15 +180,26 @@ namespace ContentPatcherMod
                 }
             }
 
-            if (_refreshedKeysScratch.Count > 0)
-            {
-                AssetGateway.RefreshVisibleLoaders(_refreshedKeysScratch, reloadIfUncached: false);
-                _refreshedKeysScratch.Clear();
-            }
-
-            // 防外部补丁绕过 _cachedTextureDict 直接加载原图：若可见 GLoader 仍显示原纹理，直接接管覆盖
+            bool hadRefreshedKeys = _refreshedKeysScratch.Count > 0;
+            bool shouldApplyDirectOverride = false;
             if (_activeTextures.Count > 0)
             {
+                bool hasCompatRisk = _loggedStageDirectOverride || HasForeignPatchEnvironment();
+                bool duePostScene = _pendingPostSceneOverrideTicks > 0 && startTicks >= _pendingPostSceneOverrideTicks;
+                if (duePostScene) _pendingPostSceneOverrideTicks = 0;
+
+                if (isInitial || forceStageOverride || duePostScene || startTicks >= _nextStageOverrideTicks)
+                {
+                    shouldApplyDirectOverride = true;
+                    _nextStageOverrideTicks = startTicks + (hasCompatRisk ? CompatStageOverrideIntervalTicks : SteadyStageOverrideIntervalTicks);
+                }
+            }
+
+            if (shouldApplyDirectOverride)
+            {
+                // ApplyVisibleLoaderOverrides 已覆盖全部 _activeTextures（含本轮重注入的键），
+                // 避免在同一 tick 内连续两遍遍历整棵 GRoot.inst 节点树。
+                _refreshedKeysScratch.Clear();
                 int directReplaced = AssetGateway.ApplyVisibleLoaderOverrides(_activeTextures);
                 if (directReplaced > 0)
                 {
@@ -191,8 +214,20 @@ namespace ContentPatcherMod
                     }
                 }
             }
+            else if (hadRefreshedKeys)
+            {
+                AssetGateway.RefreshVisibleLoaders(_refreshedKeysScratch, reloadIfUncached: false);
+                _refreshedKeysScratch.Clear();
+            }
 
             EmitInitialSyncSummaryIfNeeded(cacheAvailable: true, startTicks);
+        }
+
+        private static bool HasForeignPatchEnvironment()
+        {
+            var report = CesiumLoader.SDK.Diagnostics.RuntimeCompatibilityProbe.LatestReport;
+            return report != null
+                && (report.ForeignRuntimePatchTypes.Count > 0 || report.ForeignFrameworkAssemblies.Count > 0);
         }
 
         private void EnsureLoadTexturesBuilt()
@@ -503,6 +538,8 @@ namespace ContentPatcherMod
             _loggedCacheUnavailable = false;
             _loggedStageDirectOverride = false;
             _cacheMissStreak = 0;
+            _nextStageOverrideTicks = 0;
+            _pendingPostSceneOverrideTicks = 0;
 
             for (int i = 0; i < _ownedTextures.Count; i++)
             {

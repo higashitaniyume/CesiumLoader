@@ -101,7 +101,7 @@ namespace ContentPatcherMod
 
         public override void OnSceneLoaded(Scene scene, LoadSceneMode mode)
         {
-            _textures?.SyncCache();
+            _textures?.SyncCache(forceStageOverride: true);
             _anims?.OnSceneChanged(unloaded: false);
             _video?.OnSceneChanged();
             _video?.ScanVisibleCards();

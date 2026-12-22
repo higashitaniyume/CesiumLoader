@@ -43,8 +43,11 @@ namespace CesiumLoader.SDK.Networking
     {
         internal const string Tag = "RPCHUB";
 
+        private static readonly ISlotBucket[] EmptyBuckets = new ISlotBucket[0];
+
         private readonly object _gate = new object();
         private readonly Dictionary<Type, ISlotBucket> _buckets = new Dictionary<Type, ISlotBucket>();
+        private volatile ISlotBucket[] _bucketSnapshot = EmptyBuckets;
         private long _nextOrder;
 
         internal int ActiveSlotCount
@@ -154,17 +157,8 @@ namespace CesiumLoader.SDK.Networking
         {
             if (manager == null) return;
 
-            ISlotBucket[] snapshot;
-            lock (_gate)
-            {
-                if (_buckets.Count == 0) return;
-                snapshot = new ISlotBucket[_buckets.Count];
-                int idx = 0;
-                foreach (var kv in _buckets)
-                {
-                    snapshot[idx++] = kv.Value;
-                }
-            }
+            ISlotBucket[] snapshot = _bucketSnapshot;
+            if (snapshot.Length == 0) return;
 
             for (int i = 0; i < snapshot.Length; i++)
             {
@@ -192,6 +186,7 @@ namespace CesiumLoader.SDK.Networking
             lock (_gate)
             {
                 _buckets.Clear();
+                _bucketSnapshot = EmptyBuckets;
             }
         }
 
@@ -235,6 +230,13 @@ namespace CesiumLoader.SDK.Networking
 
                 var created = new SlotBucket<TModel>(rpcField.Name, rpcField, cbField);
                 _buckets[rpcType] = created;
+                var nextSnapshot = new ISlotBucket[_buckets.Count];
+                int idx = 0;
+                foreach (var kv in _buckets)
+                {
+                    nextSnapshot[idx++] = kv.Value;
+                }
+                _bucketSnapshot = nextSnapshot;
                 return created;
             }
         }

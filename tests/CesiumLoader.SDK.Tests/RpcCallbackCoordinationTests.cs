@@ -476,5 +476,52 @@ namespace CesiumLoader.SDK.Tests
             Assert.Equal(1, _staticCallbackCalls);
             Assert.Equal(1, game.Calls);
         }
+
+        [Fact]
+        public void DelegateChain_InspectFast_MatchesInspectAcrossHealthyCycleAndDepthCases()
+        {
+            var scratch = new RpcDelegateChain.FastInspectState();
+            var game = new GameLogic.FakeGameRoundLogic();
+            FakeRoundStartS2CRPC.OnRoundStartS2CServerDelegate gameHandler = game.OnRoundStart;
+
+            // 1. 健康非闭包控制器：无环、深度=2、定位到游戏原回调
+            var rpc = new FakeRoundStartS2CRPC { OnRoundStartS2CServerCallBackAsync = gameHandler };
+            var wp = new WatchProbeStyleController();
+            wp.TryInstall(rpc);
+            RpcDelegateChain.InspectFast(rpc.OnRoundStartS2CServerCallBackAsync, null, 24, scratch,
+                out bool hasCycle1, out int depth1, out Delegate inner1);
+            Assert.False(hasCycle1);
+            Assert.Equal(2, depth1);
+            Assert.NotNull(inner1);
+            Assert.Equal(gameHandler.Method, inner1.Method);
+
+            // 2. 复现 2 跳可变字段闭环（外层委托引用未变但 _innerRoundStart 被改写成闭环）
+            var captured = rpc.OnRoundStartS2CServerCallBackAsync;
+            rpc.OnRoundStartS2CServerCallBackAsync = (m, e, d) => captured(m, e, d);
+            wp.TryInstall(rpc);
+            RpcDelegateChain.InspectFast(rpc.OnRoundStartS2CServerCallBackAsync, null, 24, scratch,
+                out bool hasCycle2, out _, out Delegate inner2);
+            Assert.True(hasCycle2);
+            Assert.Null(inner2);
+
+            // 3. 复用同一个 scratch 检测嵌套过深链（18 层），确认无脏状态残留
+            FakeRoundStartS2CRPC.OnRoundStartS2CServerDelegate deepChain = gameHandler;
+            for (int i = 0; i < 18; i++)
+            {
+                var prev = deepChain;
+                deepChain = (m, e, d) => prev(m, e, d);
+            }
+            RpcDelegateChain.InspectFast(deepChain, null, 24, scratch,
+                out bool hasCycle3, out int depth3, out Delegate inner3);
+            Assert.False(hasCycle3);
+            Assert.True(depth3 >= 16);
+            Assert.NotNull(inner3);
+            Assert.Equal(gameHandler.Method, inner3.Method);
+
+            // 4. 扫描结束后 scratch 不持有任何外部委托引用
+            Assert.Empty(scratch.ActiveStack);
+            Assert.Null(scratch.InnermostGameHandler);
+            Assert.Null(scratch.RootDelegateType);
+        }
     }
 }

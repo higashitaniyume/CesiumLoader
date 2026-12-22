@@ -159,12 +159,11 @@ namespace CombatOddsMod
             lock (_gate) return _session.TryGetCap(playerId, skillId, out cap);
         }
 
-        /// <summary>随覆盖层刷新调用(主线程, 0.1 s 一次): 挂钩、查询、写回。</summary>
+        /// <summary>随覆盖层刷新调用(主线程, 0.1 s 一次): 同步、查询、写回（RPC 槽位保活由 RpcCallbackHub 后台 1s 循环承担）。</summary>
         internal void Poll()
         {
             SyncBattle();
             TrackRound();
-            RpcCallbackHub.EnsureAllHooked();
             ResolveCasts();
             QueryAllIfRequested();
             RetryQueryIfEmpty();

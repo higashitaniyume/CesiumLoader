@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Reflection;
+using System.Threading;
 
 namespace CesiumLoader.SDK.Networking
 {
@@ -82,6 +83,7 @@ namespace CesiumLoader.SDK.Networking
         private readonly object _gate = new object();
         private object _lastManager;
         private SlotRuntimeState[] _slotStates;
+        private RpcDelegateChain.FastInspectState _fastInspectScratch = new RpcDelegateChain.FastInspectState();
         private readonly HashSet<string> _reportedSignatures = new HashSet<string>(StringComparer.Ordinal);
         private readonly List<RpcConflictEventArgs> _recentConflicts = new List<RpcConflictEventArgs>();
 
@@ -182,118 +184,139 @@ namespace CesiumLoader.SDK.Networking
             if (slots.Length == 0) return 0;
 
             SlotRuntimeState[] states = EnsureStates(rpcManager, slots.Length);
+            RpcDelegateChain.FastInspectState scratch = Interlocked.Exchange(ref _fastInspectScratch, null)
+                ?? new RpcDelegateChain.FastInspectState();
             int conflictsFound = 0;
 
-            for (int i = 0; i < slots.Length; i++)
+            try
             {
-                SlotDescriptor desc = slots[i];
-                object rpcObj;
-                Delegate current;
-                try
+                for (int i = 0; i < slots.Length; i++)
                 {
-                    rpcObj = desc.RpcField.GetValue(rpcManager);
-                    if (rpcObj == null) continue;
-                    current = desc.CallbackField.GetValue(rpcObj) as Delegate;
-                }
-                catch
-                {
-                    continue;
-                }
-
-                SlotRuntimeState st = states[i];
-                if (!ReferenceEquals(st.LastRpcObject, rpcObj))
-                {
-                    st.LastRpcObject = rpcObj;
-                    st.LastKnownGameHandler = null;
-                    st.RepairCount = 0;
-                }
-
-                if (current == null) continue;
-
-                // 快路径：槽位直接就是游戏原版回调，记录后跳过反射遍历
-                if (RpcDelegateChain.IsGameDelegate(current, gameAssembly))
-                {
-                    st.LastKnownGameHandler = current;
-                    continue;
-                }
-
-                RpcDelegateChainReport report = RpcDelegateChain.Inspect(current, gameAssembly, maxSafeDepth + 8);
-                bool hasCycle = report.HasCycle;
-                bool tooDeep = report.Depth >= maxSafeDepth;
-
-                if (!hasCycle && !tooDeep)
-                {
-                    if (report.InnermostGameHandler != null)
-                    {
-                        st.LastKnownGameHandler = report.InnermostGameHandler;
-                    }
-                    continue;
-                }
-
-                conflictsFound++;
-
-                Delegate fallback = report.InnermostGameHandler ?? st.LastKnownGameHandler;
-                bool repaired = false;
-                string repairSummary;
-
-                if (autoBreakCycles && fallback != null)
-                {
+                    SlotDescriptor desc = slots[i];
+                    object rpcObj;
+                    Delegate current;
                     try
                     {
-                        desc.CallbackField.SetValue(rpcObj, fallback);
-                        st.RepairCount++;
-                        repaired = true;
-                        repairSummary = "已自动将该槽位回退为原版游戏处理器以防止栈溢出闪退（累计熔断 " + st.RepairCount + " 次）";
+                        rpcObj = desc.RpcField.GetValue(rpcManager);
+                        if (rpcObj == null) continue;
+                        current = desc.CallbackField.GetValue(rpcObj) as Delegate;
                     }
-                    catch (Exception e)
+                    catch
                     {
-                        repairSummary = "尝试自动熔断失败: " + e.Message;
+                        continue;
                     }
-                }
-                else if (!autoBreakCycles)
-                {
-                    repairSummary = "自动熔断已关闭，仅告警未改写槽位";
-                }
-                else
-                {
-                    repairSummary = "未缓存到原版游戏处理器，无法安全回退槽位";
-                }
 
-                RpcConflictKind kind = hasCycle ? RpcConflictKind.Cycle : RpcConflictKind.ExcessiveDepth;
-                IReadOnlyList<string> assemblies = hasCycle && report.CycleAssemblies.Count > 0
-                    ? report.CycleAssemblies
-                    : (report.ModAssemblies.Count > 0 ? report.ModAssemblies : report.Assemblies);
-
-                var args = new RpcConflictEventArgs
-                {
-                    SlotName = desc.SlotName,
-                    CallbackFieldName = desc.CallbackField.Name,
-                    Kind = kind,
-                    Depth = report.Depth,
-                    ConflictingAssemblies = assemblies,
-                    CycleParticipants = report.CycleParticipants,
-                    Repaired = repaired,
-                    RepairSummary = repairSummary,
-                    DetectedAtUtc = DateTime.UtcNow,
-                };
-
-                string sig = desc.SlotName + "|" + (int)kind + "|" + string.Join(",", assemblies);
-                bool isFirstOccurrence;
-                lock (_gate)
-                {
-                    isFirstOccurrence = _reportedSignatures.Add(sig);
-                    if (isFirstOccurrence || _recentConflicts.Count == 0)
+                    SlotRuntimeState st = states[i];
+                    if (!ReferenceEquals(st.LastRpcObject, rpcObj))
                     {
-                        if (_recentConflicts.Count >= MaxRecentConflicts)
+                        st.LastRpcObject = rpcObj;
+                        st.LastKnownGameHandler = null;
+                        st.RepairCount = 0;
+                    }
+
+                    if (current == null) continue;
+
+                    // 快路径：槽位直接就是游戏原版回调，记录后跳过反射遍历
+                    if (RpcDelegateChain.IsGameDelegate(current, gameAssembly))
+                    {
+                        st.LastKnownGameHandler = current;
+                        continue;
+                    }
+
+                    // 轻量零分配巡检：完整遍历委托/闭包图（保留 2 跳可变字段闭环检测），
+                    // 仅在检出闭环或超深时才构造详细诊断报告。
+                    RpcDelegateChain.InspectFast(
+                        current,
+                        gameAssembly,
+                        maxSafeDepth + 8,
+                        scratch,
+                        out bool fastHasCycle,
+                        out int fastDepth,
+                        out Delegate fastInnermostGame);
+                    bool fastTooDeep = fastDepth >= maxSafeDepth;
+
+                    if (!fastHasCycle && !fastTooDeep)
+                    {
+                        if (fastInnermostGame != null)
                         {
-                            _recentConflicts.RemoveAt(0);
+                            st.LastKnownGameHandler = fastInnermostGame;
                         }
-                        _recentConflicts.Add(args);
+                        continue;
                     }
-                }
 
-                try { onConflict?.Invoke(args, isFirstOccurrence); }
-                catch { }
+                    RpcDelegateChainReport report = RpcDelegateChain.Inspect(current, gameAssembly, maxSafeDepth + 8);
+                    bool hasCycle = fastHasCycle || report.HasCycle;
+                    int observedDepth = Math.Max(fastDepth, report.Depth);
+
+                    conflictsFound++;
+
+                    Delegate fallback = report.InnermostGameHandler ?? fastInnermostGame ?? st.LastKnownGameHandler;
+                    bool repaired = false;
+                    string repairSummary;
+
+                    if (autoBreakCycles && fallback != null)
+                    {
+                        try
+                        {
+                            desc.CallbackField.SetValue(rpcObj, fallback);
+                            st.RepairCount++;
+                            repaired = true;
+                            repairSummary = "已自动将该槽位回退为原版游戏处理器以防止栈溢出闪退（累计熔断 " + st.RepairCount + " 次）";
+                        }
+                        catch (Exception e)
+                        {
+                            repairSummary = "尝试自动熔断失败: " + e.Message;
+                        }
+                    }
+                    else if (!autoBreakCycles)
+                    {
+                        repairSummary = "自动熔断已关闭，仅告警未改写槽位";
+                    }
+                    else
+                    {
+                        repairSummary = "未缓存到原版游戏处理器，无法安全回退槽位";
+                    }
+
+                    RpcConflictKind kind = hasCycle ? RpcConflictKind.Cycle : RpcConflictKind.ExcessiveDepth;
+                    IReadOnlyList<string> assemblies = hasCycle && report.CycleAssemblies.Count > 0
+                        ? report.CycleAssemblies
+                        : (report.ModAssemblies.Count > 0 ? report.ModAssemblies : report.Assemblies);
+
+                    var args = new RpcConflictEventArgs
+                    {
+                        SlotName = desc.SlotName,
+                        CallbackFieldName = desc.CallbackField.Name,
+                        Kind = kind,
+                        Depth = observedDepth,
+                        ConflictingAssemblies = assemblies,
+                        CycleParticipants = report.CycleParticipants,
+                        Repaired = repaired,
+                        RepairSummary = repairSummary,
+                        DetectedAtUtc = DateTime.UtcNow,
+                    };
+
+                    string sig = desc.SlotName + "|" + (int)kind + "|" + string.Join(",", assemblies);
+                    bool isFirstOccurrence;
+                    lock (_gate)
+                    {
+                        isFirstOccurrence = _reportedSignatures.Add(sig);
+                        if (isFirstOccurrence || _recentConflicts.Count == 0)
+                        {
+                            if (_recentConflicts.Count >= MaxRecentConflicts)
+                            {
+                                _recentConflicts.RemoveAt(0);
+                            }
+                            _recentConflicts.Add(args);
+                        }
+                    }
+
+                    try { onConflict?.Invoke(args, isFirstOccurrence); }
+                    catch { }
+                }
+            }
+            finally
+            {
+                Interlocked.CompareExchange(ref _fastInspectScratch, scratch, null);
             }
 
             return conflictsFound;

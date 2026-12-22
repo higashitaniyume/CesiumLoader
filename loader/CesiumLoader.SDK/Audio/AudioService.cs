@@ -250,13 +250,14 @@ namespace CesiumLoader.SDK.Audio
             SetVolume(channel, volume);
         }
 
-        /// <summary>从游戏设置中同步音量。</summary>
+        /// <summary>从游戏设置中同步音量（会立即失效缓存并刷新当前正在播放的自定义 BGM 音量）。</summary>
         public static void SyncVolumeFromGameSettings()
         {
-            // 自动触碰一次以触发缓存或初始化
             try
             {
+                GameAudioBridge.InvalidateVolumeCache();
                 _ = GameAudioBridge.GetGameMasterVolume();
+                SyncActiveBgmVolume();
             }
             catch { }
         }

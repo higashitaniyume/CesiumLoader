@@ -23,10 +23,13 @@ namespace CesiumLoader.SDK.Audio
     public static class AudioEvents
     {
         /// <summary>BGM 状态与音量同步检查间隔(毫秒)。</summary>
-        private const int BgmWatchIntervalMs = 150;
+        private const int BgmWatchIntervalMs = 250;
 
         /// <summary>BGM 同 bank 切歌淡入淡出步进间隔(毫秒)。</summary>
         private const int BgmFadeIntervalMs = 40;
+
+        /// <summary>常态下原版 Wwise BGM 静音压制巡检间隔(毫秒)；设置窗口打开期间每次 watch 立即压制。</summary>
+        private const int BgmMuteRefreshIntervalMs = 1000;
 
         /// <summary>Stage 音效挂钩巡检间隔(毫秒)。</summary>
         private const int StageHookIntervalMs = 1000;
@@ -190,6 +193,7 @@ namespace CesiumLoader.SDK.Audio
         {
             DateTime nextStageCheck = DateTime.MinValue;
             DateTime nextWatchCheck = DateTime.MinValue;
+            DateTime nextMuteRefresh = DateTime.MinValue;
             try
             {
                 while (!ModHost.IsQuitting)
@@ -208,8 +212,13 @@ namespace CesiumLoader.SDK.Audio
                         {
                             nextWatchCheck = now.AddMilliseconds(BgmWatchIntervalMs);
                             try { ProcessBgmWatch(); } catch { }
-                            // 覆盖生效期间把原版 BGM 音量持续压回静音（玩家可能刚在设置里改过音量）。
-                            try { AudioService.RefreshBgmMute(); } catch { }
+                            // 覆盖生效期间把原版 BGM 音量持续压回静音：
+                            // 设置窗口打开时每次 watch 立即压制，常态每 1000ms 压制一次以减少无效反射/Wwise 写入。
+                            if (AudioService.IsBgmOverrideActive && (now >= nextMuteRefresh || GameAudioBridge.IsSettingWindowOpen()))
+                            {
+                                nextMuteRefresh = now.AddMilliseconds(BgmMuteRefreshIntervalMs);
+                                try { AudioService.RefreshBgmMute(); } catch { }
+                            }
                             if (!AudioService.IsBgmFading)
                             {
                                 try { AudioService.SyncActiveBgmVolume(); } catch { }

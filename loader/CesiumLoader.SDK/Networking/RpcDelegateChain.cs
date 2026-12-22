@@ -54,6 +54,7 @@ namespace CesiumLoader.SDK.Networking
         private static readonly object CacheLock = new object();
         private static readonly Dictionary<Type, FieldInfo[]> DelegateFieldsCache = new Dictionary<Type, FieldInfo[]>();
         private static readonly Dictionary<Type, bool> ClosureTypeCache = new Dictionary<Type, bool>();
+        private static readonly Dictionary<Assembly, string> AssemblyShortNameCache = new Dictionary<Assembly, string>();
         private static readonly FieldInfo[] EmptyFields = new FieldInfo[0];
         private static readonly string[] EmptyStrings = new string[0];
 
@@ -137,6 +138,160 @@ namespace CesiumLoader.SDK.Networking
                 CycleAssemblies = state.CycleAssemblies.Count > 0 ? state.CycleAssemblies : (IReadOnlyList<string>)EmptyStrings,
                 InnermostGameHandler = state.InnermostGameHandler,
             };
+        }
+
+        /// <summary>
+        /// 供 <see cref="RpcCallbackGuardCore"/> 周期性巡检复用的轻量遍历上下文，
+        /// 在健康槽位（无环且未超深）上避免每次巡检分配报告与 5 个集合，同时保持与 <see cref="Inspect"/> 完全一致的闭环检测语义。
+        /// </summary>
+        internal sealed class FastInspectState
+        {
+            internal readonly List<Delegate> ActiveStack = new List<Delegate>(16);
+            internal Type RootDelegateType;
+            internal Assembly GameAssembly;
+            internal int MaxDepth;
+            internal bool HasCycle;
+            internal int MaxObservedDepth;
+            internal int InnermostGameDepth;
+            internal Delegate InnermostGameHandler;
+            internal int NodeBudget;
+
+            internal void Reset(Type rootDelegateType, Assembly gameAssembly, int maxDepth)
+            {
+                ActiveStack.Clear();
+                RootDelegateType = rootDelegateType;
+                GameAssembly = gameAssembly;
+                MaxDepth = maxDepth;
+                HasCycle = false;
+                MaxObservedDepth = 0;
+                InnermostGameDepth = 0;
+                InnermostGameHandler = null;
+                NodeBudget = MaxVisitedNodes;
+            }
+
+            internal void ClearReferences()
+            {
+                ActiveStack.Clear();
+                RootDelegateType = null;
+                GameAssembly = null;
+                InnermostGameHandler = null;
+            }
+        }
+
+        /// <summary>
+        /// 轻量巡检入口：执行与 <see cref="Inspect"/> 完全一致的委托/闭包图遍历与闭环/深度判定，
+        /// 但跳过程序集名列表与节点描述字符串构造，且复用 <paramref name="scratch"/> 消除常态巡检堆分配。
+        /// </summary>
+        internal static void InspectFast(
+            Delegate root,
+            Assembly gameAssembly,
+            int maxDepth,
+            FastInspectState scratch,
+            out bool hasCycle,
+            out int observedDepth,
+            out Delegate innermostGameHandler)
+        {
+            if (root == null)
+            {
+                hasCycle = false;
+                observedDepth = 0;
+                innermostGameHandler = null;
+                return;
+            }
+
+            if (maxDepth < 2) maxDepth = 2;
+            FastInspectState state = scratch ?? new FastInspectState();
+            state.Reset(root.GetType(), gameAssembly, maxDepth);
+            try
+            {
+                InspectFastCore(root, 1, state);
+                hasCycle = state.HasCycle;
+                observedDepth = state.MaxObservedDepth;
+                innermostGameHandler = state.InnermostGameHandler;
+            }
+            finally
+            {
+                state.ClearReferences();
+            }
+        }
+
+        private static void InspectFastCore(Delegate current, int depth, FastInspectState state)
+        {
+            if (current == null || state.NodeBudget <= 0 || state.HasCycle) return;
+
+            if (IndexOfDelegate(state.ActiveStack, current) >= 0)
+            {
+                state.HasCycle = true;
+                return;
+            }
+
+            if (depth > state.MaxObservedDepth)
+            {
+                state.MaxObservedDepth = depth;
+            }
+
+            if (depth > state.MaxDepth) return;
+
+            state.NodeBudget--;
+            state.ActiveStack.Add(current);
+            try
+            {
+                Delegate[] list;
+                try { list = current.GetInvocationList(); }
+                catch { list = new[] { current }; }
+
+                if (list == null || list.Length == 0) return;
+
+                for (int i = 0; i < list.Length && state.NodeBudget > 0 && !state.HasCycle; i++)
+                {
+                    Delegate item = list[i];
+                    if (item == null) continue;
+
+                    if (!ReferenceEquals(item, current) && IndexOfDelegate(state.ActiveStack, item) >= 0)
+                    {
+                        state.HasCycle = true;
+                        return;
+                    }
+
+                    if (IsGameDelegate(item, state.GameAssembly))
+                    {
+                        if (depth >= state.InnermostGameDepth)
+                        {
+                            state.InnermostGameDepth = depth;
+                            state.InnermostGameHandler = item;
+                        }
+                        continue;
+                    }
+
+                    object target = item.Target;
+                    if (target == null) continue;
+
+                    Type targetType = target.GetType();
+                    bool isClosure = IsCompilerGeneratedClosure(targetType);
+                    FieldInfo[] fields = GetDelegateCandidateFields(targetType);
+
+                    for (int j = 0; j < fields.Length && state.NodeBudget > 0 && !state.HasCycle; j++)
+                    {
+                        object value;
+                        try { value = fields[j].GetValue(target); }
+                        catch { continue; }
+
+                        if (!(value is Delegate nested)) continue;
+                        if (nested.GetType() != state.RootDelegateType) continue;
+
+                        if (!isClosure && (ReferenceEquals(nested, item) || DelegatesEqual(nested, item)))
+                        {
+                            continue;
+                        }
+
+                        InspectFastCore(nested, depth + 1, state);
+                    }
+                }
+            }
+            finally
+            {
+                state.ActiveStack.RemoveAt(state.ActiveStack.Count - 1);
+            }
         }
 
         private sealed class InspectState
@@ -430,17 +585,34 @@ namespace CesiumLoader.SDK.Networking
         private static string GetAssemblyShortName(Assembly asm)
         {
             if (asm == null) return "";
+            lock (CacheLock)
+            {
+                if (AssemblyShortNameCache.TryGetValue(asm, out string cached))
+                {
+                    return cached;
+                }
+            }
+
+            string shortName = "";
             try
             {
                 string full = asm.FullName;
-                if (string.IsNullOrEmpty(full)) return "";
-                int comma = full.IndexOf(',');
-                return comma > 0 ? full.Substring(0, comma).Trim() : full.Trim();
+                if (!string.IsNullOrEmpty(full))
+                {
+                    int comma = full.IndexOf(',');
+                    shortName = comma > 0 ? full.Substring(0, comma).Trim() : full.Trim();
+                }
             }
             catch
             {
-                return "";
+                shortName = "";
             }
+
+            lock (CacheLock)
+            {
+                AssemblyShortNameCache[asm] = shortName;
+            }
+            return shortName;
         }
 
         private static bool IsSystemAssembly(string asmName)
