@@ -526,4 +526,34 @@ public sealed class AutoThanksLifecycleTests
         Assert.False(secondCall.ShouldSkip(2));
         Assert.False(secondCall.ShouldSkip(3));
     }
+
+    [Fact]
+    public void IdleInBattleUiTickIsThrottledButActiveUiAndConfigChangesRunImmediately()
+    {
+        var f = new Fixture();
+        f.Update();
+        Assert.Single(f.InBattleUi.Ticks);
+
+        // Consecutive idle frames within 50ms skip redundant UI probing.
+        f.Update();
+        f.Update();
+        Assert.Single(f.InBattleUi.Ticks);
+
+        // When any in-battle UI is active, every frame ticks immediately.
+        f.InBattleUi.HasActiveUi = true;
+        f.Update();
+        f.Update();
+        Assert.Equal(3, f.InBattleUi.Ticks.Count);
+
+        // Returning to idle resumes throttling, while hot-reloading config resets the gate immediately.
+        f.InBattleUi.HasActiveUi = false;
+        f.Update();
+        int countAfterActiveExit = f.InBattleUi.Ticks.Count;
+        f.Update();
+        Assert.Equal(countAfterActiveExit, f.InBattleUi.Ticks.Count);
+
+        f.Configure("allowOpenProfileInEscMenu", false);
+        f.Update();
+        Assert.Equal(countAfterActiveExit + 1, f.InBattleUi.Ticks.Count);
+    }
 }

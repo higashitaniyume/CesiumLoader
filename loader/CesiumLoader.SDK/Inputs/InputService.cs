@@ -111,21 +111,30 @@ namespace CesiumLoader.SDK.Inputs
         public static bool IsKeyHeld(KeyCode key)
         {
             Interlocked.Increment(ref _queryCount);
-            return Safe(() => _backend.GetKey(key));
+            var backend = _backend;
+            if (backend == null) return false;
+            try { return backend.GetKey(key); }
+            catch (Exception e) { LogQueryError(e); return false; }
         }
 
         /// <summary>键是否在本帧按下(等价 IsKeyDown)。</summary>
         public static bool IsKeyPressed(KeyCode key)
         {
             Interlocked.Increment(ref _queryCount);
-            return Safe(() => _backend.GetKeyDown(key));
+            var backend = _backend;
+            if (backend == null) return false;
+            try { return backend.GetKeyDown(key); }
+            catch (Exception e) { LogQueryError(e); return false; }
         }
 
         /// <summary>键是否在本帧抬起(等价 IsKeyUp)。</summary>
         public static bool IsKeyReleased(KeyCode key)
         {
             Interlocked.Increment(ref _queryCount);
-            return Safe(() => _backend.GetKeyUp(key));
+            var backend = _backend;
+            if (backend == null) return false;
+            try { return backend.GetKeyUp(key); }
+            catch (Exception e) { LogQueryError(e); return false; }
         }
 
         /// <summary>键是否在本帧按下(别名, 对齐 Unity 命名)。</summary>
@@ -159,7 +168,10 @@ namespace CesiumLoader.SDK.Inputs
         public static float GetAxis(string axisName)
         {
             Interlocked.Increment(ref _queryCount);
-            return SafeF(() => _backend.GetAxis(axisName));
+            var backend = _backend;
+            if (backend == null) return 0f;
+            try { return backend.GetAxis(axisName); }
+            catch (Exception e) { LogQueryError(e); return 0f; }
         }
 
         /// <summary>键盘移动方向(X=Horizontal, Y=Vertical), 归一化到长度 ≤1。</summary>
@@ -186,8 +198,14 @@ namespace CesiumLoader.SDK.Inputs
             Interlocked.Increment(ref _queryCount);
 
             // 1) Unity 轴(鼠标被锁定时仍然可用, 这是最可靠的方式)
-            float mx = SafeF(() => _backend.GetAxis("Mouse X"));
-            float my = SafeF(() => _backend.GetAxis("Mouse Y"));
+            var backend = _backend;
+            float mx = 0f;
+            float my = 0f;
+            if (backend != null)
+            {
+                try { mx = backend.GetAxis("Mouse X"); } catch (Exception e) { LogQueryError(e); }
+                try { my = backend.GetAxis("Mouse Y"); } catch (Exception e) { LogQueryError(e); }
+            }
             if (Math.Abs(mx) > 0.0001f || Math.Abs(my) > 0.0001f) return new Vector2(mx, my);
 
             // 2) 后端光标位移回退(复合后端会自己挑可用的那个后端)
@@ -211,7 +229,10 @@ namespace CesiumLoader.SDK.Inputs
         public static float GetMouseScroll()
         {
             Interlocked.Increment(ref _queryCount);
-            return SafeF(() => _backend.GetMouseScrollDelta().y);
+            var backend = _backend;
+            if (backend == null) return 0f;
+            try { return backend.GetMouseScrollDelta().y; }
+            catch (Exception e) { LogQueryError(e); return 0f; }
         }
 
         /// <summary>鼠标屏幕坐标。</summary>
@@ -227,21 +248,30 @@ namespace CesiumLoader.SDK.Inputs
         public static bool IsMouseButtonHeld(int button)
         {
             Interlocked.Increment(ref _queryCount);
-            return Safe(() => _backend.GetMouseButton(button));
+            var backend = _backend;
+            if (backend == null) return false;
+            try { return backend.GetMouseButton(button); }
+            catch (Exception e) { LogQueryError(e); return false; }
         }
 
         /// <summary>鼠标键是否本帧按下。</summary>
         public static bool IsMouseButtonPressed(int button)
         {
             Interlocked.Increment(ref _queryCount);
-            return Safe(() => _backend.GetMouseButtonDown(button));
+            var backend = _backend;
+            if (backend == null) return false;
+            try { return backend.GetMouseButtonDown(button); }
+            catch (Exception e) { LogQueryError(e); return false; }
         }
 
         /// <summary>鼠标键是否本帧抬起。</summary>
         public static bool IsMouseButtonReleased(int button)
         {
             Interlocked.Increment(ref _queryCount);
-            return Safe(() => _backend.GetMouseButtonUp(button));
+            var backend = _backend;
+            if (backend == null) return false;
+            try { return backend.GetMouseButtonUp(button); }
+            catch (Exception e) { LogQueryError(e); return false; }
         }
 
         // =====================================================================
@@ -478,24 +508,9 @@ namespace CesiumLoader.SDK.Inputs
         // 内部
         // =====================================================================
 
-        private static bool Safe(Func<bool> query)
+        private static void LogQueryError(Exception e)
         {
-            try { return query(); }
-            catch (Exception e)
-            {
-                SdkLog.Debug("INPUT", "输入查询异常: " + e.Message);
-                return false;
-            }
-        }
-
-        private static float SafeF(Func<float> query)
-        {
-            try { return query(); }
-            catch (Exception e)
-            {
-                SdkLog.Debug("INPUT", "输入查询异常: " + e.Message);
-                return 0f;
-            }
+            SdkLog.Debug("INPUT", "输入查询异常: " + e.Message);
         }
 
         private static ModContext SafeCurrentContext()

@@ -275,6 +275,7 @@ namespace AutoThanksMod
 
     internal sealed class InBattleLikeControls
     {
+        internal bool HasActiveUi;
         internal int ResetCount;
         internal readonly List<(long Account, bool ShowLikeToggle, bool SkipMuted, bool SkipOffline, bool AllowOpenProfile)> Ticks = new();
         internal void Tick(

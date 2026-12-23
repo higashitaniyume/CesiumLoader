@@ -51,6 +51,16 @@ namespace PlayerBehaviorMod
         private volatile int _currentRound;
         private long _nextWarnTicks;
         private long _nextEntitySyncTicks;
+        private long _nextIdleEscUiTick;
+
+        // BuildMatchKey 标量缓存：避免高帧率下每帧拼接 RoomId:StartTime 字符串
+        private RoomInfo _cachedKeyRoom;
+        private long _cachedKeyRoomId;
+        private long _cachedKeyProtoStart;
+        private long _cachedKeyFallbackStart;
+        private long _cachedKeyChoiceStart;
+        private string _cachedMatchKey;
+        private bool _cachedHasReliableStartTime;
 
         // 回放帧级精确同步状态（支持任意前进/后退跳回合精准重建 + 单帧时间片防卡顿）
         private const long ReplayScanBudgetTicks = 10 * TimeSpan.TicksPerMillisecond;
@@ -66,7 +76,7 @@ namespace PlayerBehaviorMod
         private long _nextCacheSaveTicks;
 
         public override string Name => "玩家行为统计";
-        public override string Version => "1.1.2";
+        public override string Version => "1.1.3";
         public override string Author => "CesiumLoader";
         public override string Description => "在局内 Esc 界面与长按 Tab 悬浮窗提供玩家行为统计：支持出牌记录（含效果牌、战斗攻防牌、快速跟牌、对手战斗牌自动解析与效果预览）及本局玩家实时数据（有效/原始伤害、累计获得星币、转出/收到星币、击倒怪物与被击倒次数），支持正常对局、观战与回放。";
 
@@ -220,7 +230,11 @@ namespace PlayerBehaviorMod
                 }
 
                 long selfPlayerId = SafeGetSelfAccountId(gm);
-                _escUi.Tick(gm, uiMgr, selfPlayerId, _cardStore, _statsStore, _config, msg => Log.Info(msg));
+                if (_escUi.IsShowing || nowTicks >= _nextIdleEscUiTick)
+                {
+                    _nextIdleEscUiTick = nowTicks + 50 * TimeSpan.TicksPerMillisecond;
+                    _escUi.Tick(gm, uiMgr, selfPlayerId, _cardStore, _statsStore, _config, msg => Log.Info(msg));
+                }
                 _tabOverlay.Tick(gm, uiMgr, selfPlayerId, _currentRound, _statsStore, _config, _statsHoldKey);
             }
             catch (Exception e)
@@ -1036,7 +1050,7 @@ namespace PlayerBehaviorMod
             }
         }
 
-        private static string BuildMatchKey(RoomInfo room, out bool hasReliableStartTime)
+        private string BuildMatchKey(RoomInfo room, out bool hasReliableStartTime)
         {
             hasReliableStartTime = false;
             if (room == null) return string.Empty;
@@ -1046,7 +1060,27 @@ namespace PlayerBehaviorMod
                 long protoStart = room.info != null ? room.info.StartTime : 0;
                 long fallbackStart = room.StartTime;
                 long choiceStart = room.info != null ? room.info.ChoiceStartTime : 0;
-                return MatchStatsSnapshotCache.BuildMatchKey(id, protoStart, fallbackStart, choiceStart, out hasReliableStartTime);
+
+                if (ReferenceEquals(room, _cachedKeyRoom) &&
+                    id == _cachedKeyRoomId &&
+                    protoStart == _cachedKeyProtoStart &&
+                    fallbackStart == _cachedKeyFallbackStart &&
+                    choiceStart == _cachedKeyChoiceStart &&
+                    _cachedMatchKey != null)
+                {
+                    hasReliableStartTime = _cachedHasReliableStartTime;
+                    return _cachedMatchKey;
+                }
+
+                string key = MatchStatsSnapshotCache.BuildMatchKey(id, protoStart, fallbackStart, choiceStart, out hasReliableStartTime);
+                _cachedKeyRoom = room;
+                _cachedKeyRoomId = id;
+                _cachedKeyProtoStart = protoStart;
+                _cachedKeyFallbackStart = fallbackStart;
+                _cachedKeyChoiceStart = choiceStart;
+                _cachedMatchKey = key;
+                _cachedHasReliableStartTime = hasReliableStartTime;
+                return key;
             }
             catch
             {

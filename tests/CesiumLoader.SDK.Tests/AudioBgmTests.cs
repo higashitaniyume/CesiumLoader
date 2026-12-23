@@ -1,5 +1,9 @@
 using System;
+using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
+using System.Linq;
+using System.Threading;
 using CesiumLoader.SDK.Audio;
 using CesiumLoader.SDK.Mods;
 using Xunit;
@@ -623,6 +627,379 @@ namespace CesiumLoader.SDK.Tests
                 | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic;
             Assert.Null(typeof(AndroidAudioBackend).GetMethod("OnApplicationFocusChanged", flags));
             Assert.Null(typeof(AndroidAudioBackend).GetField("_pausedByFocusLoss", flags));
+        }
+
+        [Fact]
+        public void AndroidAudioBackend_PlayBgm_PrepareRunsOffMainThreadWithoutBlockingCaller()
+        {
+            var prepareEntered = new ManualResetEventSlim(false);
+            var releasePrepare = new ManualResetEventSlim(false);
+            var bgmStarted = new ManualResetEventSlim(false);
+            int callerThreadId = Thread.CurrentThread.ManagedThreadId;
+            int prepareThreadId = -1;
+            int startThreadId = -1;
+
+            var bridge = new FakeAndroidMediaPlayerBridge(supportsWorkerThread: true)
+            {
+                OnCall = (player, method, args) =>
+                {
+                    if (method == "prepare" && player.DataSource == "a.mp3")
+                    {
+                        prepareThreadId = Thread.CurrentThread.ManagedThreadId;
+                        prepareEntered.Set();
+                        releasePrepare.Wait(3000);
+                    }
+                    else if (method == "start" && player.DataSource == "a.mp3")
+                    {
+                        startThreadId = Thread.CurrentThread.ManagedThreadId;
+                        bgmStarted.Set();
+                    }
+                }
+            };
+
+            var backend = new AndroidAudioBackend(bridge, skipFileExistsCheckForTesting: true);
+            try
+            {
+                Assert.True(backend.UsesBackgroundWorker);
+
+                var sw = Stopwatch.StartNew();
+                backend.PlayBgm("a.mp3", loop: true, volume: 0.8f, fadeTime: 0f);
+                backend.PlayOneShot("sfx.wav", volume: 0.5f, channel: AudioChannel.Sfx);
+                sw.Stop();
+
+                Assert.True(sw.ElapsedMilliseconds < 250, "主线程调用 PlayBgm/PlayOneShot 不应被 prepare() 阻塞: " + sw.ElapsedMilliseconds + "ms");
+                Assert.True(prepareEntered.Wait(3000), "后台音频线程未进入 prepare()");
+                Assert.NotEqual(callerThreadId, prepareThreadId);
+                Assert.True(backend.IsBgmPlaying);
+
+                releasePrepare.Set();
+                Assert.True(bgmStarted.Wait(3000), "释放 prepare() 门闩后应启动播放");
+                Assert.Equal(prepareThreadId, startThreadId);
+                Assert.Equal(1, bridge.AttachCount);
+            }
+            finally
+            {
+                releasePrepare.Set();
+                backend.ShutdownForTesting();
+                prepareEntered.Dispose();
+                releasePrepare.Dispose();
+                bgmStarted.Dispose();
+            }
+
+            Assert.Equal(1, bridge.DetachCount);
+            Assert.True(bridge.ReleaseCount >= 1);
+        }
+
+        [Fact]
+        public void AndroidAudioBackend_SwitchOrStopDuringPrepare_PreventsStaleTrackFromStarting()
+        {
+            var aPrepareEntered = new ManualResetEventSlim(false);
+            var releaseAPrepare = new ManualResetEventSlim(false);
+            var bStarted = new ManualResetEventSlim(false);
+            var cPrepareEntered = new ManualResetEventSlim(false);
+            var releaseCPrepare = new ManualResetEventSlim(false);
+            var stopCompleted = new ManualResetEventSlim(false);
+
+            var bridge = new FakeAndroidMediaPlayerBridge(supportsWorkerThread: true)
+            {
+                OnCall = (player, method, args) =>
+                {
+                    if (method == "prepare" && player.DataSource == "a.mp3")
+                    {
+                        aPrepareEntered.Set();
+                        releaseAPrepare.Wait(3000);
+                    }
+                    else if (method == "start" && player.DataSource == "b.mp3")
+                    {
+                        bStarted.Set();
+                    }
+                    else if (method == "prepare" && player.DataSource == "c.mp3")
+                    {
+                        cPrepareEntered.Set();
+                        releaseCPrepare.Wait(3000);
+                    }
+                    else if (method == "stop" && player.DataSource == "c.mp3")
+                    {
+                        stopCompleted.Set();
+                    }
+                }
+            };
+
+            var backend = new AndroidAudioBackend(bridge, skipFileExistsCheckForTesting: true);
+            try
+            {
+                // 1. a.mp3 正在 prepare 时切歌到 b.mp3：a 绝不能抢先 start，最终只有 b 启动
+                backend.PlayBgm("a.mp3", loop: true, volume: 0.7f, fadeTime: 0f);
+                Assert.True(aPrepareEntered.Wait(3000));
+
+                backend.PlayBgm("b.mp3", loop: true, volume: 0.9f, fadeTime: 0f);
+                releaseAPrepare.Set();
+                Assert.True(bStarted.Wait(3000));
+
+                Assert.DoesNotContain(bridge.SnapshotCalls(), c => c.Method == "start" && c.DataSource == "a.mp3");
+                Assert.Contains(bridge.SnapshotCalls(), c => c.Method == "start" && c.DataSource == "b.mp3");
+
+                // 2. c.mp3 正在 prepare 时调用 StopBgm：c 绝不能在 prepare 返回后 start
+                backend.PlayBgm("c.mp3", loop: true, volume: 0.5f, fadeTime: 0f);
+                Assert.True(cPrepareEntered.Wait(3000));
+
+                backend.StopBgm(0f);
+                releaseCPrepare.Set();
+                Assert.True(stopCompleted.Wait(3000));
+
+                Assert.False(backend.IsBgmPlaying);
+                Assert.DoesNotContain(bridge.SnapshotCalls(), c => c.Method == "start" && c.DataSource == "c.mp3");
+            }
+            finally
+            {
+                releaseAPrepare.Set();
+                releaseCPrepare.Set();
+                backend.ShutdownForTesting();
+                aPrepareEntered.Dispose();
+                releaseAPrepare.Dispose();
+                bStarted.Dispose();
+                cPrepareEntered.Dispose();
+                releaseCPrepare.Dispose();
+                stopCompleted.Dispose();
+            }
+        }
+
+        [Fact]
+        public void AndroidAudioBackend_PushAndResumeBgm_PreservesSuspendedPlayerAndSkipsPauseOnPrepared()
+        {
+            int mapStartCount = 0;
+            var mapFirstStarted = new ManualResetEventSlim(false);
+            var battleStarted = new ManualResetEventSlim(false);
+            var mapResumed = new ManualResetEventSlim(false);
+            var xPrepareEntered = new ManualResetEventSlim(false);
+            var releaseXPrepare = new ManualResetEventSlim(false);
+            var yStarted = new ManualResetEventSlim(false);
+
+            var bridge = new FakeAndroidMediaPlayerBridge(supportsWorkerThread: true)
+            {
+                OnCall = (player, method, args) =>
+                {
+                    if (method == "start" && player.DataSource == "map.mp3")
+                    {
+                        int count = Interlocked.Increment(ref mapStartCount);
+                        if (count == 1) mapFirstStarted.Set();
+                        else if (count == 2) mapResumed.Set();
+                    }
+                    else if (method == "start" && player.DataSource == "battle.mp3")
+                    {
+                        battleStarted.Set();
+                    }
+                    else if (method == "prepare" && player.DataSource == "x.mp3")
+                    {
+                        xPrepareEntered.Set();
+                        releaseXPrepare.Wait(3000);
+                    }
+                    else if (method == "start" && player.DataSource == "y.mp3")
+                    {
+                        yStarted.Set();
+                    }
+                }
+            };
+
+            var backend = new AndroidAudioBackend(bridge, skipFileExistsCheckForTesting: true);
+            try
+            {
+                // 正常场景：map.mp3 播起 -> PushBgm(battle.mp3) 暂停 map -> ResumeOrPlayBgm(map.mp3) 续播（不再重新 prepare）
+                backend.PlayBgm("map.mp3", loop: true, volume: 0.8f, fadeTime: 0f);
+                Assert.True(mapFirstStarted.Wait(3000));
+
+                backend.PushBgm("battle.mp3", loop: true, volume: 0.9f, fadeTime: 0f);
+                Assert.True(battleStarted.Wait(3000));
+
+                backend.ResumeOrPlayBgm("map.mp3", loop: true, volume: 0.8f, fadeTime: 0f);
+                Assert.True(mapResumed.Wait(3000));
+
+                var calls = bridge.SnapshotCalls();
+                Assert.Equal(1, calls.Count(c => c.Method == "prepare" && c.DataSource == "map.mp3"));
+                Assert.Equal(1, calls.Count(c => c.Method == "pause" && c.DataSource == "map.mp3"));
+                Assert.Equal(2, calls.Count(c => c.Method == "start" && c.DataSource == "map.mp3"));
+
+                // 竞态场景：x.mp3 尚在 prepare 未 start 时立即 PushBgm(y.mp3)，挂起 x 时不应调 pause() 避免 MediaPlayer(-38)
+                backend.PlayBgm("x.mp3", loop: true, volume: 0.8f, fadeTime: 0f);
+                Assert.True(xPrepareEntered.Wait(3000));
+
+                backend.PushBgm("y.mp3", loop: true, volume: 0.8f, fadeTime: 0f);
+                releaseXPrepare.Set();
+                Assert.True(yStarted.Wait(3000));
+
+                calls = bridge.SnapshotCalls();
+                Assert.DoesNotContain(calls, c => c.Method == "start" && c.DataSource == "x.mp3");
+                Assert.DoesNotContain(calls, c => c.Method == "pause" && c.DataSource == "x.mp3");
+                Assert.Contains(calls, c => c.Method == "start" && c.DataSource == "y.mp3");
+            }
+            finally
+            {
+                releaseXPrepare.Set();
+                backend.ShutdownForTesting();
+                mapFirstStarted.Dispose();
+                battleStarted.Dispose();
+                mapResumed.Dispose();
+                xPrepareEntered.Dispose();
+                releaseXPrepare.Dispose();
+                yStarted.Dispose();
+            }
+        }
+
+        [Fact]
+        public void AndroidAudioBackend_SetActiveBgmVolume_AppliesLatestVolumeOnWorker()
+        {
+            var bgmStarted = new ManualResetEventSlim(false);
+            var targetVolumeApplied = new ManualResetEventSlim(false);
+
+            var bridge = new FakeAndroidMediaPlayerBridge(supportsWorkerThread: true)
+            {
+                OnCall = (player, method, args) =>
+                {
+                    if (method == "start" && player.DataSource == "bgm.mp3")
+                    {
+                        bgmStarted.Set();
+                    }
+                    else if (method == "setVolume" && player.DataSource == "bgm.mp3" && args != null && args.Length >= 1 && args[0] is float v && Math.Abs(v - 0.6f) < 0.005f)
+                    {
+                        targetVolumeApplied.Set();
+                    }
+                }
+            };
+
+            var backend = new AndroidAudioBackend(bridge, skipFileExistsCheckForTesting: true);
+            try
+            {
+                backend.PlayBgm("bgm.mp3", loop: true, volume: 1.0f, fadeTime: 0f);
+                Assert.True(bgmStarted.Wait(3000));
+
+                backend.SetActiveBgmVolume(0.2f);
+                backend.SetActiveBgmVolume(0.4f);
+                backend.SetActiveBgmVolume(0.6f);
+
+                Assert.True(targetVolumeApplied.Wait(3000), "最新目标音量应由后台线程生效");
+            }
+            finally
+            {
+                backend.ShutdownForTesting();
+                bgmStarted.Dispose();
+                targetVolumeApplied.Dispose();
+            }
+        }
+
+        [Fact]
+        public void AndroidAudioBackend_SyncFallback_WorksWhenWorkerUnsupported()
+        {
+            int callerThreadId = Thread.CurrentThread.ManagedThreadId;
+            var bridge = new FakeAndroidMediaPlayerBridge(supportsWorkerThread: false);
+            var backend = new AndroidAudioBackend(bridge, skipFileExistsCheckForTesting: true);
+
+            Assert.False(backend.UsesBackgroundWorker);
+
+            backend.PlayBgm("fallback.mp3", loop: true, volume: 0.75f, fadeTime: 0f);
+            backend.PushBgm("battle.mp3", loop: true, volume: 0.85f, fadeTime: 0f);
+            backend.ResumeOrPlayBgm("fallback.mp3", loop: true, volume: 0.75f, fadeTime: 0f);
+            backend.StopBgm(0f);
+
+            Assert.Equal(0, bridge.AttachCount);
+            Assert.Equal(0, bridge.DetachCount);
+            Assert.False(backend.IsBgmPlaying);
+
+            var calls = bridge.SnapshotCalls();
+            Assert.All(calls, c => Assert.Equal(callerThreadId, c.ThreadId));
+            Assert.Equal(1, calls.Count(c => c.Method == "prepare" && c.DataSource == "fallback.mp3"));
+            Assert.Equal(2, calls.Count(c => c.Method == "start" && c.DataSource == "fallback.mp3"));
+        }
+
+        private sealed class FakeAndroidMediaPlayer
+        {
+            public int Id;
+            public string DataSource;
+            public bool Released;
+        }
+
+        private readonly struct FakeBridgeCall
+        {
+            public readonly int PlayerId;
+            public readonly string DataSource;
+            public readonly string Method;
+            public readonly int ThreadId;
+
+            public FakeBridgeCall(int playerId, string dataSource, string method, int threadId)
+            {
+                PlayerId = playerId;
+                DataSource = dataSource;
+                Method = method;
+                ThreadId = threadId;
+            }
+        }
+
+        private sealed class FakeAndroidMediaPlayerBridge : IAndroidMediaPlayerBridge
+        {
+            private readonly object _gate = new object();
+            private readonly List<FakeBridgeCall> _calls = new List<FakeBridgeCall>();
+            private int _nextId;
+            public int AttachCount;
+            public int DetachCount;
+            public int ReleaseCount;
+            public Action<FakeAndroidMediaPlayer, string, object[]> OnCall;
+
+            public FakeAndroidMediaPlayerBridge(bool supportsWorkerThread)
+            {
+                SupportsWorkerThread = supportsWorkerThread;
+            }
+
+            public bool SupportsWorkerThread { get; }
+
+            public bool AttachCurrentThread()
+            {
+                Interlocked.Increment(ref AttachCount);
+                return true;
+            }
+
+            public void DetachCurrentThread()
+            {
+                Interlocked.Increment(ref DetachCount);
+            }
+
+            public object CreateMediaPlayer()
+            {
+                return new FakeAndroidMediaPlayer { Id = Interlocked.Increment(ref _nextId) };
+            }
+
+            public void Call(object player, string method, params object[] args)
+            {
+                var p = (FakeAndroidMediaPlayer)player;
+                if (method == "setDataSource" && args != null && args.Length > 0)
+                    p.DataSource = args[0] as string;
+                else if (method == "reset")
+                    p.DataSource = null;
+
+                lock (_gate)
+                {
+                    _calls.Add(new FakeBridgeCall(p.Id, p.DataSource, method, Thread.CurrentThread.ManagedThreadId));
+                }
+
+                OnCall?.Invoke(p, method, args);
+            }
+
+            public void ReleasePlayer(object player)
+            {
+                var p = (FakeAndroidMediaPlayer)player;
+                p.Released = true;
+                Interlocked.Increment(ref ReleaseCount);
+                lock (_gate)
+                {
+                    _calls.Add(new FakeBridgeCall(p.Id, p.DataSource, "release", Thread.CurrentThread.ManagedThreadId));
+                }
+            }
+
+            public List<FakeBridgeCall> SnapshotCalls()
+            {
+                lock (_gate)
+                {
+                    return new List<FakeBridgeCall>(_calls);
+                }
+            }
         }
     }
 }

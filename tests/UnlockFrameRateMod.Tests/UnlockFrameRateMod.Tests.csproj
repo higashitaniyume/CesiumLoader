@@ -34,6 +34,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Include="..\..\mods\UnlockFrameRateMod\FrameRateIndexCache.cs" Link="FrameRateIndexCache.cs" />
     <Compile Include="..\..\mods\UnlockFrameRateMod\FrameRateOptions.cs" Link="FrameRateOptions.cs" />
     <Compile Include="..\..\mods\UnlockFrameRateMod\FrameRateTable.cs" Link="FrameRateTable.cs" />
   </ItemGroup>

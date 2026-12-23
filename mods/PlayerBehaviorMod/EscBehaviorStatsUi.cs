@@ -264,6 +264,11 @@ namespace PlayerBehaviorMod
         private EventCallback1 _panelDragMoveCb;
         private EventCallback1 _panelDragEndCb;
 
+        internal bool IsShowing
+        {
+            get { return _escPanel != null && !_escPanel.isDisposed && _escPanel.visible; }
+        }
+
         internal void ResetSessionState(PlayerBehaviorConfig config)
         {
             _filterUserOverridden = false;

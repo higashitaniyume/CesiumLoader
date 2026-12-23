@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Text;
+using CesiumLoader.SDK;
 using CesiumLoader.SDK.Inputs;
 using CesiumLoader.SDK.UserInterface;
 using Core;
@@ -150,6 +151,23 @@ namespace PlayerBehaviorMod
                 return;
             }
 
+            // 移动端无物理 Tab 长按悬浮窗（玩家通过局内暂停/Esc 面板查看统计），空闲时直接跳过每帧按键与反射探测
+            if (MobilePlatform.IsMobile)
+            {
+                if (_root != null && !_root.isDisposed && (_root.visible || _animProgress > 0.001f))
+                {
+                    HideImmediate();
+                }
+                return;
+            }
+
+            bool wantVisible = ShouldShowNow(holdKey);
+            if (!wantVisible && (_root == null || _root.isDisposed || _animProgress <= 0.001f))
+            {
+                HideImmediate();
+                return;
+            }
+
             RoomInfo roomInfo = gm.room?.curRoomInfo;
             if (roomInfo != null && roomInfo.IsNovice())
             {
@@ -158,13 +176,6 @@ namespace PlayerBehaviorMod
             }
 
             if (IsEscMenuShowing(uiManager))
-            {
-                HideImmediate();
-                return;
-            }
-
-            bool wantVisible = ShouldShowNow(holdKey);
-            if (!wantVisible && (_root == null || _root.isDisposed || _animProgress <= 0.001f))
             {
                 HideImmediate();
                 return;
@@ -312,10 +323,12 @@ namespace PlayerBehaviorMod
 
         private static bool ShouldShowNow(KeyCode holdKey)
         {
+            // 先查目标键（常态 99.9% 帧为 false），短路掉后续的窗口焦点 ECall、FairyGUI 焦点及 Alt 键查询
+            if (!InputService.IsKeyHeld(holdKey)) return false;
             if (!IsAppFocusedSafe()) return false;
             if (FairyGuiHelper.IsAnyTextInputFocused()) return false;
             if (InputService.IsKeyHeld(KeyCode.LeftAlt) || InputService.IsKeyHeld(KeyCode.RightAlt)) return false;
-            return InputService.IsKeyHeld(holdKey);
+            return true;
         }
 
         private static bool IsAppFocusedSafe()

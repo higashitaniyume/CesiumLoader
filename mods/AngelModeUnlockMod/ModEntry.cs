@@ -69,7 +69,7 @@ namespace AngelModeUnlockMod
         private int _angelForcedCount;
 
         public override string Name { get { return "天使模式解锁"; } }
-        public override string Version { get { return "1.0.1"; } }
+        public override string Version { get { return "1.0.2"; } }
         public override string Author { get { return "CesiumLoader"; } }
         public override string Description
         {

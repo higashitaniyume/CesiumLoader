@@ -31,7 +31,7 @@ namespace ChatDurationMod
         private double _nextTick;
 
         public override string Name { get { return "消息停留时间"; } }
-        public override string Version { get { return "1.0.0"; } }
+        public override string Version { get { return "1.0.1"; } }
         public override string Author { get { return "CesiumLoader"; } }
         public override string Description
         {
@@ -70,17 +70,17 @@ namespace ChatDurationMod
         {
             if (!_settings.Enabled || !_durationApplied) return;
 
-            // 游戏登录或重载配置时可能重新填充 StaticGlobalData 缓存，每帧补一次抑制值。
+            double now = NowSeconds();
+            if (now < _nextTick) return;
+            _nextTick = now + TickIntervalSeconds;
+
+            // 游戏登录或重载配置时可能重新填充 StaticGlobalData 缓存，按节流周期补回抑制值。
             if (!ExpressionDurationOverride.Ensure())
             {
                 _durationApplied = false;
                 Log.Warn("游戏的消息停留配置已不可用，模组停止介入。");
                 return;
             }
-
-            double now = NowSeconds();
-            if (now < _nextTick) return;
-            _nextTick = now + TickIntervalSeconds;
 
             try
             {

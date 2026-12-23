@@ -30,10 +30,10 @@ namespace AngelModeUnlockMod
                 "Restore the settings switch: brings back the angel-mode row that the trimmed UI package hides in Settings → Features (detach it from the hidden group, restore visibility, and force the audit-page controller to the non-audit page). When off, only the two flag clears above apply.",
                 "設定画面のスイッチを復元：「設定 → 機能」で削減版UIパッケージに隠された天使モード行を再表示します（非表示グループから外し、表示・操作可能に戻し、審査ページのコントローラを通常ページへ）。オフにすると上の2つのフラグ解除のみ有効です。"));
             changed |= config.Describe("switchTitle", D(
-                "开关标题：仅在删减版包把标题文案抹空时使用，留空则按当前界面语言自动取（简中/繁中「天使模式」、英文 Angel Mode、日文 天使モード、韩文 엔젤 모드）。",
-                "開關標題：僅在精簡版包把標題文案抹空時使用，留空則依目前介面語言自動取（簡中/繁中「天使模式」、英文 Angel Mode、日文 天使モード、韓文 엔젤 모드）。",
-                "Switch label: used only when the trimmed package blanks the label; leave empty to pick by UI language (Chinese 天使模式, English Angel Mode, Japanese 天使モード, Korean 엔젤 모드).",
-                "スイッチのラベル：削減版パッケージでラベルが空の場合のみ使用。空欄ならUI言語に合わせて自動選択します（中国語「天使模式」、英語 Angel Mode、日本語 天使モード、韓国語 엔젤 모드）。"));
+                "开关标题：强制覆盖设置页该开关旁的文案；留空默认强制改为「主播模式」，填入自定义文本则强制显示该文本。",
+                "開關標題：強制覆蓋設定頁該開關旁的文案；留空預設強制改為「主播模式」，填入自訂文字則強制顯示該文字。",
+                "Switch label: forcibly overrides the label next to the settings switch; leave empty to force \"主播模式\", or enter custom text to force that label.",
+                "スイッチのラベル：設定画面のスイッチ横の文言を強制上書きします。空欄時はデフォルトで「主播模式」に強制変更され、任意の文字列を指定するとその文言になります。"));
             changed |= config.Describe("angelMode", D(
                 "强制固定天使模式：keep=不干预（用游戏内设置里的开关自由切换，推荐）；sfw=强制开启天使模式（和谐遮挡）；unsfw=强制关闭（显示原始立绘）。注意 sfw/unsfw 会持续压住游戏内开关。",
                 "強制固定天使模式：keep=不干預（用遊戲內設定裡的開關自由切換，推薦）；sfw=強制開啟天使模式（和諧遮擋）；unsfw=強制關閉（顯示原始立繪）。注意 sfw/unsfw 會持續壓住遊戲內開關。",

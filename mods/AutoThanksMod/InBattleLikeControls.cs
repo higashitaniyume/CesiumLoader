@@ -109,6 +109,13 @@ namespace AutoThanksMod
         private int _savedAccountSortingOrder;
         private bool _hasSavedAccountSortingOrder;
 
+        internal bool HasActiveUi =>
+            (_escPanel != null && !_escPanel.isDisposed && _escPanel.visible) ||
+            (_heroLikeBtn != null && _heroLikeBtn.Root != null && !_heroLikeBtn.Root.isDisposed && _heroLikeBtn.Root.visible) ||
+            _elevatedAccountWin != null ||
+            _profileRequestPending ||
+            DateTime.UtcNow <= _bringProfileFrontUntilUtc;
+
         internal void Tick(
             GameLogicManager gm,
             UIManager uiManager,

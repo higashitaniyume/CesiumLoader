@@ -20,12 +20,16 @@ namespace CesiumLoader.SDK.Inputs
     public sealed class UnityInputReflectionBackend : IInputBackend
     {
         private static readonly object _lock = new object();
-        private static bool _resolved;
+        private static volatile bool _resolved;
         private static Type _inputType;
         private static MethodInfo _getKey, _getKeyDown, _getKeyUp;
         private static MethodInfo _getAxis, _getAxisRaw;
         private static MethodInfo _getMouseButton, _getMouseButtonDown, _getMouseButtonUp;
         private static PropertyInfo _mousePosition, _mouseScrollDelta;
+        private static Func<KeyCode, bool> _getKeyDelegate, _getKeyDownDelegate, _getKeyUpDelegate;
+        private static Func<int, bool> _getMouseButtonDelegate, _getMouseButtonDownDelegate, _getMouseButtonUpDelegate;
+        private static Func<string, float> _getAxisDelegate;
+        [ThreadStatic] private static object[] _singleArgScratch;
         private float _lastMouseX, _lastMouseY;
         private bool _hasLastMouse;
 
@@ -45,46 +49,61 @@ namespace CesiumLoader.SDK.Inputs
         /// <summary>按键是否按住。</summary>
         public bool GetKey(KeyCode key)
         {
-            return InvokeBool(_getKey, key);
+            if (!_resolved) Resolve();
+            return InvokeBool(_getKeyDelegate, _getKey, key);
         }
 
         /// <summary>本帧按下。</summary>
         public bool GetKeyDown(KeyCode key)
         {
-            return InvokeBool(_getKeyDown, key);
+            if (!_resolved) Resolve();
+            return InvokeBool(_getKeyDownDelegate, _getKeyDown, key);
         }
 
         /// <summary>本帧抬起。</summary>
         public bool GetKeyUp(KeyCode key)
         {
-            return InvokeBool(_getKeyUp, key);
+            if (!_resolved) Resolve();
+            return InvokeBool(_getKeyUpDelegate, _getKeyUp, key);
         }
 
         /// <summary>鼠标键按住。</summary>
         public bool GetMouseButton(int button)
         {
-            return InvokeBoolInt(_getMouseButton, button);
+            if (!_resolved) Resolve();
+            return InvokeBoolInt(_getMouseButtonDelegate, _getMouseButton, button);
         }
 
         /// <summary>鼠标键按下。</summary>
         public bool GetMouseButtonDown(int button)
         {
-            return InvokeBoolInt(_getMouseButtonDown, button);
+            if (!_resolved) Resolve();
+            return InvokeBoolInt(_getMouseButtonDownDelegate, _getMouseButtonDown, button);
         }
 
         /// <summary>鼠标键抬起。</summary>
         public bool GetMouseButtonUp(int button)
         {
-            return InvokeBoolInt(_getMouseButtonUp, button);
+            if (!_resolved) Resolve();
+            return InvokeBoolInt(_getMouseButtonUpDelegate, _getMouseButtonUp, button);
         }
 
         /// <summary>读轴。</summary>
         public float GetAxis(string axisName)
         {
-            if (_getAxis == null || string.IsNullOrEmpty(axisName)) return 0f;
+            if (!_resolved) Resolve();
+            if (string.IsNullOrEmpty(axisName)) return 0f;
+            if (_getAxisDelegate != null)
+            {
+                try { return _getAxisDelegate(axisName); }
+                catch { return 0f; }
+            }
+            if (_getAxis == null) return 0f;
             try
             {
-                object value = _getAxis.Invoke(null, new object[] { axisName });
+                object[] args = _singleArgScratch ?? (_singleArgScratch = new object[1]);
+                args[0] = axisName;
+                object value = _getAxis.Invoke(null, args);
                 return value != null ? Convert.ToSingle(value) : 0f;
             }
             catch { return 0f; }
@@ -191,26 +210,59 @@ namespace CesiumLoader.SDK.Inputs
             _hasLastMouse = false;
         }
 
-        private bool InvokeBool(MethodInfo method, KeyCode key)
+        private bool InvokeBool(Func<KeyCode, bool> fastDelegate, MethodInfo method, KeyCode key)
         {
+            if (fastDelegate != null)
+            {
+                try { return fastDelegate(key); }
+                catch { return false; }
+            }
             if (method == null) return false;
             try
             {
-                object value = method.Invoke(null, new object[] { key });
+                object[] args = _singleArgScratch ?? (_singleArgScratch = new object[1]);
+                args[0] = key;
+                object value = method.Invoke(null, args);
                 return value is bool b && b;
             }
             catch { return false; }
         }
 
-        private bool InvokeBoolInt(MethodInfo method, int button)
+        private bool InvokeBoolInt(Func<int, bool> fastDelegate, MethodInfo method, int button)
         {
+            if (fastDelegate != null)
+            {
+                try { return fastDelegate(button); }
+                catch { return false; }
+            }
             if (method == null) return false;
             try
             {
-                object value = method.Invoke(null, new object[] { button });
+                object[] args = _singleArgScratch ?? (_singleArgScratch = new object[1]);
+                args[0] = button;
+                object value = method.Invoke(null, args);
                 return value is bool b && b;
             }
             catch { return false; }
+        }
+
+        private static MethodInfo FindStaticMethodByParam(Type type, string name, Type paramType)
+        {
+            if (type == null) return null;
+            try
+            {
+                var exact = type.GetMethod(name, BindingFlags.Public | BindingFlags.Static, null, new[] { paramType }, null);
+                if (exact != null) return exact;
+            }
+            catch { }
+            return RuntimeAssemblyService.FindMethod(type, name, 1);
+        }
+
+        private static TDelegate TryCreateStaticDelegate<TDelegate>(MethodInfo method) where TDelegate : class
+        {
+            if (method == null) return null;
+            try { return Delegate.CreateDelegate(typeof(TDelegate), method, throwOnBindFailure: false) as TDelegate; }
+            catch { return null; }
         }
 
         private static void Resolve()
@@ -223,21 +275,32 @@ namespace CesiumLoader.SDK.Inputs
                 _inputType = RuntimeAssemblyService.FindType("UnityEngine.Input");
                 if (_inputType != null)
                 {
-                    _getKey = RuntimeAssemblyService.FindMethod(_inputType, "GetKey", 1);
-                    _getKeyDown = RuntimeAssemblyService.FindMethod(_inputType, "GetKeyDown", 1);
-                    _getKeyUp = RuntimeAssemblyService.FindMethod(_inputType, "GetKeyUp", 1);
-                    _getAxis = RuntimeAssemblyService.FindMethod(_inputType, "GetAxis", 1);
-                    _getAxisRaw = RuntimeAssemblyService.FindMethod(_inputType, "GetAxisRaw", 1);
-                    _getMouseButton = RuntimeAssemblyService.FindMethod(_inputType, "GetMouseButton", 1);
-                    _getMouseButtonDown = RuntimeAssemblyService.FindMethod(_inputType, "GetMouseButtonDown", 1);
-                    _getMouseButtonUp = RuntimeAssemblyService.FindMethod(_inputType, "GetMouseButtonUp", 1);
+                    _getKey = FindStaticMethodByParam(_inputType, "GetKey", typeof(KeyCode));
+                    _getKeyDown = FindStaticMethodByParam(_inputType, "GetKeyDown", typeof(KeyCode));
+                    _getKeyUp = FindStaticMethodByParam(_inputType, "GetKeyUp", typeof(KeyCode));
+                    _getAxis = FindStaticMethodByParam(_inputType, "GetAxis", typeof(string));
+                    _getAxisRaw = FindStaticMethodByParam(_inputType, "GetAxisRaw", typeof(string));
+                    _getMouseButton = FindStaticMethodByParam(_inputType, "GetMouseButton", typeof(int));
+                    _getMouseButtonDown = FindStaticMethodByParam(_inputType, "GetMouseButtonDown", typeof(int));
+                    _getMouseButtonUp = FindStaticMethodByParam(_inputType, "GetMouseButtonUp", typeof(int));
                     _mousePosition = RuntimeAssemblyService.FindProperty(_inputType, "mousePosition");
                     _mouseScrollDelta = RuntimeAssemblyService.FindProperty(_inputType, "mouseScrollDelta");
+
+                    // 优先编译强类型静态委托，消除 144–240 FPS 下的高频反射 Invoke 与 KeyCode/int 装箱分配；
+                    // 若 HybridCLR 环境绑定失败则自动回退到复用的单元素参数数组 Invoke。
+                    _getKeyDelegate = TryCreateStaticDelegate<Func<KeyCode, bool>>(_getKey);
+                    _getKeyDownDelegate = TryCreateStaticDelegate<Func<KeyCode, bool>>(_getKeyDown);
+                    _getKeyUpDelegate = TryCreateStaticDelegate<Func<KeyCode, bool>>(_getKeyUp);
+                    _getAxisDelegate = TryCreateStaticDelegate<Func<string, float>>(_getAxis);
+                    _getMouseButtonDelegate = TryCreateStaticDelegate<Func<int, bool>>(_getMouseButton);
+                    _getMouseButtonDownDelegate = TryCreateStaticDelegate<Func<int, bool>>(_getMouseButtonDown);
+                    _getMouseButtonUpDelegate = TryCreateStaticDelegate<Func<int, bool>>(_getMouseButtonUp);
                 }
 
                 _resolved = true;
                 SdkLog.Debug("INPUT", "UnityEngine.Input 反射解析: 类型=" + (_inputType != null) +
                                       " GetKey=" + (_getKey != null) +
+                                      " FastDelegate=" + (_getKeyDelegate != null) +
                                       " GetAxis=" + (_getAxis != null));
             }
         }

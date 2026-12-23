@@ -40,7 +40,8 @@ namespace AngelModeUnlockMod
         private UISetting_Com_LiveMode _liveMode;
         private int _dumpStage = -1;
         private bool _groupDetached;
-        private bool _titleFixed;
+        private string _lastLoggedTitleFrom;
+        private string _lastLoggedTitleTo;
         private bool _missingToggleLogged;
         private int _lastForcedAuditIndex = int.MinValue;
         private bool _lastSelectedSync = true;
@@ -79,6 +80,14 @@ namespace AngelModeUnlockMod
                 return;
             }
 
+            bool showing = SafeShowing(window);
+            // 设置窗口创建后会被 UIManager 长期缓存在 _cachedSettingWindow 中；关闭后若已记录过创建快照，
+            // 直接早退，避免在 144–240 FPS 下持续每帧操作已隐藏的设置页控件。
+            if (!showing && ReferenceEquals(_window, window) && _dumpStage >= 0)
+            {
+                return;
+            }
+
             GComponent pane;
             try { pane = window.contentPane; } catch { pane = null; }
             UISettingWindow ui = pane as UISettingWindow;
@@ -109,9 +118,8 @@ namespace AngelModeUnlockMod
             // 分三级打点: 窗口刚创建 / 窗口显示 / 玩家切到「功能」页。
             // 行被藏起来可能发生在其中任一级(控制器在窗口显示时 Apply, 组在切页时 Apply),
             // 三次快照对比才能定位到底哪一步把它收起来。
-            bool showing = SafeShowing(window);
             int stage = 0;
-            if (liveMode.visible) stage = 2;
+            if (showing && liveMode.visible) stage = 2;
             else if (showing) stage = 1;
             if (stage > _dumpStage)
             {
@@ -120,7 +128,7 @@ namespace AngelModeUnlockMod
                     stage == 0 ? "窗口已创建" : (stage == 1 ? "窗口已显示" : "功能页已激活"));
             }
 
-            if (!restoreSwitch) return;
+            if (!showing || !restoreSwitch) return;
 
             ForceAuditPage(liveMode, auditMode);
             RestoreToggle(liveMode, switchTitle);
@@ -185,26 +193,10 @@ namespace AngelModeUnlockMod
             if (!toggle.touchable) toggle.touchable = true;
             if (toggle.grayed) toggle.grayed = false;
 
-            // 删减版包把这一行做成了「自由镜头」的翻版(连文案都照抄), 只说"标题为空"不够:
-            // 从隐藏组里摘出来之后统一改成天使模式, 否则设置页会出现两个一模一样的「自由镜头」。
-            if (!_titleFixed && (_groupDetached || IsBlank(SafeTitle(toggle))))
-            {
-                _titleFixed = true;
-                string desired = ResolveTitle(switchTitle);
-                string current = SafeTitle(toggle);
-                if (!string.Equals(current, desired, StringComparison.Ordinal))
-                {
-                    try
-                    {
-                        toggle.title = desired;
-                        _log.Info("天使模式开关标题 '" + (current ?? "") + "' → '" + desired + "'。");
-                    }
-                    catch (Exception e)
-                    {
-                        _log.Warn("修正开关标题失败: " + e.Message);
-                    }
-                }
-            }
+            // 无论渠道包是否把开关编进隐藏组或原本写着什么文案（如「自由镜头」「天使模式」等），
+            // 只要恢复开关生效就强制统一覆盖为目标文案（默认「主播模式」），并同步覆盖 selectedTitle
+            // 及内部文本节点，防止切换状态或切页刷新后被还原。
+            ForceToggleTitle(toggle, switchTitle);
 
             // 状态对齐走游戏自己的字段, 不额外发 RPC: selected 的 onChanged 是 SettingWindow.OnAdultSwitch,
             // 它只在 selected != GameSettings.angelMode 时才动, 先写字段就不会触发多余的一次同步。
@@ -269,34 +261,72 @@ namespace AngelModeUnlockMod
             }
         }
 
+        internal const string DefaultSwitchTitle = "主播模式";
+
+        private void ForceToggleTitle(UISetting_Com_Toggle toggle, string switchTitle)
+        {
+            string desired = ResolveTitle(switchTitle);
+            string currentTitle = SafeTitle(toggle);
+            string currentSelectedTitle = SafeSelectedTitle(toggle);
+            GTextField textField = SafeTextField(toggle);
+            string currentRendered = SafeText(textField);
+
+            bool needTitle = !string.Equals(currentTitle, desired, StringComparison.Ordinal);
+            bool needSelectedTitle = currentSelectedTitle != null
+                && !string.Equals(currentSelectedTitle, desired, StringComparison.Ordinal);
+            bool needRendered = textField != null
+                && !string.Equals(currentRendered, desired, StringComparison.Ordinal);
+
+            if (!needTitle && !needSelectedTitle && !needRendered)
+                return;
+
+            string before = !string.IsNullOrEmpty(currentRendered) ? currentRendered : (currentTitle ?? "");
+            try
+            {
+                if (needSelectedTitle) toggle.selectedTitle = desired;
+                if (needTitle || needRendered) toggle.title = desired;
+                if (textField != null && !string.Equals(SafeText(textField), desired, StringComparison.Ordinal))
+                    textField.text = desired;
+
+                if (!string.Equals(_lastLoggedTitleFrom, before, StringComparison.Ordinal)
+                    || !string.Equals(_lastLoggedTitleTo, desired, StringComparison.Ordinal))
+                {
+                    _lastLoggedTitleFrom = before;
+                    _lastLoggedTitleTo = desired;
+                    _log.Info("天使模式开关文案 '" + before + "' → '" + desired + "'。");
+                }
+            }
+            catch (Exception e)
+            {
+                _log.Warn("修正开关标题失败: " + e.Message);
+            }
+        }
+
         private static string SafeTitle(UISetting_Com_Toggle toggle)
         {
             try { return toggle.title; } catch { return null; }
         }
 
-        private static bool IsBlank(string text)
+        private static string SafeSelectedTitle(UISetting_Com_Toggle toggle)
         {
-            return text == null || text.Trim().Length == 0;
+            try { return toggle.selectedTitle; } catch { return null; }
         }
 
-        private static string ResolveTitle(string configured)
+        private static GTextField SafeTextField(UISetting_Com_Toggle toggle)
         {
-            if (!string.IsNullOrEmpty(configured)) return configured;
-            try
-            {
-                switch (GameSettings.GetLanguagesType())
-                {
-                    case LanguageType.TraditionalChinese: return "天使模式";
-                    case LanguageType.English: return "Angel Mode";
-                    case LanguageType.Japanese: return "天使モード";
-                    case LanguageType.Korean: return "엔젤 모드";
-                    default: return "天使模式";
-                }
-            }
-            catch
-            {
-                return "天使模式";
-            }
+            try { return toggle.GetTextField(); } catch { return null; }
+        }
+
+        private static string SafeText(GTextField textField)
+        {
+            if (textField == null) return null;
+            try { return textField.text; } catch { return null; }
+        }
+
+        internal static string ResolveTitle(string configured)
+        {
+            if (!string.IsNullOrWhiteSpace(configured)) return configured.Trim();
+            return DefaultSwitchTitle;
         }
 
         // ------------------------------------------------------------------
@@ -432,7 +462,8 @@ namespace AngelModeUnlockMod
             _liveMode = null;
             _dumpStage = -1;
             _groupDetached = false;
-            _titleFixed = false;
+            _lastLoggedTitleFrom = null;
+            _lastLoggedTitleTo = null;
             _selectedSyncAttempted = false;
             _rowObjects.Clear();
         }

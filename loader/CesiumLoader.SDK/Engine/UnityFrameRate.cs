@@ -37,6 +37,12 @@ namespace CesiumLoader.SDK.Engine
             get { return UnityCall.VSyncCount(); }
         }
 
+        /// <summary>当前显示器的实际刷新率(Hz); 不可用或无法探测时返回 0。</summary>
+        public static double DisplayRefreshRateHz
+        {
+            get { return UnityCall.DisplayRefreshRateHz(); }
+        }
+
         /// <summary>
         /// 设置目标帧率: <see cref="Unlimited"/> 或 1–<see cref="MaxCustom"/>。
         /// 超出范围返回 false 且不写入; Unity 不可用时也返回 false。
@@ -67,9 +73,15 @@ namespace CesiumLoader.SDK.Engine
         public static string Describe()
         {
             int target = Target;
-            return "targetFrameRate=" +
-                   (target < 0 ? "不限(" + target.ToString(CultureInfo.InvariantCulture) + ")" : target.ToString(CultureInfo.InvariantCulture)) +
-                   " vSyncCount=" + VSync.ToString(CultureInfo.InvariantCulture);
+            double displayHz = DisplayRefreshRateHz;
+            string text = "targetFrameRate=" +
+                          (target < 0 ? "不限(" + target.ToString(CultureInfo.InvariantCulture) + ")" : target.ToString(CultureInfo.InvariantCulture)) +
+                          " vSyncCount=" + VSync.ToString(CultureInfo.InvariantCulture);
+            if (displayHz > 0d)
+            {
+                text += " displayHz=" + displayHz.ToString("F1", CultureInfo.InvariantCulture);
+            }
+            return text;
         }
     }
 }

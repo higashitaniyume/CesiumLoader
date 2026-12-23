@@ -169,6 +169,22 @@ namespace CesiumLoader.SDK.Internals
         [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
         internal static void RawSetVSyncCount(int value) { QualitySettings.vSyncCount = value; }
 
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        internal static double RawMainWindowDisplayRefreshRateHz()
+        {
+            var rr = Screen.mainWindowDisplayInfo.refreshRate;
+            if (rr.denominator == 0) return 0d;
+            return (double)rr.numerator / rr.denominator;
+        }
+
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        internal static object RawCurrentResolutionBoxed() { return Screen.currentResolution; }
+
+        private static bool _resolutionRefreshResolved;
+        private static System.Reflection.PropertyInfo _resRefreshRatioProp;
+        private static System.Reflection.FieldInfo _resRefreshField;
+        private static System.Reflection.PropertyInfo _resLegacyRefreshProp;
+
         /// <summary>目标帧率; 不可用时 0。</summary>
         internal static int TargetFrameRate() { try { return RawTargetFrameRate(); } catch { return 0; } }
 
@@ -185,6 +201,73 @@ namespace CesiumLoader.SDK.Internals
         internal static bool SetVSyncCount(int value)
         {
             try { RawSetVSyncCount(value); return true; } catch { return false; }
+        }
+
+        /// <summary>
+        /// 当前显示刷新率(Hz); 不可用或被裁剪时返回 0。
+        /// 优先读 <c>Screen.mainWindowDisplayInfo.refreshRate</c>，回退反射读取 <c>Screen.currentResolution</c>
+        /// （IL2CPP 裁剪常会移除 <c>Resolution.refreshRateRatio</c>/<c>refreshRate</c> 属性仅保留私有字段 <c>m_RefreshRate</c>）。
+        /// </summary>
+        internal static double DisplayRefreshRateHz()
+        {
+            try
+            {
+                double hz = RawMainWindowDisplayRefreshRateHz();
+                if (hz > 1.0 && hz < 2000.0) return hz;
+            }
+            catch { }
+
+            try
+            {
+                object res = RawCurrentResolutionBoxed();
+                if (res == null) return 0d;
+
+                if (!_resolutionRefreshResolved)
+                {
+                    Type t = res.GetType();
+                    const System.Reflection.BindingFlags flags =
+                        System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+                    _resRefreshRatioProp = t.GetProperty("refreshRateRatio", flags);
+                    _resRefreshField = t.GetField("m_RefreshRate", flags);
+                    _resLegacyRefreshProp = t.GetProperty("refreshRate", flags);
+                    _resolutionRefreshResolved = true;
+                }
+
+                if (_resRefreshRatioProp != null)
+                {
+                    double hz = ExtractRefreshRateHz(_resRefreshRatioProp.GetValue(res, null));
+                    if (hz > 1.0 && hz < 2000.0) return hz;
+                }
+
+                if (_resRefreshField != null)
+                {
+                    double hz = ExtractRefreshRateHz(_resRefreshField.GetValue(res));
+                    if (hz > 1.0 && hz < 2000.0) return hz;
+                }
+
+                if (_resLegacyRefreshProp != null)
+                {
+                    object legacy = _resLegacyRefreshProp.GetValue(res, null);
+                    if (legacy is int ihz && ihz > 1 && ihz < 2000) return ihz;
+                    if (legacy is double dhz && dhz > 1.0 && dhz < 2000.0) return dhz;
+                }
+            }
+            catch { }
+
+            return 0d;
+        }
+
+        private static double ExtractRefreshRateHz(object raw)
+        {
+            if (raw == null) return 0d;
+            if (raw is RefreshRate rr)
+            {
+                return rr.denominator == 0 ? 0d : (double)rr.numerator / rr.denominator;
+            }
+            if (raw is int i) return i;
+            if (raw is float f) return f;
+            if (raw is double d) return d;
+            return 0d;
         }
 
         // =====================================================================

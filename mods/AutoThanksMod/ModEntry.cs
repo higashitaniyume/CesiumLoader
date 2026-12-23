@@ -26,18 +26,23 @@ namespace AutoThanksMod
             internal int Type;
         }
 
+        private const long IdleInBattleUiIntervalTicks = TimeSpan.TicksPerMillisecond * 50;
+
         private readonly object _gate = new object();
         private readonly Queue<Notice> _pending = new Queue<Notice>();
         private readonly ThanksPolicy _policy = new ThanksPolicy();
         private readonly SettlementLikes _likes = new SettlementLikes();
         private readonly LikeExclusionPolicy _exclusions = new LikeExclusionPolicy();
         private readonly InBattleLikeControls _inBattleUi = new InBattleLikeControls();
+        private Action<string> _logInfo;
+        private Action<string> _logWarn;
         private IDisposable _sayPhraseSub;
         private long _generation;
         private bool _acceptNotices;
         private RoomInfo _sessionRoom;
         private long _sessionAccount;
         private long _nextWarning;
+        private long _nextIdleInBattleUiTicks;
         private bool _enabled = true, _healing = true, _cards = true, _transfers = true;
         private int _cooldown = 2;
         private int _thankDelay = ThanksPolicy.DefaultDelayMilliseconds;
@@ -49,7 +54,7 @@ namespace AutoThanksMod
         private string _excludedPlayerIds = string.Empty;
 
         public override string Name { get { return "自动感谢"; } }
-        public override string Version { get { return "1.4.3"; } }
+        public override string Version { get { return "1.4.4"; } }
         public override string Author { get { return "CesiumLoader"; } }
         public override string Description { get { return "队友帮助后延迟发送感谢，游戏结束后按间隔自动点赞其他真人玩家（默认跳过结束前仍掉线/已屏蔽玩家），支持局内单人跳过与可选资料页入口。"; } }
 
@@ -136,17 +141,23 @@ namespace AutoThanksMod
                     _inBattleUi.Reset();
                     return;
                 }
-                _inBattleUi.Tick(
-                    gm,
-                    SimpleSingletonProvider<UIManager>.inst,
-                    accountId,
-                    _exclusions,
-                    _autoLike,
-                    _skipMutedPlayers,
-                    _skipOfflinePlayers,
-                    _allowOpenProfileInEscMenu,
-                    msg => Log.Info(msg),
-                    msg => Log.Warn(msg));
+                if (_inBattleUi.HasActiveUi || now >= _nextIdleInBattleUiTicks)
+                {
+                    if (_logInfo == null) _logInfo = msg => Log.Info(msg);
+                    if (_logWarn == null) _logWarn = msg => Log.Warn(msg);
+                    _inBattleUi.Tick(
+                        gm,
+                        SimpleSingletonProvider<UIManager>.inst,
+                        accountId,
+                        _exclusions,
+                        _autoLike,
+                        _skipMutedPlayers,
+                        _skipOfflinePlayers,
+                        _allowOpenProfileInEscMenu,
+                        _logInfo,
+                        _logWarn);
+                    _nextIdleInBattleUiTicks = _inBattleUi.HasActiveUi ? 0 : now + IdleInBattleUiIntervalTicks;
+                }
                 EnsureHooked();
                 Notice notice;
                 while (TryTakeReady(DateTime.UtcNow.Ticks, out notice))
@@ -212,6 +223,7 @@ namespace AutoThanksMod
             _allowOpenProfileInEscMenu = config?.GetBool("allowOpenProfileInEscMenu", true) ?? true;
             _excludedPlayerIds = config?.GetString("excludedPlayerIds", string.Empty) ?? string.Empty;
             _exclusions.SetConfigExcluded(_excludedPlayerIds);
+            _nextIdleInBattleUiTicks = 0;
         }
 
         private bool ShouldSkipLike(GameLogicManager gm, long playerId)
@@ -288,6 +300,7 @@ namespace AutoThanksMod
             _likes.Reset();
             _exclusions.ResetMatchSkips();
             _inBattleUi.Reset();
+            _nextIdleInBattleUiTicks = 0;
         }
 
         public override void OnUnload()

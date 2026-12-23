@@ -14,6 +14,7 @@ namespace CesiumLoader.SDK.Tests
         {
             Assert.Equal(0, UnityFrameRate.Target);
             Assert.Equal(0, UnityFrameRate.VSync);
+            Assert.Equal(0d, UnityFrameRate.DisplayRefreshRateHz);
         }
 
         [Fact]

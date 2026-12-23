@@ -1,10 +1,16 @@
 using System;
+using System.Globalization;
+using System.Reflection;
 using System.Text;
+using CesiumLoader.SDK;
 using CesiumLoader.SDK.Configuration;
 using CesiumLoader.SDK.Engine;
 using CesiumLoader.SDK.Logging;
 using CesiumLoader.SDK.Mods;
 using Core;
+using Tools;
+using UI;
+using UnityEngine.SceneManagement;
 
 namespace UnlockFrameRateMod
 {
@@ -41,16 +47,22 @@ namespace UnlockFrameRateMod
         private const long EnsureIntervalTicks = 20000000;   // 2 秒
         private const long EnforceIntervalTicks = 10000000;  // 1 秒
 
+        private static readonly FieldInfo CachedSettingWindowField =
+            typeof(UIManager).GetField("_cachedSettingWindow", BindingFlags.Instance | BindingFlags.NonPublic);
+
+        private readonly FrameRateIndexCache _indexCache = new FrameRateIndexCache();
         private ModConfig _config;
         private bool _enabled = true;
         private bool _settingsReady;
         private bool _loggedNotReady;
         private bool _loggedWriteFailure;
+        private int _lastLoggedHighRateTarget = int.MinValue;
+        private Signal<int> _hookedFrameRateSignal;
         private long _nextEnsureTicks;
         private long _nextEnforceTicks;
 
         public override string Name { get { return "帧率解锁"; } }
-        public override string Version { get { return "1.1.0"; } }
+        public override string Version { get { return "1.1.1"; } }
 
         // =====================================================================
         // 生命周期
@@ -70,6 +82,9 @@ namespace UnlockFrameRateMod
 
             Log.Info("配置: " + (_config != null ? (_config.Path ?? "(未知路径)") : "(不可用)"));
             Log.Info("目标: 在游戏内 设置→屏幕→帧率 列表追加 " + DescribeOptions());
+            Log.Info("当前显示状态: " + UnityFrameRate.Describe());
+
+            EnsureFrameRateSignalHooked();
 
             if (_enabled) TryEnsure("启动");
             else RemoveEntries("启动");
@@ -90,6 +105,7 @@ namespace UnlockFrameRateMod
                 if (now >= _nextEnsureTicks)
                 {
                     _nextEnsureTicks = now + EnsureIntervalTicks;
+                    EnsureFrameRateSignalHooked();
                     if (_enabled) TryEnsure("巡检");
                 }
 
@@ -107,10 +123,18 @@ namespace UnlockFrameRateMod
             }
         }
 
+        public override void OnSceneLoaded(Scene scene, LoadSceneMode mode)
+        {
+            EnsureFrameRateSignalHooked();
+            _indexCache.Invalidate();
+            _nextEnforceTicks = 0;
+        }
+
         public override void OnConfigChanged()
         {
             EnsureConfigDefaults();
             LoadConfig();
+            _indexCache.Invalidate();
 
             if (_enabled)
             {
@@ -121,6 +145,11 @@ namespace UnlockFrameRateMod
             {
                 RemoveEntries("配置");
             }
+        }
+
+        public override void OnUnload()
+        {
+            UnhookFrameRateSignal();
         }
 
         // =====================================================================
@@ -192,6 +221,7 @@ namespace UnlockFrameRateMod
         /// <summary>
         /// 选中的是本 mod 追加的条目时, 把它的值写进引擎。
         /// 游戏在启动时若还没看到追加条目, 会把越界的存档索引压回 120 —— 这里把它纠正回来。
+        /// 索引读取经由 <see cref="FrameRateIndexCache"/> 缓存，避免安卓端每秒触发主线程同步 ES3.Load 读盘。
         /// </summary>
         private void EnforceSelectedRate()
         {
@@ -201,10 +231,13 @@ namespace UnlockFrameRateMod
             if (settings == null) return;
 
             int index;
-            try { index = GameSettings.GetFramesIndex(); }
-            catch (Exception e)
+            if (!_indexCache.TryGetIndex(
+                DateTime.UtcNow.Ticks,
+                IsSettingWindowOpen(),
+                () => GameSettings.GetFramesIndex(),
+                out index,
+                e => Log.Warn("读取帧率设置失败: " + e.Message)))
             {
-                Log.Warn("读取帧率设置失败: " + e.Message);
                 return;
             }
 
@@ -219,12 +252,71 @@ namespace UnlockFrameRateMod
 
             if (UnityFrameRate.SetTarget(wanted))
             {
-                Log.Info("按游戏内选择应用帧率: " + FrameRateOptions.Describe(wanted));
+                double displayHz = UnityFrameRate.DisplayRefreshRateHz;
+                string suffix = displayHz > 0d
+                    ? " (屏幕刷新率 " + displayHz.ToString("F1", CultureInfo.InvariantCulture) + " Hz)"
+                    : string.Empty;
+                Log.Info("按游戏内选择应用帧率: " + FrameRateOptions.Describe(wanted) + suffix);
+
+                if (MobilePlatform.IsMobile &&
+                    displayHz > 0d &&
+                    (wanted == FrameRateOptions.Unlimited || wanted > displayHz + 1.0) &&
+                    _lastLoggedHighRateTarget != wanted)
+                {
+                    _lastLoggedHighRateTarget = wanted;
+                    Log.Info("移动端提示: 所选目标帧率(" + FrameRateOptions.Describe(wanted) +
+                             ")高于当前探测屏幕刷新率(" + displayHz.ToString("F1", CultureInfo.InvariantCulture) +
+                             " Hz)，实际呈现帧率受系统显示刷新率约束；如遇发热或掉帧可优先切回与屏幕匹配的档位。");
+                }
             }
             else if (!_loggedWriteFailure)
             {
                 _loggedWriteFailure = true;
                 Log.Warn("写入目标帧率失败: " + UnityFrameRate.Describe());
+            }
+        }
+
+        private void EnsureFrameRateSignalHooked()
+        {
+            try
+            {
+                Signal<int> signal = GameSettings.onFrameRateChanged;
+                if (signal == null || ReferenceEquals(signal, _hookedFrameRateSignal)) return;
+
+                UnhookFrameRateSignal();
+                signal.AddListener(OnGameFrameRateChanged);
+                _hookedFrameRateSignal = signal;
+            }
+            catch { }
+        }
+
+        private void UnhookFrameRateSignal()
+        {
+            Signal<int> signal = _hookedFrameRateSignal;
+            _hookedFrameRateSignal = null;
+            if (signal == null) return;
+            try { signal.RemoveListener(OnGameFrameRateChanged); }
+            catch { }
+        }
+
+        private void OnGameFrameRateChanged(int index)
+        {
+            _indexCache.UpdateFromEvent(index, DateTime.UtcNow.Ticks);
+            _nextEnforceTicks = 0;
+        }
+
+        private static bool IsSettingWindowOpen()
+        {
+            try
+            {
+                if (CachedSettingWindowField == null) return false;
+                if (!SimpleSingletonProvider<UIManager>.hasInstance) return false;
+                var win = CachedSettingWindowField.GetValue(SimpleSingletonProvider<UIManager>.inst) as SettingWindow;
+                return win != null && win.isShowing;
+            }
+            catch
+            {
+                return false;
             }
         }
 

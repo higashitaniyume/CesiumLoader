@@ -1,4 +1,5 @@
 using System;
+using CesiumLoader.SDK;
 using CesiumLoader.SDK.Configuration;
 using CesiumLoader.SDK.Gameplay;
 using CesiumLoader.SDK.Inputs;
@@ -51,7 +52,7 @@ namespace GameStallDetectorMod
 
         public override string Name => "游戏卡死监测";
 
-        public override string Version => "1.0.1";
+        public override string Version => "1.0.2";
 
         public override void OnInitialize()
         {
@@ -66,7 +67,9 @@ namespace GameStallDetectorMod
 
             Log.Info(string.Format(
                 "游戏卡死监测已就绪: enabled={0}, poll={1}ms, dumpKey={2}, captureAllLogs={3}, report={4}",
-                _enabled, _pollIntervalMs, _dumpKeyEnabled ? _dumpKey.ToString() : "(disabled)", _captureUnityAllLogs, _reportPath));
+                _enabled, _pollIntervalMs,
+                !_dumpKeyEnabled ? "(disabled)" : (MobilePlatform.IsMobile ? _dumpKey + "(mobile-skipped)" : _dumpKey.ToString()),
+                _captureUnityAllLogs, _reportPath));
         }
 
         public override void OnConfigChanged()
@@ -85,9 +88,10 @@ namespace GameStallDetectorMod
             try
             {
                 if (_dumpKeyEnabled &&
+                    !MobilePlatform.IsMobile &&
+                    InputService.IsKeyPressed(_dumpKey) &&
                     !UiService.ShouldBlockGameInput &&
-                    !FairyGuiHelper.IsAnyTextInputFocused() &&
-                    InputService.IsKeyPressed(_dumpKey))
+                    !FairyGuiHelper.IsAnyTextInputFocused())
                 {
                     DumpManualSnapshot();
                 }
