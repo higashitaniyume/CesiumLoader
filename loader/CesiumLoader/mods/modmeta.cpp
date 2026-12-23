@@ -4,6 +4,7 @@
 
 #include "config/jsonc.h"   // JSONC 读取(nlohmann/json 封装: 允许注释、剥离 BOM、失败不抛异常)
 
+#include <cctype>
 #include <fstream>
 #include <cstdlib>
 #include <cwchar>
@@ -147,6 +148,52 @@ int semver_compare(const std::string& a, const std::string& b)
     return 0;
 }
 
+std::string normalize_semver(const std::string& raw)
+{
+    size_t pos = 0;
+    while (pos < raw.size() && std::isspace(static_cast<unsigned char>(raw[pos]))) ++pos;
+    if (pos < raw.size() && (raw[pos] == 'v' || raw[pos] == 'V')) ++pos;
+
+    int parts[3] = { 0, 0, 0 };
+    int count = 0;
+    while (count < 3 && pos < raw.size())
+    {
+        if (!std::isdigit(static_cast<unsigned char>(raw[pos]))) break;
+        int val = 0;
+        while (pos < raw.size() && std::isdigit(static_cast<unsigned char>(raw[pos])))
+        {
+            if (val < 1000000) val = val * 10 + (raw[pos] - '0');
+            ++pos;
+        }
+        parts[count++] = val;
+        if (count < 3)
+        {
+            if (pos < raw.size() && raw[pos] == '.')
+                ++pos;
+            else
+                break;
+        }
+    }
+    if (count < 2) return "";
+    if (parts[0] == 0 && parts[1] == 0 && parts[2] == 0) return "";
+    return std::to_string(parts[0]) + "." + std::to_string(parts[1]) + "." + std::to_string(parts[2]);
+}
+
+std::string resolve_effective_sdk_version(
+    const std::string& config_sdk_version,
+    const std::string& loaded_sdk_dll_version,
+    const std::string& loader_version)
+{
+    const std::string norm_cfg = normalize_semver(config_sdk_version);
+    const std::string norm_dll = normalize_semver(loaded_sdk_dll_version);
+    const std::string norm_loader = normalize_semver(loader_version);
+    const std::string runtime_sdk = !norm_dll.empty() ? norm_dll : norm_loader;
+
+    if (norm_cfg.empty()) return runtime_sdk;
+    if (runtime_sdk.empty()) return norm_cfg;
+    return semver_compare(runtime_sdk, norm_cfg) > 0 ? runtime_sdk : norm_cfg;
+}
+
 std::map<std::string, ModMeta> read_mods_meta(const std::filesystem::path& mods_dir)
 {
     namespace fs = std::filesystem;
@@ -223,10 +270,17 @@ std::vector<std::string> sort_mods_by_deps(
     const std::vector<std::string>& dll_stems,
     const std::map<std::string, ModMeta>& metas,
     const std::string& sdk_version,
-    std::vector<std::string>* rejected_out)
+    std::vector<std::string>* rejected_out,
+    std::map<std::string, std::string>* reject_reasons_out)
 {
     std::vector<std::string> rejected;
     if (rejected_out) rejected_out->clear();
+    if (reject_reasons_out) reject_reasons_out->clear();
+
+    auto record_reason = [&](const std::string& id, const std::string& reason) {
+        if (reject_reasons_out && reject_reasons_out->find(id) == reject_reasons_out->end())
+            (*reject_reasons_out)[id] = reason;
+    };
 
     std::set<std::string> names(dll_stems.begin(), dll_stems.end());
     std::map<std::string, std::vector<std::string>> adj;
@@ -244,6 +298,7 @@ std::vector<std::string> sort_mods_by_deps(
             semver_compare(m.sdkVersion, sdk_version) > 0)
         {
             rejected.push_back(n);
+            record_reason(n, "requires SDK " + m.sdkVersion + " > current " + sdk_version);
             continue;
         }
 
@@ -253,6 +308,7 @@ std::vector<std::string> sort_mods_by_deps(
             if (names.count(dep.id) == 0)
             {
                 rejected.push_back(n);
+                record_reason(n, "missing dep " + dep.id);
                 depFailed = true;
                 break;
             }
@@ -262,6 +318,7 @@ std::vector<std::string> sort_mods_by_deps(
                 if (semver_compare(dit->second.version, dep.minVersion) < 0)
                 {
                     rejected.push_back(n);
+                    record_reason(n, "dep " + dep.id + " " + dit->second.version + " < " + dep.minVersion);
                     depFailed = true;
                     break;
                 }
@@ -308,13 +365,40 @@ std::vector<std::string> sort_mods_by_deps(
         std::sort(queue.begin(), queue.end());
     }
 
-    // 剩余未排序(循环依赖) → 拒绝
+    // 剩余未排序(依赖被拒或循环依赖) → 拒绝
+    // 先传播由第一阶段被拒项(SDK 版本/缺失依赖/依赖版本过低)引发的级联跳过, 绝不把真正的循环依赖误标为"依赖被跳过"。
+    std::set<std::string> skipped_upstream = rejected_set;
+    std::map<std::string, std::string> cascade_reason;
+    bool progressed = true;
+    while (progressed)
+    {
+        progressed = false;
+        for (auto& kv : indeg)
+        {
+            if (kv.second <= 0 || skipped_upstream.count(kv.first)) continue;
+            auto mit = metas.find(kv.first);
+            if (mit == metas.end() || !mit->second.hasSidecar) continue;
+            for (auto& dep : mit->second.deps)
+            {
+                if (skipped_upstream.count(dep.id))
+                {
+                    skipped_upstream.insert(kv.first);
+                    cascade_reason[kv.first] = "dep " + dep.id + " skipped";
+                    progressed = true;
+                    break;
+                }
+            }
+        }
+    }
     for (auto& kv : indeg)
     {
         if (kv.second > 0 && !rejected_set.count(kv.first))
         {
+            auto cit = cascade_reason.find(kv.first);
+            const std::string reason = (cit != cascade_reason.end()) ? cit->second : "circular dep";
             rejected_set.insert(kv.first);
             if (rejected_out) rejected_out->push_back(kv.first);
+            record_reason(kv.first, reason);
         }
     }
 

@@ -640,6 +640,7 @@ static DWORD boot_thread_impl()
     // (实测: "Serilog.Sinks.File.dll" 按文件名排在 "Serilog.dll" 之前 → 前者必然加载失败)。
     // 这里改成"多轮重试, 直到某一轮没有任何进展": 每轮把能加载的加载掉, 剩下的留到下一轮,
     // 这样任意命名与依赖深度的闭包都能正确加载, 同时失败项会被逐条报告出来。
+    std::string loaded_sdk_dll_version;
     std::error_code sdk_ec;
     if (fs::exists(sdk, sdk_ec) && !sdk_ec)
     {
@@ -668,6 +669,8 @@ static DWORD boot_thread_impl()
                 std::string err;
                 if (boot::load_assembly_bytes(domain, bytes, err))
                 {
+                    if (_wcsicmp(dll.filename().wstring().c_str(), L"CesiumLoader.SDK.dll") == 0)
+                        loaded_sdk_dll_version = utf8_from_wide(file_version(dll.wstring()).c_str());
                     log_line("[loader] SDK " + name + " loaded" + (round > 1 ? (" (round " + std::to_string(round) + ")") : ""));
                 }
                 else
@@ -685,6 +688,22 @@ static DWORD boot_thread_impl()
             std::string name = utf8_from_wide(dll.stem().wstring().c_str());
             auto it = last_error.find(name);
             log_line("[loader] SDK " + name + " load failed: " + (it == last_error.end() ? std::string("unknown") : it->second));
+        }
+    }
+
+    // 防止 doorstop_config.json 因部分更新/旧配置滞后停在过期 sdkVersion 而把新版内置 mod 全部误拒:
+    // 以实测加载的 CesiumLoader.SDK.dll 版本(不可读时退回加载器自身版本)作为运行期下限。
+    {
+        const std::string effective_sdk = cesium::resolve_effective_sdk_version(
+            cfg.sdkVersion, loaded_sdk_dll_version, cesium::config::LoaderConfig::loaderVersion);
+        if (!effective_sdk.empty() && effective_sdk != cfg.sdkVersion)
+        {
+            console_set_color(LOG_YELLOW);
+            log_line("[loader] doorstop_config.json sdkVersion (" + cfg.sdkVersion +
+                     ") is older than runtime SDK (" + effective_sdk + "); using " + effective_sdk);
+            console_set_color(LOG_DEFAULT);
+            cfg.sdkVersion = effective_sdk;
+            cesium::runtime::set_config(cfg);
         }
     }
 
@@ -726,7 +745,9 @@ static DWORD boot_thread_impl()
     std::vector<std::string> stems;
     for (auto& kv : mod_locs) stems.push_back(kv.first);
     std::vector<std::string> rejected;
-    std::vector<std::string> ordered = cesium::sort_mods_by_deps(stems, metas, cfg.sdkVersion, &rejected);
+    std::map<std::string, std::string> reject_reasons;
+    std::vector<std::string> ordered = cesium::sort_mods_by_deps(
+        stems, metas, cfg.sdkVersion, &rejected, &reject_reasons);
     // 报告已禁用(不加载)的 mod
     std::vector<std::string> disabled;
     for (auto& kv : mod_locs)
@@ -764,8 +785,8 @@ static DWORD boot_thread_impl()
     int name_w = text_width("mod");
     int ver_w = text_width("version");
     for (auto& n : to_load)  { name_w = (std::max)(name_w, text_width(n)); ver_w = (std::max)(ver_w, text_width(version_of(n))); }
-    for (auto& n : disabled) name_w = (std::max)(name_w, text_width(n));
-    for (auto& n : rejected) name_w = (std::max)(name_w, text_width(n));
+    for (auto& n : disabled) { name_w = (std::max)(name_w, text_width(n)); ver_w = (std::max)(ver_w, text_width(version_of(n))); }
+    for (auto& n : rejected) { name_w = (std::max)(name_w, text_width(n)); ver_w = (std::max)(ver_w, text_width(version_of(n))); }
     name_w += 2;
     ver_w += 2;
 
@@ -845,13 +866,19 @@ static DWORD boot_thread_impl()
     // 没加载的也进同一张表: 用户需要知道"哪些没加载、为什么", 而不是自己去数差集。
     for (auto& n : disabled)
     {
-        row("-", n, "-", "disabled", LOG_DIM);
-        statuses.push_back({ n, "-", "disabled", false, false });
+        const std::string ver = version_of(n);
+        row("-", n, ver, "disabled", LOG_DIM);
+        statuses.push_back({ n, ver, "disabled", false, false });
     }
     for (auto& n : rejected)
     {
-        row("-", n, "-", "skipped (missing dep / SDK version)", LOG_YELLOW);
-        statuses.push_back({ n, "-", "skipped (missing dep / SDK version)", true, false });
+        const std::string ver = version_of(n);
+        auto rit = reject_reasons.find(n);
+        const std::string result = (rit != reject_reasons.end() && !rit->second.empty())
+            ? ("skipped (" + rit->second + ")")
+            : "skipped (missing dep / SDK version)";
+        row("-", n, ver, result, LOG_YELLOW);
+        statuses.push_back({ n, ver, result, true, false });
     }
 
     // 报告已生成, 把同一份结论交给运行期快照(shell 的 mods 命令用)。

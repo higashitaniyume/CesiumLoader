@@ -103,9 +103,11 @@ int main()
         metas["NewMod"] = cesium::parse_sidecar(
             "{\"id\":\"NewMod\",\"version\":\"1.0.0\",\"sdkVersion\":\"3.0.0\"}");
         std::vector<std::string> rejected;
-        auto order = cesium::sort_mods_by_deps(stems, metas, "2.0.0", &rejected);
+        std::map<std::string, std::string> reasons;
+        auto order = cesium::sort_mods_by_deps(stems, metas, "2.0.0", &rejected, &reasons);
         check(order.empty(), "SDK 版本不符拒绝");
         check(rejected.size() == 1 && rejected[0] == "NewMod", "NewMod 被拒");
+        check(reasons["NewMod"] == "requires SDK 3.0.0 > current 2.0.0", "SDK 拒绝原因明确");
     }
     {
         // 依赖版本过低: B 要求 A>=2.0, 但 A 是 1.0 → B 拒绝

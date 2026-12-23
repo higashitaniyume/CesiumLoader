@@ -69,6 +69,20 @@ ModMeta parse_sidecar(const std::string& json);
 // SemVer 比较(只比较主.次.修订): a>b 返回 >0, 相等 0, a<b <0
 int semver_compare(const std::string& a, const std::string& b);
 
+// 从版本号字符串中提取标准三段 SemVer (major.minor.patch), 例如 "4.6.3+abc" / "4.6.3.0" / "v4.6.3" -> "4.6.3"。
+// 无法解析或全为 0.0.0 时返回空串。
+std::string normalize_semver(const std::string& raw);
+
+// 解析运行期实际生效的 SDK 版本:
+//   - 若已读取到磁盘上 CesiumLoader.SDK.dll 的有效版本, 以其作为运行期真实 SDK 版本;
+//     仅在 DLL 版本不可读时退回到加载器编译版本 loader_version;
+//   - 与 doorstop_config.json 中的 config_sdk_version 取较高者, 避免旧配置文件停在过期版本号
+//     导致新版内置 mod 被全部误拒(同时保留用户手工指定更高 SDK 版本的兼容能力)。
+std::string resolve_effective_sdk_version(
+    const std::string& config_sdk_version,
+    const std::string& loaded_sdk_dll_version,
+    const std::string& loader_version);
+
 // 从 mods 目录读取所有 mod 的元数据(读 {stem}.json)
 // mods_dir: 目录路径; 返回 map: stem → ModMeta(只含有 sidecar 的)
 std::map<std::string, ModMeta> read_mods_meta(const std::filesystem::path& mods_dir);
@@ -78,12 +92,14 @@ std::map<std::string, ModMeta> read_mods_meta(const std::filesystem::path& mods_
 //   metas:     有 sidecar 的元数据 map
 //   sdk_version: 加载器声明的当前 SDK 版本(空 = 不检查)
 //   rejected_out: 输出被拒的 mod 名(缺失依赖/版本不符/循环)
+//   reject_reasons_out: 可选输出每个被拒 mod 的具体原因(如 "requires SDK 4.4.0 > current 4.1.14")
 // 返回按依赖顺序排列的程序集名列表(被拒的排除)。确定性(同级按名字排序)。
 std::vector<std::string> sort_mods_by_deps(
     const std::vector<std::string>& dll_stems,
     const std::map<std::string, ModMeta>& metas,
     const std::string& sdk_version,
-    std::vector<std::string>* rejected_out = nullptr);
+    std::vector<std::string>* rejected_out = nullptr,
+    std::map<std::string, std::string>* reject_reasons_out = nullptr);
 
 } // namespace cesium
 
@@ -92,9 +108,11 @@ namespace cesium::mods
 using ::cesium::ModDep;
 using ::cesium::ModLoc;
 using ::cesium::ModMeta;
+using ::cesium::normalize_semver;
 using ::cesium::parse_sidecar;
 using ::cesium::read_mods_meta;
 using ::cesium::read_sidecar_text;
+using ::cesium::resolve_effective_sdk_version;
 using ::cesium::scan_mods_dir;
 using ::cesium::semver_compare;
 using ::cesium::sort_mods_by_deps;
