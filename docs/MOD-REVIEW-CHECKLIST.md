@@ -1,148 +1,183 @@
-# CesiumLoader 模组开发与审核准则
+# CesiumLoader 模组市场（forge.hiynet.com）模组开发、上传与审核准则
 
-本文是《吉星派对 / Astral Party》CesiumLoader 第三方模组的通用开发规范与审核标准，涵盖 UI/HUD、视效/材质、音频/媒体、数据统计、交互增强、联机工具等各类模组，适用于：
-
-- **模组开发者与 AI 编程助手**：编写、重构与自检模组时的工程准绳；
-- **模组审核者与 AI 审核助手**：审核源码仓库或分发压缩包（`.zip`）时的统一核查清单。
-
-> 静态红线由 `CesiumLoader.Analyzers` 与 `apcsm check` 自动拦截；安全性、生命周期完整性、资源管理、性能与领域逻辑按本文逐项核查。
+> **适用平台**：[CesiumLoader 模组市场](https://forge.hiynet.com/)（`forge.hiynet.com`）  
+> **在线准则页**：[https://forge.hiynet.com/guidelines](https://forge.hiynet.com/guidelines)（本文件与之保持同步）  
+> **适用范围**：所有上传至本站创意工坊的**功能模组（DLL）**、上传至[资源模组·皮肤中心](https://forge.hiynet.com/resources)的**资源模组**（卡面皮肤、角色皮肤、语音/音效包、RML 资源包、主页背景等），以及与之关联的标题、简介、标签、多图预览画廊、贴纸、更新日志和外部链接。  
+> **生效与运营信息**：运营方：`hiynet.com` ｜ 违规举报与侵权投诉邮箱：`admin@hiynet.com` ｜ 生效日期：`2026年12月23日`
 
 ---
 
-## 一、审核分级定义
+## 一、总则与合规依据
+
+为维护健康、安全、有序的社区创作环境，保障用户设备安全、联机体验与合法权益，凡在本站注册、开发、投稿、更新或分发模组及资源包的开发者与上传者，均须严格遵守中华人民共和国相关法律法规及本准则，包括但不限于：
+
+- [《中华人民共和国网络安全法》](https://www.cac.gov.cn/2025-12/29/c_1768735112911946.htm)
+- [《中华人民共和国数据安全法》](https://www.cac.gov.cn/2021-06/11/c_1624994566919140.htm) 与 [《网络数据安全管理条例》](https://www.cac.gov.cn/2024-09/30/c_1729384452307680.htm)
+- [《互联网信息服务管理办法》](https://xzfg.moj.gov.cn/front/law/detail?LawID=1756)
+- [《互联网信息服务深度合成管理规定》](https://www.mps.gov.cn/n6557558/c8797736/content.html)
+- [《中华人民共和国著作权法（2020年修正）》](https://ipc.court.gov.cn/zh-cn/news/view-6244.html) 与 [《信息网络传播权保护条例》](https://www.cac.gov.cn/2013-02/18/c_126468776.htm)
+
+上传者对所提交的全部文件及展示信息承担独立法律责任。平台有权依据本准则对投稿进行前置审核、反编译与静态安全复核、抽查下架及依法留存必要日志。
+
+---
+
+## 二、通用内容安全红线（绝对禁止）
+
+任何模组本体（含代码注释、内置文本/图片/音视频资源）及展示信息（标题、简介、标签、封面、预览图、贴纸）均**严禁**包含以下内容：
+
+1. **危害国家安全与政治敏感红线（零容忍）**
+   - 反对宪法所确定的基本原则，危害国家安全、泄露国家秘密、颠覆国家政权、破坏国家统一；
+   - 损害国家荣誉和利益，歪曲、丑化、亵渎、否定英雄烈士事迹和精神；
+   - 宣扬恐怖主义、极端主义、民族仇恨、民族歧视，或破坏国家宗教政策、宣扬邪教和封建迷信；
+   - 影射、恶搞或不当使用国家机关标志、涉政敏感人物、涉政历史事件或违禁政治符号。
+2. **违法犯罪与黑灰产**
+   - 涉及赌博、诈骗、毒品、违禁品交易、黑灰产引流或传授犯罪方法。
+3. **侵害他人合法权益与网络暴力**
+   - 散布谣言、侮辱、诽谤、恶意挂人、人肉搜索（“开盒”）、公开或变相泄露他人个人信息与隐私；
+   - 煽动群体对立、恶意引战或针对特定玩家/创作者的人身攻击。
+
+---
+
+## 三、功能模组（DLL）开发、安全与技术规范
+
+本节适用于基于 `CesiumLoader` / `CesiumLoader.SDK` 开发的各类功能模组（含 UI/HUD、视效/材质、音频/媒体、数据统计、交互增强、联机工具等）。
+
+### 3.1 代码安全、系统边界与权限声明
+
+- **严禁恶意代码（P0）**：禁止包含病毒、木马、勒索软件、挖矿脚本、键盘记录器、远程控制后门、账号/凭据窃取程序，或未经用户明确知情同意的进程注入与持久化驻留行为。
+- **严禁原生 P/Invoke 与越权读写（P0）**：禁止任意 `[DllImport]` / 原生 P/Invoke（热更程序集缺少 Managed2Native thunk）；除模组自身目录（`mods/<ModId>/`）及用户明确授权路径外，禁止静默扫描、读取、修改、加密或删除本地其他文件、系统设置、注册表或游戏核心可执行文件。
+- **禁止隐蔽外部载荷（P0）**：严禁在 DLL 或分发包中释放未声明的可执行文件（`.exe`、`.bat`、`.ps1` 等），或从远端动态拉取并执行未审核的代码/字节码。
+- **权限声明与最小权限原则（敏感权限 P0 / 普通权限 P1）**：`[assembly: ModManifest(..., Permissions = ...)]` 与 `<ModId>.json` 中的权限声明须与实际能力一致，仅申请必要权限。尽管加载器当前不对权限位做运行期门控，但漏报或隐瞒敏感权限（`GameActions`、`SpeedHack`、`ModifyGameState`、`Network`、`InterceptOutgoingRpc`）视为 P0 阻断项；漏报普通权限（`UI`、`Input`、`FileWrite`、`Camera` 等）视为 P1 重要项。
+
+### 3.2 网络通信与隐私合规（P0）
+
+依据[《网络安全法》](https://www.cac.gov.cn/2025-12/29/c_1768735112911946.htm)及[《网络数据安全管理条例》](https://www.cac.gov.cn/2024-09/30/c_1729384452307680.htm)：
+
+- **明示原则与关闭开关**：纯本地功能模组不得发起任何静默联网或遥测上报。确需联网的模组（如更新检查、拉取公开配置或社区协作），**必须**在简介中明确说明联网用途、目标域名及传输数据类型，并提供可关闭联网的开关。
+- **严禁采集敏感数据**：禁止读取、记录、展示或外传玩家登录凭据、Token、`account.auth`/`account.key`、房间观战码（`watchCode`）、设备唯一标识、好友列表、聊天记录或对局隐私数据。
+- **热更网络协议栈**：HTTP / HTTPS 请求必须使用 `UnityEngine.Networking.UnityWebRequest`（热更侧无可用托管 TLS 栈与 `ClientWebSocket`，禁止使用 `HttpClient`、`WebClient`、`HttpWebRequest`、`ClientWebSocket`）。
+- **后台线程退出安全**：自建后台线程必须覆写 `ModBase.OnUnload()` 置停止标志并关闭句柄/套接字，循环须定期经过可中断等待点（如 `Thread.Sleep`）并在卸载时做有界等待，防止退出游戏时阻塞 `il2cpp_shutdown()`。
+
+### 3.3 运行时、二进制 ABI 与 HybridCLR 兼容（P0）
+
+- **目标框架与签名兼容**：模组必须面向 `netstandard2.0` 编译；引用的游戏热更程序集（`AstralParty.Runtime`）、引擎模块（`UnityEngine.*`、`UniTask`、`Google.Protobuf.Runtime`）与 `CesiumLoader.SDK` 的类型及成员签名须与目标游戏版本兼容。
+- **禁止使用被 HybridCLR / AOT 裁剪的 API（`CESIUM001` / `CESIUM002`）**：
+  - 禁止被裁剪或不完整的 IO、同步与反射/BCL 成员：`FileStream`、`StreamReader`、`StreamWriter`、`FileInfo`、`DirectoryInfo`、`File.Open*`/`Create*`/`AppendText`/`Replace`、`System.Threading.Mutex`、`Assembly.Location`/`ManifestModule`/`CodeBase`/`EscapedCodeBase`/`GetExportedTypes()`、`AppDomain.CurrentDomain.BaseDirectory`、`AppContext.BaseDirectory`、多参 `Type.GetType` / `Assembly.GetType`、`DateTimeOffset.ToUnixTime*`、`ManualResetEventSlim.Wait`、`Volatile.Read/Write`、`Monitor.TryEnter`、`EventInfo.AddEventHandler/RemoveEventHandler`，以及移动端 AOT 裁剪的 `Decimal.op_Explicit(Decimal) -> Int32`。
+  - 安全替代：使用单参 `File.ReadAllText`/`WriteAllText`/`AppendAllText`/`ReadAllBytes`/`WriteAllBytes`、`CesiumLoader.SDK.IO.Path`（`SdkPath`）、`ModContext.Directory`、`RuntimeAssemblyService.FindType`、`DateTime.UtcNow.Ticks`。
+- **Unity 原生互操作隔离（`CESIUM004`）**：优先使用 SDK 安全封装服务（`CameraService`、`SceneService`、`InputService`、`UnityTime`、`UiService`、`WidgetService`、`FairyGuiHelper`、`AudioService` 等）。若直调 Unity ECall 且需要容错降级，须拆分到独立的 `[MethodImpl(MethodImplOptions.NoInlining)]` 方法，再由外层 `try/catch` 调用。
+- **目标平台声明准确**：依赖桌面端专属能力（如 Windows 窗口焦点、纯键盘热键且无触屏入口）的模组应将 `Platforms` 明确标注为 `ModPlatform.Windows`；声明支持 `android` 的模组须具备移动端可用的交互方式。
+
+### 3.4 游戏公平性、协议边界与多模组协作（P0 / P1）
+
+- **严禁破坏计算机信息系统（P0）**：禁止任何攻击、干扰、过载游戏服务器或其他玩家客户端的功能（如恶意刷包、炸房、断线攻击、绕过核心安全校验）。
+- **严禁损害其他玩家利益（P0）**：禁止任何以牺牲或损害其他玩家正常游戏体验、对局公平性、虚拟财产或账号安全为代价的功能设计（包括但不限于**减速器**、恶意干扰他人操作、强行踢人、恶意刷屏/骚扰、诱导他人账号受罚，或破坏他人对局与存档数据等）。
+- **严禁恶意作弊与付费破解（P0）**：联机 PVP / PVE 由服务器权威结算，禁止篡改网络协议、伪造非法上行请求、破坏多人联机公平性的恶性外挂，以及直接解锁或白嫖游戏官方加密付费内容的破解类模组。
+- **RPC 回调协作规范（`CESIUM003` P0 / `CESIUM006` P1）**：
+  - 禁止直接覆写 `GameEvents` 已接管的 20 个 `*ServerCallBackAsync` 回调槽位（`CESIUM003`，必然形成递归包装链导致栈溢出），必须订阅 `GameEvents` 提供的对应事件；
+  - 监听其他下行 `*S2CRPC.On*ServerCallBackAsync` 槽位时，须优先使用 `CesiumLoader.SDK.Networking.RpcCallbackHub.Subscribe` / `Intercept`（`CESIUM006`），避免与官方内置模组或其他模组互相抢占导致重复触发或栈溢出。
+- **风险透明提示**：涉及修改发包字段、拦截上行 RPC、解除客户端输入限制或存在较高账号风控概率的实验性模组，上传者须在简介显著位置标注风险提示，且平台保留视合规与风控情况拒绝上架或下架的权利。
+
+### 3.5 游戏状态、生命周期与资源内存管理（P0 / P1）
+
+- **启动门与单例初始化顺序（P1）**：`ModBase.Run(...)` 的 `delayMs` 为启动上限（默认 `30000`ms，游戏就绪即提前放行），禁止传入极短超时强行在引擎未就绪时初始化；访问延迟初始化的游戏单例（如 `SimpleSingletonProvider<T>`）前必须先检查 `.hasInstance`，禁止在启动早期或卸载期无意间构造悬空管理器。
+- **不破坏游戏原有对象与池化契约（P0）**：复用、借用或挂载到游戏内部对象池、UI 父容器、音频通道、渲染组件或资源管理器上的逻辑，必须严格遵守借还与释放约定（如经 `EffectManager` 借出的对象须调用 `ReleaseEffect()`）；不得随意向游戏原版 UI 父容器注入子节点干扰 `numChildren`/`GetChildAt` 索引或污染复用节点，不得修改共享实例持久状态后放回公共池。
+- **跨局与切场景可靠重置（P1）**：状态建立、重置与清理应由明确生命周期信号驱动（`ModBase.OnSceneLoaded` / `OnSceneUnloaded`、`GameEvents` 对局开始/结束事件等），禁止仅靠脆弱的 UI 节点启发式特征推断切局，避免同阵容连打、重连、观战或切模式时状态滞留。
+- **异常隔离与可降级（P0 / P1）**：任何模组回调、Hook 与异步任务须做好异常防护，不得因未捕获异常中断游戏主流程、协议分发链、动画协程或 UI 响应；外部条件不满足时优雅降级，不得刷屏报错或卡死交互。
+- **动态资源“谁创建、谁追踪、谁释放”（P0）**：动态创建的 Unity 原生资源（`Material`、`Texture2D`、`Mesh`、`RenderTexture`、`AudioClip`、`AssetBundle`）、常驻节点（`DontDestroyOnLoad`）、FairyGUI 独立窗口/组件、事件订阅、协程、定时器与文件/网络句柄，在替换、作废、切场景及 `ModBase.OnUnload()`（或 `ModContext.RegisterCleanup(...)`）时必须显式销毁/释放，禁止仅置 `null` 造成泄漏。
+- **引擎销毁语义与收敛保护（P0）**：注意 `Object.Destroy` 为帧末延迟生效，避免同帧删除后立即遍历同一子树误判；避免用静态字段长期强缓存随场景或 Addressables 卸载失效的引擎对象；所有重试、重抓与自愈逻辑必须设置最大次数或退避间隔，严禁“创建 → 判失效 → 销毁 → 立即重建”的无限死循环。
+
+### 3.6 线程安全、性能与交互体验（P1）
+
+- **线程模型清晰**：Unity 对象与 UI 操作必须在主线程执行；网络线程/后台线程回调（如 `GameEvents.RawAction`、工作线程）须经 `MainThread.Run` / `MainThread.Post` 切回主线程。`ModBase.OnLoad` / `OnInitialize` / `OnUpdate` / `OnLateUpdate` / `OnSceneLoaded` / `OnSceneUnloaded` / `OnConfigChanged` / `OnUnload` 本身已在主线程运行，禁止在其中每帧重复调用 `MainThread.Post`。
+- **事件驱动优先，控制主线程开销与 GC**：无每帧需求时不要覆写 `OnUpdate()`；确需轮询时合理降频。避免在高频路径递归遍历大型 UI/场景树、反复调用 `GetComponentsInChildren` 等数组分配接口、线性扫描大表或执行未缓存的反射查询；关闭调试模式时，调试日志拼装与诊断扫描须跳过，做到零额外开销。
+- **变速环境下的真实时间计时**：加载器变速会缩放 `Time.time`、`Time.unscaledTime`、`Stopwatch` 与 `Environment.TickCount`，`DateTime.Now` 受本地时区与校时影响。所有现实时间冷却、防抖、轮询间隔与超时判定一律使用 **`DateTime.UtcNow`**。
+- **UI 与输入友好**：响应自定义快捷键前须检查 `FairyGuiHelper.IsAnyTextInputFocused()`，防止玩家输入文本时误触；新增 UI 不应遮挡核心游戏按钮或抢占正常点击（非交互覆盖层须设 `touchable = false`），并适配不同分辨率与窗口比例。
+
+### 3.7 领域逻辑、配置热重载、可审计性与打包规范（P1 / P2）
+
+- **权威数据模型与边界处理（P1）**：识别玩家、座位、单位、卡牌与道具应以权威字段和枚举为准（如玩家 ID、`Slot`、`CharacterType` / `MonsterType`），避免依赖不稳定列表下标或本地化文本模糊匹配；正确处理手牌事件中的负数 `CardId`（未知掩码），联机逻辑不与 `SinglePlayer.*` 混用。
+- **配置热重载即时生效（P1）**：统一通过 `ModConfig`（落盘 `mods/<ModId>/config.json`）管理配置并覆写 `OnConfigChanged()`；关闭开关或调整参数时应及时清理/刷新当前效果与 UI，无需重启游戏。
+- **配置注释与键位命名（P1 / P2）**：推荐在 `[ModConfigDefaults]` 中使用 `cfg.SetDefault(key, value, ConfigDoc.Of(...))` 声明默认值与说明并同步到 `config.json` 的 `_comments`，**必须提供简体中文说明（`zh-Hans`）**（繁中/英/日可选）；快捷键类配置键名应以 `Key` 结尾（`CESIUM005`），便于配置界面识别为按键捕获控件。
+- **行为一致与标准术语（P2）**：模组实际行为与简介描述保持一致；面向玩家的文案统一采用游戏标准术语：`Gold` = **星币**、`Relic` = **筹码**、`Lv/SupLv` = **升星**。
+- **可审计性与开源鼓励（P0 / P2）**：严禁对提交的 DLL 进行高强度混淆、商业加壳或加密打包以规避安全审查；确因特殊原因需做轻度处理的，须向审核团队提供未混淆源码或构建说明以供核验。强烈鼓励附带公开源码仓库链接。
+- **元数据一致与分发包整洁（P1 / P2）**：`[assembly: ModManifest(...)]`、`<ModId>.json` sidecar、`ModBase` 元属性（`Name`/`Version`/`Author`/`Description`）以及压缩包顶层目录名和 `.dll` 文件名须保持完全一致；标准包结构为 `<ModId>/<ModId>.dll`、`<ModId>/<ModId>.json`，按需附带 `.pdb`、`config.json`、`README.md`、`data/`、`sounds/`；发布前清理未使用的遗留文件、调试探针、死代码并规范文件权限（建议 `0644`），建议挂载 `CesiumLoader.Analyzers` 并通过 `apcsm check` 预检。
+
+---
+
+## 四、资源模组（皮肤中心）专项规范
+
+本节适用于[资源模组·皮肤中心](https://forge.hiynet.com/resources)的卡面皮肤、角色皮肤、语音/音效包、RML 资源替换包、主页背景及多图画廊。
+
+### 4.1 视觉素材与预览图规范
+
+- **允许 NSFW 但须如实分级**：资源中心允许上传 NSFW（成人向）资源模组，但上传者**必须**在投稿时勾选“成人/NSFW 提示”分级标识，确保内容仅在对应筛选条件下展示；严禁未勾选标识即上传 NSFW 内容，或“封面常规、包内夹带未标注 NSFW 内容”的隐蔽上传行为。
+- **严守政治安全红线**：无论是否标记 NSFW，封面图、多图画廊及压缩包内的全部贴图/卡面/背景均须严格遵守第二章内容安全红线，绝对禁止包含任何政治敏感或颠覆国家政权元素。
+- **画质与适配说明**：建议清晰标注替换范围（如卡面张数、对应角色或场景）、分辨率及所需加载器/资源插件版本，禁止上传空白包、损坏包或与描述严重不符的欺诈资源。
+
+### 4.2 语音/音效与 AI 深度合成规范
+
+- **音频合规**：语音包与音效包不得包含涉政违禁内容、侮辱性人身攻击词汇或极度刺耳的恶意爆音（惊吓/损伤听力类音轨）；如包含 NSFW 音频内容，须正确勾选对应分级标识。
+- **AI 生成与声音权益**：依据[《互联网信息服务深度合成管理规定》](https://www.mps.gov.cn/n6557558/c8797736/content.html)及人格权保护相关规定：
+  - 使用生成式 AI 绘制立绘/卡面或合成语音的资源包，须在简介中**显著标识“含 AI 生成/合成内容”**；
+  - 严禁未经本人明确授权，使用 AI 克隆或拼接真实配音演员、主播、歌手、公众人物或其他自然人的声音与肖像。
+
+### 4.3 压缩包文件结构安全
+
+- 资源模组压缩包内**仅允许**包含标准媒体与资源配置类文件（如图片、音频、JSON/YAML 配置、RML/AssetBundle 资源等）。
+- 严禁在资源包中夹带 `.dll`、`.exe`、`.bat`、`.cmd`、`.vbs`、`.ps1`、`.sh` 等可执行脚本或二进制代码；若资源包依赖特定功能模组，须通过“前置依赖”说明引导用户单独获取。
+
+### 4.4 知识产权与二次创作规范
+
+依据[《中华人民共和国著作权法（2020年修正）》](https://ipc.court.gov.cn/zh-cn/news/view-6244.html)与[《信息网络传播权保护条例》](https://www.cac.gov.cn/2013-02/18/c_126468776.htm)：
+
+- **权属保证**：上传者须保证资源为本人原创，或已取得原作者/版权方的合法分发授权。
+- **严禁侵权搬运与盗用**：禁止未经授权直接搬运他人二创作品、商用付费素材包、付费图包/音声，或抹去原作者水印与署名信息。
+- **规范署名**：经授权的搬运、整合或二次创作，必须在简介中清晰注明原作者名称、原始出处链接及授权/许可范围。
+
+---
+
+## 五、投稿审核标准、分级标识与审核流程
+
+### 5.1 内容提示分级规范
+
+站内资源分级用于帮助用户按需筛选与规避风险，所有分级内容均须遵守第二章通用内容安全红线（尤其是政治安全红线）：
+
+| 分级标识 | 适用范围 | 规范要求 |
+| :--- | :--- | :--- |
+| **常规（全年龄）** | 绝大多数功能模组、常规卡面/角色皮肤、常规语音与背景 | 无强光刺激、无额外风控风险、不含 NSFW 内容 |
+| **含轻微提示内容** | 含高频闪烁特效（光敏提示）、暗黑画风或具一定账号风控风险的实验性模组 | 须在简介首行写明具体提示原因 |
+| **成人 / NSFW 提示** | 仅限资源模组·皮肤中心内的 NSFW 视觉或音频资源 | 投稿时**必须**强制勾选此标签，严禁漏标或以常规内容伪装；且绝对不得包含政治敏感等第二章违禁内容 |
+
+### 5.2 功能模组审核分级定义
 
 | 等级 | 含义 | 处理结论 |
-| --- | --- | --- |
-| **P0 阻断项** | 安全/隐私违规、必然崩溃/卡死/无限重试死循环、破坏游戏对象池或核心状态、原生/常驻资源持续泄漏、二进制 ABI 不兼容 | **不予通过**，必须修复后重提 |
-| **P1 重要问题** | 启动/切场竞态、跨局状态污染、配置热重载无效、数据语义错位、明显的主线程性能或 GC 抖动、交互冲突 | **强烈建议修复**，高概率引发异常或严重影响体验 |
-| **P2 规范建议** | 元数据/版本号不一致、计时或术语不规范、调试死代码未清理、可维护性与可观测性欠佳 | **建议整改**，不影响基本运行但应保持整洁 |
+| :--- | :--- | :--- |
+| **P0 阻断项** | 安全/隐私违规、隐瞒敏感权限、恶意混淆无法审计、必然崩溃/卡死/死循环、破坏游戏对象池或核心状态、原生/常驻资源持续泄漏、非 `netstandard2.0` 或命中 HybridCLR/RPC 阻断红线（`CESIUM001`–`003`） | **暂不通过**，必须修复后重提 |
+| **P1 重要问题** | 启动/切场竞态、跨局状态污染、配置热重载无效、变速计时未用 `DateTime.UtcNow`、热键未检输入框焦点、数据语义错位、明显主线程性能或 GC 抖动、普通权限/平台声明偏差、未接入 `RpcCallbackHub`（`CESIUM006`） | **有条件通过 / 强烈建议修复**，高概率引发异常或严重影响体验 |
+| **P2 规范建议** | 元数据/版本号微差、术语不规范、调试死代码或冗余文件未清理、可维护性与可观测性欠佳 | **建议整改**，不影响基本运行但应保持整洁 |
 
----
+### 5.3 分类审核对照表
 
-## 二、安全与合规（P0）
+| 审核维度 | 功能模组（DLL） | 资源模组（皮肤/语音/RML/背景） |
+| :--- | :--- | :--- |
+| **必填元数据** | 模组名称、版本号、适配 SDK 版本、支持平台、权限声明、功能说明、分类标签、联网与风险声明 | 资源名称、版本号、资源类型、替换范围说明、预览图（视觉类）、分级标识（含 NSFW）、原创/授权及 AI 标识声明 |
+| **核心审查重点** | 包结构与元数据一致、反编译与 PE 元数据审计（`netstandard2.0`、`CESIUM001`–`006`、网络/IO/反射/权限）、生命周期与资源释放、性能与热重载、公平性与系统安全边界 | 预览图与包内全量抽检（严查涉政违禁）、NSFW 分级准确性、音频内容核查、包内禁含可执行文件、版权署名核验 |
+| **不予通过情形** | 含恶意行为、未披露联网、窃取敏感凭据、强混淆无法审计、存在 P0 阻断项、破坏服务端或恶性外挂、含减速器等损害其他玩家利益功能、违反通用红线 | 含政治敏感等违禁元素、未按规范标记 NSFW 分级、未授权搬运商用或他人作品、夹带可执行文件、未授权 AI 克隆真人声音 |
 
-1. **网络行为透明与隐私保护**
-   - 禁止未向用户明确说明的网络外联、遥测上报、远程拉取或动态执行未审计代码。
-   - 禁止读取、记录、展示或外传玩家凭据、登录 Token、`account.auth`/`account.key`、房间观战码（`watchCode`）等任何敏感数据。
-2. **系统边界与执行安全**
-   - 禁止任意 `[DllImport]` / 原生 P/Invoke（热更程序集缺少 Managed2Native thunk）。
-   - 禁止越权读写模组目录及用户明确授权路径之外的本地文件，禁止修改系统设置、注册表或游戏核心可执行文件。
-3. **联机公平性与协议边界**
-   - 联机 PVP / PVE 由服务器权威结算，禁止篡改网络协议、伪造非法上行请求或破坏游戏公平性。
-   - 禁止直接覆写 `GameEvents` 已接管的 `*ServerCallBackAsync` 回调槽位（`CESIUM003`，会导致递归包装链与栈溢出）。
-4. **最小权限原则**
-   - `[assembly: ModManifest(..., Permissions = ...)]` 与 `<ModId>.json` 中的权限声明须与实际行为一致，仅申请必要权限。
+### 5.4 功能模组标准审核流程与输出模板
 
----
+审核团队与 AI 审核助手审核功能模组（源码或分发 `.zip`）时，统一按以下流程执行：
 
-## 三、运行时与二进制兼容性（P0）
-
-1. **框架与版本 ABI 一致**
-   - 模组必须面向 `netstandard2.0` 编译。
-   - 模组引用的游戏热更程序集（`AstralParty.Runtime`）、引擎模块（`UnityEngine.*`、`UniTask`、`Google.Protobuf.Runtime`）与 `CesiumLoader.SDK` 的类型及成员签名须与目标游戏版本兼容。
-2. **禁止使用被 HybridCLR AOT 裁剪的 API（`CESIUM001` / `CESIUM002`）**
-   - 禁止被裁剪的 IO 与反射/BCL 成员：`FileStream`、`StreamReader`、`StreamWriter`、`FileInfo`、`DirectoryInfo`、`File.Open*/Create*/AppendText`、`Assembly.Location`/`ManifestModule`/`CodeBase`/`EscapedCodeBase`/`GetExportedTypes()`、`AppDomain.CurrentDomain.BaseDirectory`、`AppContext.BaseDirectory`、多参 `Type.GetType` / `Assembly.GetType`、`DateTimeOffset.ToUnixTime*`、`ManualResetEventSlim.Wait`、`Volatile.Read/Write`、`Monitor.TryEnter`、`EventInfo.AddEventHandler/RemoveEventHandler` 等。
-   - 安全替代：使用 `File.ReadAllText`/`WriteAllText`/`AppendAllText`/`ReadAllBytes`、`CesiumLoader.SDK.IO.Path`（`SdkPath`）、`ModContext.Directory`、`RuntimeAssemblyService.FindType`、`DateTime.UtcNow.Ticks`。
-3. **Unity 原生互操作隔离（`CESIUM004`）**
-   - 优先使用 SDK 提供的安全封装服务（`CameraService`、`SceneService`、`InputService`、`EngineTime`、`UiService`、`WidgetService`、`FairyGuiHelper`、`AudioService` 等）。
-   - 若直调 Unity ECall 且需要容错降级，须拆分到独立的 `[MethodImpl(MethodImplOptions.NoInlining)]` 方法，再由外层 `try/catch` 调用。
-4. **网络协议栈与后台线程退出安全**
-   - HTTP / HTTPS 请求必须使用 `UnityEngine.Networking.UnityWebRequest`（热更侧无可用托管 TLS 栈与 `ClientWebSocket`）。
-   - 自建后台线程必须覆写 `ModBase.OnUnload()` 置停止标志并关闭句柄/套接字，且循环须定期经过可中断等待点（如 `Thread.Sleep`），防止退出游戏时阻塞 `il2cpp_shutdown()`。
-5. **目标平台声明准确**
-   - 依赖桌面端专属能力（如 Windows 窗口焦点、桌面热键等）的模组应将 `Platforms` 明确标注为 `ModPlatform.Windows`。
-
----
-
-## 四、游戏状态与生命周期完整性（P0 / P1）
-
-1. **尊重启动门与管理器初始化顺序（P1）**
-   - `ModBase.Run(...)` 的 `delayMs` 是启动上限（默认 `30000`ms，游戏就绪即提前放行），禁止传入极短超时强行在引擎/管理器未就绪时初始化。
-   - 访问延迟初始化的游戏单例（如 `SimpleSingletonProvider<T>`）前应先检查就绪状态（如 `.hasInstance`），禁止在游戏启动早期或场景卸载期无意间触发 `new T()` 提前或重新构造悬空管理器。
-2. **不破坏游戏原有对象与池化契约（P0）**
-   - 凡复用、借用或挂载到游戏内部对象池、UI 节点、音频通道、渲染组件或资源管理器上的逻辑，必须严格遵守游戏原有的借还与释放约定（例如通过 `EffectManager` 借出的对象须调用 `ReleaseEffect()` 而非绕过清理直接硬 `Stop`，否则可能残留计时器并触发对象池校验异常）。
-   - 不得修改共享资源/池内实例的持久状态后将其放回公共池污染游戏原版流程，不得在无关位置或无关时机触发带音效/视效的副作用。
-3. **跨局与场景切换必须可靠重置（P1）**
-   - 状态建立、重置与清理应以明确的生命周期信号驱动（`ModBase.OnSceneLoaded` / `OnSceneUnloaded`、`GameEvents` 对局开始/结束事件等），禁止仅靠脆弱的启发式特征（如节点名列表变化）推断切局，避免同阵容连打、断线重连、观战或模式切换时状态滞留。
-4. **异常隔离与可降级（P0 / P1）**
-   - 任何模组回调、Hook 与异步任务都应做好异常防护，绝不可让未捕获异常中断游戏主流程、网络包分发链、动画协程或 UI 响应。
-   - 外部条件不满足或资源缺失时应优雅降级，不得刷屏报错或卡死交互。
-
----
-
-## 五、资源与内存管理（P0）
-
-1. **动态资源“谁创建、谁追踪、谁释放”**
-   - 动态创建的 Unity 原生资源（如 `Material`、`Texture2D`、`Mesh`、`RenderTexture`、`AudioClip`、`AssetBundle`）不会随 `GameObject` 销毁而自动释放；常驻节点（`DontDestroyOnLoad`）、FairyGUI 独立窗口/组件、事件订阅、协程、定时器与网络/文件句柄同样需要完整生命周期管理。
-   - 所有模组自建资源在替换、作废、切场景及 `ModBase.OnUnload()`（或 `ModContext.RegisterCleanup(...)`）时必须显式销毁/释放，禁止仅将字段置 `null` 造成永久泄漏。
-2. **尊重引擎销毁与资源卸载语义**
-   - 注意 `Object.Destroy` 为帧末延迟生效，避免同帧删除组件/对象后立即遍历同一子树产生误判或重复处理。
-   - 避免使用静态字段长期强缓存可能随场景卸载或 Addressables 释放而失效的引擎对象（如 `Shader`、`Material`、`Texture`、场景节点），每次跨场景须失效校验并按需重新获取。
-3. **重试与自愈逻辑必须收敛**
-   - 任何失败重试、资源重抓或异常自愈机制，必须确保判定条件自洽并设置最大重试次数或退避间隔，严禁出现“创建 → 判失效 → 销毁 → 立即重建”的无限死循环。
-
----
-
-## 六、线程安全、性能与交互体验（P1）
-
-1. **线程模型清晰，不冗余调度**
-   - Unity 对象与 UI 操作必须在主线程执行；网络线程/后台线程回调（如 `GameEvents.RawAction`、自定义工作线程）须经 `MainThread.Run` / `MainThread.Post` 切回主线程。
-   - `ModBase.OnLoad` / `OnInitialize` / `OnUpdate` / `OnLateUpdate` / `OnSceneLoaded` / `OnSceneUnloaded` / `OnConfigChanged` / `OnUnload` 本身已在主线程运行，禁止在其中每帧重复调用 `MainThread.Post` 制造冗余队列与委托分配。
-2. **事件驱动优先，控制主线程开销与 GC**
-   - 无每帧需求时不要覆写 `OnUpdate()`（未覆写零注册开销）；确实需要轮询时应合理降频。
-   - 避免在高频路径中递归遍历大型层级树、反复调用 `GetComponentsInChildren` 等会分配数组的接口、线性扫描大型配置表或反复执行未缓存的反射查询（`PropertyInfo`/`MethodInfo`/`FieldInfo` 应静态缓存）。
-   - 关闭调试模式时，所有仅供调试日志/诊断使用的字符串拼装与树扫描必须跳过，做到零额外开销。
-3. **变速环境下的真实时间计时**
-   - 加载器变速会缩放 `Time.time`、`Stopwatch` 与 `Environment.TickCount`；`DateTime.Now` 受本地时区与校时影响。
-   - 现实时间冷却、防抖、轮询间隔与超时判定一律使用 **`DateTime.UtcNow`**。
-4. **UI 与输入友好、避免模组间冲突**
-   - 响应自定义快捷键前须检查 `FairyGuiHelper.IsAnyTextInputFocused()`，防止玩家输入文本时误触。
-   - 新增 UI 不应遮挡核心游戏按钮或抢占正常点击，并考虑不同分辨率与窗口比例；避免粗暴覆盖全局组件或与其他常用模组产生命名/节点冲突。
-
----
-
-## 七、游戏领域逻辑与配置行为（P1 / P2）
-
-1. **以权威数据模型为准（P1）**
-   - 识别玩家、座位、单位、卡牌与道具时，应使用游戏权威字段与枚举（例如玩家 ID、`Slot`、`CharacterType` / `MonsterType`），避免依赖不稳定的列表下标或本地化文本模糊匹配。
-   - 正确处理边界数据：例如手牌事件中其他玩家的负数 `CardId`（未知掩码）不可直接查表；联机玩法逻辑不与 `SinglePlayer.*` 混用。
-2. **配置热重载即时生效（P1）**
-   - 统一通过 `ModConfig`（落盘 `mods/<ModId>/config.json`）管理配置并覆写 `OnConfigChanged()`。
-   - 局内修改配置应尽可能即时生效：关闭开关时应及时隐藏或移除已产生的效果/UI，修改数值或外观参数时应刷新当前状态，而非必须重开游戏。
-3. **行为一致与术语规范（P2）**
-   - 模组实际行为、适用范围与边界限制应与简介描述一致。
-   - 面向玩家的文案统一采用游戏标准术语：`Gold` = **星币**、`Relic` = **筹码**、`Lv/SupLv` = **升星**。
-
----
-
-## 八、配置注释、元数据与打包规范（P1 / P2）
-
-1. **配置注释：必须提供中文说明，不强制多语**
-   - 推荐在 `[ModConfigDefaults]` 中使用 `cfg.SetDefault(key, value, ConfigDoc.Of(...))` 声明默认值与说明，由 `apcsm sync` 自动导出到 `config.json` 的 `_comments`。
-   - **必须提供简体中文说明（`zh-Hans`）**，如 `ConfigDoc.Of("总开关：开启后生效。")`；繁体中文（`zh-Hant`）、英文（`en`）、日文（`ja`）为**可选**，不作为审核阻断条件。
-2. **快捷键配置命名**
-   - 键位类配置项键名必须以 `Key` 结尾（`CESIUM005`），确保 AstralParty.Toys 正确渲染按键捕获控件。
-3. **元数据多处一致**
-   - `AssemblyInfo.cs` 的 `[assembly: ModManifest(...)]`、`<ModId>.json` sidecar、代码覆写的 `ModBase` 元属性（`Name`/`Version`/`Author`/`Description`），以及压缩包顶层目录名和 `.dll` 文件名须保持完全一致。
-4. **分发包整洁**
-   - 标准包结构为 `<ModId>/<ModId>.dll`、`<ModId>/<ModId>.json`，按需附带 `.pdb`、`config.json`、`data/`、`sounds/`。
-   - 发布前清理未使用的调试探针、死代码与临时输出文件，并通过 `apcsm check` 预检。
-
----
-
-## 九、通用 AI 审核流程与输出模板
-
-使用任意 AI 助手审核模组（源码或分发 `.zip`）时，按以下流程执行：
-
-1. **包结构与元数据核查**：检查目录布局、`<ModId>.json`、权限声明、平台标注，确认无夹带异常文件。
-2. **代码与反编译审计**：阅读源码或用 `ilspycmd` 反编译 `.dll`，核对目标框架（`netstandard2.0`）、`[ModManifest]`、外部引用程序集与全部外部成员调用。
-3. **ABI 与运行时红线核对**：对照当前游戏热更程序集、AOT BCL 与 `CesiumLoader.SDK`，检查是否存在签名缺失、被 HybridCLR 裁剪的 API 或未隔离的原生调用。
-4. **全维度风险审查**：逐项对照本文第二至第八节（安全合规、生命周期与对象池、原生资源与泄漏、线程与性能、领域逻辑与热重载、配置中文注释与打包规范），结合该模组自身类型重点排查特有风险（如 UI 层级/输入拦截、音频槽位/句柄、资源替换/缓存、网络长轮询/并发、视觉特效/材质生命周期等）。
+1. **包结构与元数据核查**：检查目录布局、`<ModId>.json`、权限声明、平台标注、文件权限位与压缩包整洁度，确认无夹带异常文件。
+2. **代码与反编译审计**：阅读源码或反编译 `.dll`，核对目标框架（`netstandard2.0`）、PE 原始 `[ModManifest]`、外部引用程序集与全部外部成员调用。
+3. **ABI 与运行时红线核对**：对照游戏热更程序集、AOT BCL 与 `CesiumLoader.SDK`，检查是否存在签名缺失、被 HybridCLR 裁剪的 API（`CESIUM001`/`CESIUM002`）、未隔离 Unity ECall（`CESIUM004`）或非法覆写 RPC（`CESIUM003`/`CESIUM006`）。
+4. **全维度风险审查**：逐项对照第三章各小节（安全合规、生命周期与对象池、原生资源与泄漏、线程与性能、领域逻辑与热重载、配置中文注释与打包规范），结合模组类型排查特有风险。
 5. **按统一纯文本模板输出审核结论**：
 
 ```text
 ======================================================================
 模组审核报告：<ModId>-<Version>.zip（<ModName> v<Version>）
+审核依据：《CesiumLoader 模组市场模组开发、上传与审核准则》（https://forge.hiynet.com/guidelines）
 审核结论：通过 / 有条件通过 / 暂不通过
 ======================================================================
 
@@ -167,3 +202,34 @@
 四、打包与规范项（P2）
 1. ...
 ```
+
+---
+
+## 六、违规处置与申诉机制
+
+### 6.1 阶梯式处置措施
+
+平台发现或经举报核实投稿违反本准则的，将视情节轻重采取以下一项或多项措施：
+
+1. **轻微违规**（信息填写不规范、元数据或配置注释缺失、缺少 AI/授权署名、误标分类等）：退回修改或暂时隐藏，整改通过后恢复上架。
+2. **一般违规**（夹带无关推广、未按规范勾选 NSFW 分级标识、未披露非恶意联网、存在严重兼容性崩溃且拒不修复、经权利人投诉的版权争议）：立即下架相关版本或整个项目，并向作者发出警告。
+3. **严重违规**（上传恶意代码/窃密木马、涉政敏感或颠覆国家政权内容、故意混淆规避审核、多次侵权）：立即永久下架全部违规内容，永久封禁投稿账号及相关设备/IP；涉嫌违法犯罪的，平台将依法保存相关记录并向网信、公安等有关主管部门报告。
+
+### 6.2 版权投诉与违规举报（“通知—删除”机制）
+
+依据[《信息网络传播权保护条例》](https://www.cac.gov.cn/2013-02/18/c_126468776.htm)，任何单位或个人认为本站内容涉嫌违法违规或侵犯其著作权、肖像权、声音权等合法权益的，可通过以下方式提交书面通知：
+
+- **受理渠道**：发送邮件至 `admin@hiynet.com`（或通过站内举报入口提交）。
+- **需提供材料**：
+  1. 投诉人身份信息及有效联系方式；
+  2. 涉嫌违规或侵权模组的具体页面链接及版本号；
+  3. 初步权属证明或具体违规事实说明（如原作品发布记录、截图或违规代码位置）。
+- **处理时限**：平台在收到材料齐全的有效通知后，将于 24 至 72 小时内完成核查，对确属违规或侵权的内容采取删除、断开链接或下架措施，并同步通知上传者；上传者如认为不构成侵权，可在收到通知后提交书面反通知及权属证明进行申诉。
+
+---
+
+## 七、免责声明与规则修订
+
+1. **服务性质说明**：本站仅提供社区模组与资源包的索引、托管及信息存储空间服务，所有模组均由社区开发者独立制作并维护。下载及使用第三方模组可能产生游戏运行异常、账号风控或封禁、数据损坏等风险，由使用者自行评估并承担。
+2. **上传者承诺**：点击提交或更新模组，即视为上传者已完整阅读、理解并同意受本准则约束，并承诺所提交内容真实、安全、合法且不侵犯任何第三方权益。
+3. **动态更新**：本站有权根据国家法律法规变化、监管部门要求及社区治理需要修订本准则，修订后的版本将在网站公告并自公布之日起施行。
