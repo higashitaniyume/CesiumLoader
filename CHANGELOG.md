@@ -2,6 +2,13 @@
 
 欢迎您使用 **CesiumLoader** 模组加载器，衷心感谢您的信任与支持！如果您在游戏或模组加载过程中遇到任何异常、兼容问题或有改进建议，非常欢迎前往 [GitHub Issues](https://github.com/higashitaniyume/CesiumLoader/issues) 反馈，也可以加入企鹅群 **1078464597**（[点击加群](https://qm.qq.com/cgi-bin/qm/qr?k=tYrqev4U2Xr2PPAA4EkILA0NKmP3zgeU&jump_from=webapi&authKey=jHiIqsg0jEV53dBtQ9V3qXohKKHwLDGmfWprcrg7gueM9pU9iz+ST/QHR6d1j3wa)）或 [Discord 频道](https://discord.gg/SZaYSwGX94) 与我们联系交流，我们会认真倾听并尽力协助处理。
 
+## [4.6.4] - 2026-12-24
+
+### 加载器
+
+- **运行期有效 SDK 版本兜底**：启动时自动读取实际加载的 `CesiumLoader.SDK.dll` 文件版本（不可读时回退至加载器编译版本），并与 `doorstop_config.json` 中的 `sdkVersion` 取较高者作为运行期有效 SDK 版本；当旧配置停留在滞后版本号时输出日志提示并自动抬升，避免兼容的新版内置或工坊模组被误拒。
+- **细化模组跳过原因输出**：依赖与版本校验阶段按具体原因分类记录被跳过的模组（SDK 版本不足、缺少依赖、依赖版本过低、上游依赖被跳过、循环依赖），在加载汇总表与诊断快照中直接展示对应原因与模组版本。
+
 ## [4.6.3] - 2026-12-23
 
 ### SDK 与运行时
