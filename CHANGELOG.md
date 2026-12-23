@@ -2,6 +2,27 @@
 
 欢迎您使用 **CesiumLoader** 模组加载器，衷心感谢您的信任与支持！如果您在游戏或模组加载过程中遇到任何异常、兼容问题或有改进建议，非常欢迎前往 [GitHub Issues](https://github.com/higashitaniyume/CesiumLoader/issues) 反馈，也可以加入企鹅群 **1078464597**（[点击加群](https://qm.qq.com/cgi-bin/qm/qr?k=tYrqev4U2Xr2PPAA4EkILA0NKmP3zgeU&jump_from=webapi&authKey=jHiIqsg0jEV53dBtQ9V3qXohKKHwLDGmfWprcrg7gueM9pU9iz+ST/QHR6d1j3wa)）或 [Discord 频道](https://discord.gg/SZaYSwGX94) 与我们联系交流，我们会认真倾听并尽力协助处理。
 
+## [4.6.3] - 2026-12-23
+
+### SDK 与运行时
+
+- **安卓音频后台异步准备**：重构 `AndroidAudioBackend`，将 `android.media.MediaPlayer` 的创建、`prepare()`、播放切换、挂起恢复与音量同步移至独立后台工作线程（通过 `AndroidJNI.AttachCurrentThread` 绑定 JVM，退出时自动释放播放器并解绑），主线程仅更新内存状态并投递命令，避免切歌或进出战斗切换自定义 BGM 时跨进程 Binder 阻塞主线程；`prepare()` 返回后二次校验操作序号防止过期曲目抢播，并在 `AndroidJNI.AttachCurrentThread` 不可用时自动降级为同步串行模式。
+- **输入查询热路径减负**：优化 `InputService` 消除按键、鼠标与轴查询的每帧闭包分配；`UnityInputReflectionBackend` 预编译并缓存强类型输入委托（不支持委托绑定时回退复用单元素参数数组），降低高帧率下的主线程反射与 GC 压力。
+- **屏幕刷新率读取**：`UnityFrameRate` 新增 `DisplayRefreshRateHz` 并在 `Describe()` 输出当前显示刷新率（`displayHz`），优先读取 `Screen.mainWindowDisplayInfo.refreshRate` 并在引擎裁剪时通过反射安全降级。
+
+### 内置模组
+
+- `UnlockFrameRateMod`（`1.1.1`）：
+  - 为 `GameSettings.GetFramesIndex()` 增加内存缓存（常态 30 秒 TTL，设置窗口打开时缩短至 250ms 并在关闭瞬间立即刷新），同时订阅 `GameSettings.onFrameRateChanged` 事件即时同步，消除常态下每秒一次的主线程同步存档读取。
+  - 在应用帧率时记录当前显示刷新率诊断信息，移动端所选目标帧率高于屏幕刷新率或设为不限帧时在日志中输出提示。
+- `AngelModeUnlockMod`（`1.0.2`）：
+  - 启用 `restoreSwitch` 时强制将设置页开关旁的文案覆盖为「主播模式」（同步更新 `title`、`selectedTitle` 与文本节点，支持通过 `switchTitle` 自定义覆盖），不再受限于是否位于隐藏分组或原文案是否为空。
+  - 修复设置窗口关闭后持续每帧操作已缓存隐藏窗口的问题。
+- `GameStallDetectorMod`（`1.0.2`）：移动端跳过物理转储快捷键轮询；桌面端先判定快捷键边沿再检查 UI 阻断与输入框焦点，大幅减少常态每帧开销。
+- `PlayerBehaviorMod`（`1.1.3`）：按标量字段缓存 `matchKey` 消除每帧字符串拼接；局内 Esc 面板关闭时降低探测频率至 50ms；移动端跳过 Tab 长按统计热路径，桌面端先判长按快捷键再探测面板状态。
+- `AutoThanksMod`（`1.4.4`）：局内 Esc / 英雄信息 / 资料页均未打开时降低 UI 轮询频率至 50ms（打开任一窗口或热重载配置时立即响应），并缓存日志回调委托减少每帧分配。
+- `ChatDurationMod`（`1.0.1`）：将 `ExpressionDurationOverride.Ensure()` 纳入 50ms 节流周期内执行。
+
 ## [4.6.2] - 2026-12-22
 
 ### 内置模组
