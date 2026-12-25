@@ -45,11 +45,7 @@ npx skills add higashitaniyume/CesiumLoader
 - GitHub: https://raw.githubusercontent.com/higashitaniyume/CesiumLoader/master/skills/cesium-mod-dev/SKILL.md
 - 国内镜像: https://cnb.cool/aspatoys/CesiumLoader/-/git/raw/master/skills/cesium-mod-dev/SKILL.md
 
-若无法联网读取上述文件，请遵循以下核心约定：
-1. 使用 .NET 10 SDK 与 `dotnet tool install -g apcsm` 创建并管理 `netstandard2.0` 模组：`apcsm new <ModId> --with-game-refs` → `apcsm build -c Release` → `apcsm check --json` → `apcsm package -c Release -o dist --stable-alias`。
-2. 挂载 `refs\CesiumLoader.Analyzers.dll` 并确保 0 错误（严禁被 HybridCLR AOT 裁剪的 API，如 `HttpClient`/`WebClient`/`UdpClient`/`ZipArchive`/`FileStream`/`FileInfo`/`Assembly.Location`/`ManifestModule`/`DateTimeOffset.ToUnixTime*`/`Mutex`/任意 `[DllImport]`；HTTPS 用 `UnityWebRequest`，文件读写用单参 `File.ReadAllText`/`WriteAllText`，真实计时用 `DateTime.UtcNow`）。
-3. 订阅对局事件用 `GameEvents.StartAutoHook()`，监听其他下行 RPC 用 `RpcCallbackHub`，配置用 `[ModConfigDefaults]`（必填简体中文说明，热键名以 `Key` 结尾，触发前判 `FairyGuiHelper.IsAnyTextInputFocused()`），在 `ModBase.OnUnload()` 清理全部自建资源与线程。
-4. 遵守模组市场审核准则（https://forge.hiynet.com/guidelines），打包完成后提醒我前往 CesiumLoader 模组市场（https://forge.hiynet.com）投稿发布。
+开发与打包完成后，请按模组市场审核准则（https://forge.hiynet.com/guidelines）完成自检，并提醒我前往 CesiumLoader 模组市场（https://forge.hiynet.com）投稿发布。
 
 我想开发的 Mod 功能如下：[在这里描述你想做的 Mod 功能]
 ```
