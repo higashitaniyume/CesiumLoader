@@ -2,6 +2,14 @@
 
 欢迎您使用 **CesiumLoader** 模组加载器，衷心感谢您的信任与支持！如果您在游戏或模组加载过程中遇到任何异常、兼容问题或有改进建议，非常欢迎前往 [GitHub Issues](https://github.com/higashitaniyume/CesiumLoader/issues) 反馈，也可以加入企鹅群 **1078464597**（[点击加群](https://qm.qq.com/cgi-bin/qm/qr?k=tYrqev4U2Xr2PPAA4EkILA0NKmP3zgeU&jump_from=webapi&authKey=jHiIqsg0jEV53dBtQ9V3qXohKKHwLDGmfWprcrg7gueM9pU9iz+ST/QHR6d1j3wa)）或 [Discord 频道](https://discord.gg/SZaYSwGX94) 与我们联系交流，我们会认真倾听并尽力协助处理。
 
+## [4.6.5] - 2026-12-25
+
+### 加载器
+
+- **全量模块启动快照与运行期增量监控**：启动完成变速引擎初始化后，在独立后台线程采集当前进程全部已加载模块（包含系统、游戏、第三方与高危分类、基址、大小、版本号、发行商与完整路径），按会话输出至 `logs/modules-<session>.txt`（兼容 `AstralParty.Toys` 现有日志导出规则与多开档案同步改名），主日志仅记录一行紧凑摘要；运行期每 5 秒以真实时钟执行增量比对并追加 `+LOAD` / `-UNLOAD` 记录，稳态零磁盘读写。
+- **高危外部注入与时间 API 篡改告警**：识别 Cheat Engine（`speedhack-*`、`MonoDataCollector*`、`DotNetDataCollector*`、`vehdebug-*`、`luaclient-*`、`ced3d*hook*`、`d3dhook*`、`allochook-*`、`winhook-*` 及 `\Cheat Engine*` 目录组件）与 `openspeedy*.dll` 高危模块，并在 `speedhack_init()` 后采集 7 个系统时间 API（`kernel32`/`kernelbase` 的 `GetTickCount`、`GetTickCount64`，`winmm!timeGetTime`，`kernel32!QueryPerformanceCounter`，`ntdll!RtlQueryPerformanceCounter`）入口 16 字节基线，运行期通过安全只读探测识别外部篡改并反查跳转目标模块与 RVA；检出异常时输出控制台黄色 `[WRN]`、写入主日志与 `modules-<session>.txt`，并记录至 `flight_recorder`。
+- **Debug Shell 模块状态查询**：新增 `modules [--all]` 命令查看高危/第三方模块（或全量模块）及时间钩子完整性；`paths`、`status` 与 `hooks` 同步展示模块日志路径及时间钩子状态摘要。
+
 ## [4.6.4] - 2026-12-24
 
 ### 加载器
