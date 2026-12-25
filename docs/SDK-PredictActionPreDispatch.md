@@ -113,7 +113,7 @@ public override void OnInitialize() => RelicOfferExample.Start();
 public override void OnUnload() => RelicOfferExample.Stop();
 ```
 
-本示例**不会**修改商品报价、金币或原版窗口内容。余额充足、商品免费或者数据异常时会正常打开原版界面。多个 Mod 订阅时，第一个返回 `true` 的订阅者终止该动作的后续订阅者处理。
+本示例**不会**修改商品报价、星币或原版窗口内容。余额充足、商品免费或者数据异常时会正常打开原版界面。多个 Mod 订阅时，第一个返回 `true` 的订阅者终止该动作的后续订阅者处理。
 
 ## 能解决什么，不能解决什么
 

@@ -80,7 +80,7 @@ public static void GameEvents.EnsureHooked();    // 手动维护(自行 tick 时
 | `RelicSelected` | `Action<long, int>` `(playerId, relicId)` | 筹码选择结果。**只上报真正选定**，刷新不会触发 |
 | `RelicResult` | `Action<long, int, bool>` `(playerId, relicId, isReroll)` | 筹码结果完整版：`isReroll=true` 表示只是刷新 |
 | `RelicRerollChanged` | `Action<long, int>` `(playerId, remain)` | 筹码剩余刷新次数变化（来自 1040 的 `Reroll` 项） |
-| `RelicsSynced` | `Action<long, IReadOnlyList<int>>` `(playerId, relicIds)` | 遗物同步（开局/变更） |
+| `RelicsSynced` | `Action<long, IReadOnlyList<int>>` `(playerId, relicIds)` | 筹码同步（开局/变更） |
 | `HandChanged` | `Action<long, IReadOnlyList<CardInfo>>` `(playerId, cards)` | 手牌变化。**队友的 CardId 可能是负数**（服务器掩码） |
 | `RawAction` | `Action<RawActionEvent>` `(Id, Sn, PlayerId, Data)` | **原始动作流**（1002 `PredictActionS2C` 里逐条广播，未解码）。`Data` 是原始 protobuf 字节，按 `Id` 用 `Parser.ParseFrom` 自行解码 |
 

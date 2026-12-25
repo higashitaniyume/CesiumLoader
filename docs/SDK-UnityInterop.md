@@ -23,8 +23,7 @@ public static float GetDeltaTime()
 }
 ```
 
-实测中还发现了第二个坑：**内联**。把 ECall 写进 lambda 或小方法，如果它被调用方内联，失败点会"上移"到
-调用方，调用方自己的 try/catch 同样白写。所以隔离方法必须显式禁止内联。
+**内联限制**：把 ECall 写进 lambda 或短小方法后，一旦被调用方内联，JIT 失败点会"上移"到调用方，导致调用方的 `try/catch` 同样无法捕获。因此隔离方法必须显式标注 `[MethodImpl(MethodImplOptions.NoInlining)]`。
 
 ## 2. 解法：`UnityCall` 两层结构
 
@@ -48,7 +47,7 @@ internal static float DeltaTime() { try { return RawDeltaTime(); } catch { retur
 | 已在 `UnityCall` 里 | 直接 `UnityCall.FieldOfView(cam)` |
 | 还没有 | 按上文两层结构往 `UnityCall` 里加一对 `RawXxx` / `Xxx` |
 
-**绝对不要**在 `Services/`、`UI/`、`Runtime/`、`Diagnostics/` 或 mod 代码里直接写 `Time.xxx`、
+**绝对不要**在 SDK 业务子系统（`Cameras/`、`Inputs/`、`Scenes/`、`UserInterface/`、`Runtime/`、`Diagnostics/` 等）或 mod 代码里直接写 `Time.xxx`、
 `Camera.main`、`transform.position`、`GameObject.Find`、`Quaternion.Euler`、`SceneManager.xxx`、
 `Cursor.xxx`、`Screen.xxx`、`Application.xxx`、`Resources.FindObjectsOfTypeAll`、`Debug.Log` 等。
 
@@ -101,8 +100,7 @@ internal static float DeltaTime() { try { return RawDeltaTime(); } catch { retur
 
 ## 7. 回归测试
 
-`tests/CesiumLoader.SDK.Tests` 在**没有 Unity 运行时的 .NET 进程**里运行，正因为如此它天然会踩到所有
-ECall。测试全绿（235/235）等价于"Sdk 的所有公开 API 在 Unity 不可用时都能降级返回默认值而不抛异常"。
+`tests/CesiumLoader.SDK.Tests` 在**没有 Unity 运行时的 .NET 进程**里运行，能够直接验证 SDK 全部公开 API 在 Unity 不可用时均可降级返回默认值而不抛异常。
 
 > 编写测试时也有一条约束：**测试方法自己不能直接调用 ECall**（例如 `Quaternion.Euler(...)`、
 > `Scene.IsValid()`）。ECall 在测试方法里失败会直接让该方法 JIT 失败，表现为莫名其妙的

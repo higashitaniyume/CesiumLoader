@@ -63,7 +63,7 @@ dotnet tool update -g apcsm
 
 HybridCLR 热更程序集只能调用游戏本体也保留的 AOT 成员。调用被裁剪成员会在**方法 JIT 时直接抛出 `TypeLoadException` / `MissingMethodException: MethodNotFind`，同方法内的 `try/catch` 无法捕获**，会直接中断模组入口或打断游戏调用链。
 
-`CesiumLoader.Analyzers` 的 `CESIUM001` 已内置国服 3.3.0 / Unity 2022.3.62f3 的**全量 `netstandard 2.0` 裁剪目录（996 个整类裁剪 + 5,339 个成员/重载裁剪，共 13,930 个不可用成员）**；`CESIUM007` 提示元数据存在但运行期受限的 API（无托管 TLS、无 IL JIT、Android 裁剪差异等）。全量可用/不可用成员与内置第三方库参考见 [docs/API-Compatibility-Overview.md](docs/API-Compatibility-Overview.md) 与 [docs/api-reference/README.md](docs/api-reference/README.md)。
+`CesiumLoader.Analyzers` 的 `CESIUM001` 已内置 3.3.0 / Unity 2022.3.62f3 的**全量 `netstandard 2.0` 双服裁剪并集（国服 ∪ 国际服：1,016 个整类裁剪 + 5,190 个成员/重载裁剪，自动保障 `CN ∩ INT` 双区服交集安全）**；`CESIUM007` 提示运行期受限或跨区服不兼容的 API（国服 `BnNewtonsoft.Json` vs 国际服 `FlowNewtonsoft.Json`、无托管 TLS、无 IL JIT、Android 裁剪差异等）。全量可用/不可用成员、双服差异与内置第三方库参考见 [docs/API-Compatibility-Overview.md](docs/API-Compatibility-Overview.md)、[docs/api-reference/cn-vs-int-diff.md](docs/api-reference/cn-vs-int-diff.md) 与 [docs/api-reference/README.md](docs/api-reference/README.md)。
 
 | 禁止或受限写法 | 安全替代写法 |
 | --- | --- |
@@ -77,9 +77,10 @@ HybridCLR 热更程序集只能调用游戏本体也保留的 AOT 成员。调�
 | `DateTimeOffset.ToUnixTime*` / `FromUnixTime*` / `Add*` | `DateTime.UtcNow.Ticks / TimeSpan.TicksPerMillisecond` 自行换算 |
 | `System.Threading.Mutex`、`ConcurrentBag<T>`、`ConcurrentQueue<T>.TryPeek`、`System.Timers.Timer` | `lock`、`ConcurrentDictionary<K,V>`、`Queue<T>` + `lock`、`DateTime.UtcNow` |
 | `System.Reflection.Emit.*`、`Expression<T>.Compile()`、`Decimal.Parse(string)` / 部分 `Decimal` 强转 | 静态委托/缓存反射；数值优先使用 `double`/`long` |
+| `BnNewtonsoft.Json`（仅国服）/ `FlowNewtonsoft.Json`（仅国际服）、`Process` / `NetworkInterface` / `Version >= <=` / `Environment.OSVersion.Version`（国际服已裁剪） | 跨服 JSON 统一用 `CesiumJson`；打开外链用 `Application.OpenURL`；版本比较用 `Version.CompareTo` / `SdkVersion.Compare` |
 | 任意托管 → 原生 `[DllImport]` / P/Invoke | 通过 SDK 服务（`SpeedHack`、`WindowFocus`、`AudioService`）或本地回环 UDP / 文件通道通信 |
 
-> **泛型与补充元数据边界**：游戏为 17 个核心 AOT 程序集（`mscorlib`、`System`、`System.Core`、`UnityEngine.CoreModule`、`UniTask`、`Google.Protobuf.Runtime`、`DOTween`、`Cinemachine`、`EasySave3.Runtime`、`Unity.Addressables`、`Unity.ResourceManager`、`Unity.RenderPipelines.Core.Runtime`、`spine-*` 等）加载了 HybridCLR 补充元数据，支持任意热更自定义 `struct` 泛型；其余 80 个 AOT 程序集（如 `BnNewtonsoft.Json`、`UnityEngine.UI`、`System.Xml`）仅支持引用类型共享泛型与已预编译 AOT 特化。
+> **泛型与补充元数据边界**：游戏为 17 个核心 AOT 程序集（`mscorlib`、`System`、`System.Core`、`UnityEngine.CoreModule`、`UniTask`、`Google.Protobuf.Runtime`、`DOTween`、`Cinemachine`、`EasySave3.Runtime`、`Unity.Addressables`、`Unity.ResourceManager`、`Unity.RenderPipelines.Core.Runtime`、`spine-*` 等，国服与国际服一致）加载了 HybridCLR 补充元数据，支持任意热更自定义 `struct` 泛型；其余未加载补充元数据的 AOT 程序集（如 `UnityEngine.UI`、`System.Xml`）仅支持引用类型共享泛型与已预编译 AOT 特化。
 
 ### 3.2 Unity ECall 隔离铁律（`CESIUM004`）
 
@@ -120,13 +121,13 @@ Unity 的引擎原生调用（`Time.*`、`Camera.*`、`Transform.*`、`Screen.*`
 | 路径服务 | [docs/SDK-Paths.md](docs/SDK-Paths.md) | `SdkPath`、`CesiumLoader.SDK.IO.Path` |
 | 对局事件 | [docs/SDK-Events.md](docs/SDK-Events.md) | `GameEvents`（32 个强类型事件 + `RawAction`） |
 | 玩家、名称与操作 | [docs/SDK-PlayersAndNames.md](docs/SDK-PlayersAndNames.md) · [docs/SDK-Actions.md](docs/SDK-Actions.md) | `Players`、`Names`、`GameActions` |
-| 上行 RPC 拦截 | [docs/SDK-RpcGate.md](docs/SDK-RpcGate.md) | `RpcGate` |
+| 网络 RPC 协作与拦截 | [docs/SDK-RpcGate.md](docs/SDK-RpcGate.md) | `RpcCallbackHub`、`RpcGate` |
 | UI 与 FairyGUI | [docs/SDK-UI.md](docs/SDK-UI.md) | `UiService`、`WidgetService`、`FairyGuiHelper` |
 | 场景、相机、输入、音频 | [docs/SDK-SceneAndCoroutines.md](docs/SDK-SceneAndCoroutines.md) · [docs/SDK-Camera.md](docs/SDK-Camera.md) · [docs/SDK-InputAndCursor.md](docs/SDK-InputAndCursor.md) · [docs/SDK-Audio.md](docs/SDK-Audio.md) | `SceneService`、`CoroutineService`、`CameraService`、`InputService`、`AudioService` |
 | 变速、帧率与窗口置前 | [docs/SDK-SpeedHack.md](docs/SDK-SpeedHack.md) · [docs/SDK-FrameRate.md](docs/SDK-FrameRate.md) · [docs/SDK-WindowFocus.md](docs/SDK-WindowFocus.md) | `SpeedHack`、`UnityFrameRate`、`WindowFocus` |
 | 诊断与反射 | [docs/SDK-Diagnostics.md](docs/SDK-Diagnostics.md) | `SdkDiagnostics`、`RuntimeAssemblyService` |
 | 分析器与离线回放测试 | [docs/SDK-TestingAndAnalyzers.md](docs/SDK-TestingAndAnalyzers.md) | `CesiumLoader.Analyzers`（`CESIUM001`–`CESIUM007`）、`GameEventSimulator`、`ReplayFrameReader` |
-| API 兼容性与全量成员清单 | [docs/API-Compatibility-Overview.md](docs/API-Compatibility-Overview.md) · [docs/api-reference/README.md](docs/api-reference/README.md) | `netstandard 2.0` 全量可用/不可用清单、42 个可用第三方库、40 个 Unity 模块 |
+| API 兼容性与全量成员清单 | [docs/API-Compatibility-Overview.md](docs/API-Compatibility-Overview.md) · [docs/api-reference/cn-vs-int-diff.md](docs/api-reference/cn-vs-int-diff.md) · [docs/api-reference/README.md](docs/api-reference/README.md) | `netstandard 2.0` 全量可用/不可用清单、国服 vs 国际服差异、42 个可用第三方库、40 个 Unity 模块 |
 
 ### 关键实践要点
 

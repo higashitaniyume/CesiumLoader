@@ -83,7 +83,7 @@ namespace MyMod
             // 释放所有自建资源、UI、协程与线程
         }
 
-        private void OnCardUsed(uint playerId, int cardId, int remainCount)
+        private void OnCardUsed(long playerId, int cardId, int remainCount)
         {
             if (!_enabled) return;
             Log.Info($"玩家 {playerId} 出牌 {Names.Card(cardId)}，剩余 {remainCount} 张");
@@ -130,8 +130,12 @@ using party.protocol;
 
 // 返回 IDisposable，在 OnUnload 中 Dispose 即可解绑
 IDisposable sub = RpcCallbackHub.Subscribe<RoundStartS2CRPC, RoundStartS2C>(
-    (rpc, model) => { /* 处理下行消息 */ },
-    tag: "MyMod");
+    (model, errId, isDispatch) =>
+    {
+        if (errId != 0 || model == null) return;
+        /* 只读处理下行消息 */
+    },
+    label: "MyMod");
 ```
 
 ## 4. 离线模拟测试示例（`net10.0` xUnit）

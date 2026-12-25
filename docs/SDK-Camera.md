@@ -1,7 +1,6 @@
 # SDK 相机子系统
 
-> 相关源码：`Services/CameraBackend.cs`、`Services/CameraService.cs`、`Services/CameraState.cs`、
-> `Services/CinemachineService.cs`、`Services/FreeCameraMath.cs`。
+> 相关源码：`loader/CesiumLoader.SDK/Cameras/`（`CameraBackend.cs`、`CameraService.cs`、`CameraState.cs`、`CinemachineService.cs`、`FreeCameraMath.cs`）。
 > 自由相机 mod 见 `mods/FreeCameraMod/`。
 
 ## 1. 分层
@@ -142,10 +141,7 @@ Transform freeObject = CinemachineService.GetFreeCameraObjectTransform(vcam);   
 本作的 `Follow` 可能指向该对象的子节点，直接改子节点只会在父对象里积累局部偏移，
 所以需要移动自由相机（例如抵掉游戏自己的方向键平移）时必须用它。
 
-> 实测结论(2026-09-20)：菜单/场景过渡期 Brain 可能挂在失活对象上，此时靠 vcam 抢优先级
-> 不生效；自由相机的**滚轮缩放**因此采用"每帧直接写 Main Camera 位姿"的方式接管。
-> 战斗内角色相机仍由 Brain + vcam 驱动（`Core.Camera.CharacterCamera` 创建并设置 `m_Follow`），
-> 所以"关闭角色自动跟随"改的是角色 vcam 的 Follow。
+> 说明：菜单与场景过渡期 Brain 可能挂在失活对象上，此时通过 vcam 优先级接管不生效；自由相机的**滚轮缩放**因此采用每帧直接写 Main Camera 位姿的方式接管。战斗内角色相机由 Brain + vcam 驱动（`Core.Camera.CharacterCamera` 创建并设置 `m_Follow`），关闭角色自动跟随则修改角色 vcam 的 Follow。
 
 ## 8. FreeCameraMath
 

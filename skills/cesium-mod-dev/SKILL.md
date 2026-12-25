@@ -61,11 +61,11 @@ apcsm package -c Release -o dist --stable-alias
    - 权限声明（`Permissions = ModPermission....`）必须如实匹配实际能力，严禁隐瞒敏感权限（`GameActions`、`SpeedHack`、`ModifyGameState`、`Network`、`InterceptOutgoingRpc`）。
 2. **禁止被 AOT 裁剪或受限的 BCL / IO API（`CESIUM001` / `CESIUM002` / `CESIUM007`）**：
    - HybridCLR 调用被 AOT 裁剪的成员会在 **JIT / 解释器转换阶段**抛出 `TypeLoadException` / `MissingMethodException: MethodNotFind`，**同方法内的 `try/catch` 无法捕获**。
-   - **禁止**：`HttpClient`、`WebClient`、`UdpClient`、`ZipArchive`、`ZipFile`、`System.Reflection.Emit.*`、`System.Threading.Mutex`、`ConcurrentBag<T>`、`System.Timers.Timer`、`FileStream`、`StreamReader`、`StreamWriter`、`FileInfo`、`DirectoryInfo`、`Assembly.ManifestModule`/`Location`/`CodeBase`/`GetExportedTypes`/`DefinedTypes`、两参 `Assembly.GetType(string, bool)`、`ReflectionTypeLoadException.Types`、`AppDomain.BaseDirectory`、`AppContext.BaseDirectory`、`DateTimeOffset.To/FromUnixTime*`、`EventInfo.Add/RemoveEventHandler`、任意 `[DllImport]` P/Invoke。
-   - **避免运行期受限 API（`CESIUM007`）**：`ClientWebSocket`、`SslStream`、`WebRequest.Create`（游戏已裁剪 `UnityEngine.TLSModule`）、`Expression<T>.Compile()`（无 IL JIT）、`Process.Start`、`Assembly.LoadFrom`/`LoadFile`、`(int)decimal`（Android 裁剪）。
-   - **安全替代**：HTTPS 一律用 `UnityEngine.Networking.UnityWebRequest`；文件读写一律用单参数 `File.ReadAllText`/`WriteAllText`/`AppendAllText`/`ReadAllBytes`/`WriteAllBytes`；路径用 `CesiumLoader.SDK.IO.Path`（`SdkPath`）或 `ModContext.Directory`；JSON 用 `CesiumJson` 或游戏内置 `BnNewtonsoft.Json`；压缩流用 `GZipStream`/`DeflateStream`（注：`ICSharpCode.SharpZipLib` 仅留 `Crc32`）；本机回环通信用原生 `System.Net.Sockets.Socket`。
+   - **禁止**：`HttpClient`、`WebClient`、`UdpClient`、`ZipArchive`、`ZipFile`、`System.Reflection.Emit.*`、`System.Threading.Mutex`、`ConcurrentBag<T>`、`System.Timers.Timer`、`FileStream`、`StreamReader`、`StreamWriter`、`FileInfo`、`DirectoryInfo`、`Assembly.ManifestModule`/`Location`/`CodeBase`/`GetExportedTypes`/`DefinedTypes`、两参 `Assembly.GetType(string, bool)`、`ReflectionTypeLoadException.Types`、`AppDomain.BaseDirectory`、`AppContext.BaseDirectory`、`DateTimeOffset.To/FromUnixTime*`、`EventInfo.Add/RemoveEventHandler`、任意 `[DllImport]` P/Invoke；**国际服额外裁剪** `Process`/`ProcessStartInfo`、`NetworkInterface`、`Version >= / <=`、`Environment.OSVersion.Version`（均已纳入 `CESIUM001` 双服交集拦截）。
+   - **避免运行期受限或单区服专属 API（`CESIUM007`）**：`BnNewtonsoft.Json`（仅国服存在）与 `FlowNewtonsoft.Json`（仅国际服存在，互不兼容）、`ClientWebSocket`、`SslStream`、`WebRequest.Create`（游戏已裁剪 `UnityEngine.TLSModule`）、`Expression<T>.Compile()`（无 IL JIT）、`Assembly.LoadFrom`/`LoadFile`、`(int)decimal`（Android 裁剪）。
+   - **安全替代**：HTTPS 一律用 `UnityEngine.Networking.UnityWebRequest`；跨区服 JSON 一律用 `CesiumLoader.SDK.Configuration.CesiumJson`；文件读写一律用单参数 `File.ReadAllText`/`WriteAllText`/`AppendAllText`/`ReadAllBytes`/`WriteAllBytes`；路径用 `CesiumLoader.SDK.IO.Path`（`SdkPath`）或 `ModContext.Directory`；版本比较用 `Version.CompareTo` / `SdkVersion.Compare`；打开外链用 `UnityEngine.Application.OpenURL`；压缩流用 `GZipStream`/`DeflateStream`（注：`ICSharpCode.SharpZipLib` 仅留 `Crc32`）；本机回环通信用原生 `System.Net.Sockets.Socket`。
 3. **HybridCLR 补充元数据泛型边界**：
-   - 仅 17 个核心 AOT 程序集（`mscorlib`、`System`、`System.Core`、`UnityEngine.CoreModule`、`UniTask`、`Google.Protobuf.Runtime`、`DOTween`、`Cinemachine`、`EasySave3.Runtime`、`Unity.Addressables`、`Unity.ResourceManager`、`Unity.RenderPipelines.Core.Runtime`、`spine-*` 等）加载了补充元数据，支持任意热更自定义 `struct` 泛型实参；其余 80 个 AOT 程序集（如 `BnNewtonsoft.Json`、`UnityEngine.UI`、`System.Xml`）仅支持引用类型共享泛型与已有 AOT 预编译特化。
+   - 仅 17 个核心 AOT 程序集（`mscorlib`、`System`、`System.Core`、`UnityEngine.CoreModule`、`UniTask`、`Google.Protobuf.Runtime`、`DOTween`、`Cinemachine`、`EasySave3.Runtime`、`Unity.Addressables`、`Unity.ResourceManager`、`Unity.RenderPipelines.Core.Runtime`、`spine-*` 等，国服与国际服一致）加载了补充元数据，支持任意热更自定义 `struct` 泛型实参；其余未加载补充元数据的 AOT 程序集（如 `UnityEngine.UI`、`System.Xml`）仅支持引用类型共享泛型与已有 AOT 预编译特化。
 4. **Unity ECall 隔离（`CESIUM004`）**：
    - 优先使用 SDK 封装（`CameraService`、`SceneService`、`InputService`、`UnityFrameRate`、`UiService`、`WidgetService`、`FairyGuiHelper`、`AudioService`）。
    - 必须直调 Unity `[MethodImpl(InternalCall)]` 且需容错时，拆入独立的 `[MethodImpl(MethodImplOptions.NoInlining)]` 私有方法（内部不含 `try/catch`），由外层 `try/catch` 调用。
@@ -94,8 +94,9 @@ apcsm package -c Release -o dist --stable-alias
 - **在线全量参考（按需查询具体重载或第三方库成员）**：
   - API 兼容性总览：`https://github.com/higashitaniyume/CesiumLoader/blob/master/docs/API-Compatibility-Overview.md`
     （CNB 镜像：`https://cnb.cool/aspatoys/CesiumLoader/-/blob/master/docs/API-Compatibility-Overview.md`）
-  - `netstandard 2.0` 全量可用成员（1,417 类 / 12,893 成员）：`https://github.com/higashitaniyume/CesiumLoader/blob/master/docs/api-reference/netstandard20-usable.md`
-  - `netstandard 2.0` 全量被裁剪成员（996 整类 + 5,339 重载）：`https://github.com/higashitaniyume/CesiumLoader/blob/master/docs/api-reference/netstandard20-stripped.md`
+  - 国际服（INT）与国服（CN）API 裁剪差异清单：`https://github.com/higashitaniyume/CesiumLoader/blob/master/docs/api-reference/cn-vs-int-diff.md`
+  - `netstandard 2.0` 全量可用成员（国服 1,417 类 / 12,893 成员；双服交集 1,397 类 / 12,741 成员）：`https://github.com/higashitaniyume/CesiumLoader/blob/master/docs/api-reference/netstandard20-usable.md`
+  - `netstandard 2.0` 全量被裁剪成员：`https://github.com/higashitaniyume/CesiumLoader/blob/master/docs/api-reference/netstandard20-stripped.md`
   - 游戏内置 42 个可用第三方库全量 API：`https://github.com/higashitaniyume/CesiumLoader/blob/master/docs/api-reference/third-party-libraries-usable.md`
   - 40 个存活与 29 个被裁剪 `UnityEngine` 模块全量 API：`https://github.com/higashitaniyume/CesiumLoader/blob/master/docs/api-reference/unity-modules-usable-and-stripped.md`
   - 审核准则原文：`https://forge.hiynet.com/guidelines`

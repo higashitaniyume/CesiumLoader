@@ -1,6 +1,6 @@
 # SDK 输入子系统（按键 / 鼠标 / 光标 / 输入独占）
 
-> 相关源码：`Services/InputBackend.cs`、`Services/InputService.cs`。
+> 相关源码：`loader/CesiumLoader.SDK/Inputs/`（`InputBackend.cs`、`InputService.cs`）。
 
 ## 1. 三层结构
 
@@ -49,9 +49,7 @@ SDK 不做自己的键名体系（`Enum.TryParse` 直接认）。
 | 鼠标键 `Mouse0`~`Mouse4`（含**侧键** `Mouse3`/`Mouse4`） | ✅ | ✅（`Mouse3`/`Mouse4` → `VK_XBUTTON1`/`VK_XBUTTON2`） |
 | 一次性滚轮 | ✅ | ✅ |
 
-> 兜底后端是"认得多少个键就映射多少个"的白名单（`Win32InputBackend.ToVirtualKey`），
-> 没进白名单的键会返回 0 = 永远认为"没按"。**新增键位支持时两边都要加**，
-> 并补 `InputBackendTests` 的断言 —— 漏了不会报错，只会表现为"设了没反应"。
+> 兜底后端采用显式虚拟键映射白名单（`Win32InputBackend.ToVirtualKey`），未进入白名单的键会返回 `0`（始终视为未按下）。扩展键位支持时需同时覆盖反射后端与 Win32 映射表。
 
 ## 3. 每帧读取一次的语义
 

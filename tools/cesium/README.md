@@ -6,7 +6,7 @@
 
 ## 安装
 
-作为 .NET 全局工具安装（需要 [.NET 8.0 SDK](https://dotnet.microsoft.com/download)）：
+作为 .NET 全局工具安装（需要 [.NET 10 SDK](https://dotnet.microsoft.com/download)）：
 
 ```powershell
 dotnet tool install -g apcsm

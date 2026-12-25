@@ -1,6 +1,6 @@
 # SDK UI 子系统（通知 / 窗口 / 覆盖层 / OnGUI 回调）
 
-> 相关源码：`UI/UiService.cs`。渲染本身交给可替换的 `IUiBackend`（IMGUI / 无渲染环境都能降级）。
+> 相关源码：`loader/CesiumLoader.SDK/UserInterface/`（`UiService.cs`、`WidgetService.cs`、`FairyGuiHelper.cs` 等）。渲染本身交给可替换的 `IUiBackend`（IMGUI / 无渲染环境都能降级）。
 
 ## 1. 设计原则
 
@@ -58,9 +58,7 @@ bool window = UiService.IsAnyWindowOpen();         // 只有打开的窗口
 bool block = UiService.ShouldBlockGameInput();     // 是否应该吃掉游戏输入
 ```
 
-> 实测修正：早期版本把"有通知"也算作挡住输入，导致提示一出现就吞掉玩家的点击。
-> 现在**通知不算挡住输入**；**HUD/标签类覆盖层也不算**——它们本身不接收输入，
-> 若算进去会让自由相机的滚轮/热键被常驻 HUD 永久屏蔽。只有真正打开的 mod 窗口才屏蔽输入。
+> **输入拦截语义**：通知与 HUD/标签类覆盖层本身不接收交互，不会阻断游戏输入；仅当存在已打开的交互式 mod 窗口时 `ShouldBlockGameInput()` 才返回 `true`。
 
 ## 7. 生命周期：mod 卸载自动清理
 
@@ -155,4 +153,4 @@ FairyGuiInspectionSnapshot tree = FairyGuiHelper.InspectTree(maxDepth: 4, maxNod
 FairyGuiNodeInfo hovered = FairyGuiHelper.InspectHovered();
 ```
 
-- `InspectTree` 与 `InspectHovered` 返回纯托管快照对象，可在日志转储、游戏内调试探针以及开发态 MCP 工具 `aptmcp_dev_inspect_ui` 中直接使用。
+- `InspectTree` 与 `InspectHovered` 返回纯托管快照对象，可在日志转储、游戏内调试探针以及开发态 MCP UI 检视工具中直接使用。

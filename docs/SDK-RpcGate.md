@@ -1,4 +1,78 @@
-# SDK：上行 RPC 拦截（实验性）
+# SDK：网络 RPC 协作与拦截（`RpcCallbackHub` 与 `RpcGate`）
+
+> 命名空间：`CesiumLoader.SDK.Networking`
+>
+> - **下行 S2C（服务端推送 / 回包）**：使用 `RpcCallbackHub` 进行多模组无冲突的只读订阅与有序拦截（`GameEvents` 已封装的 20 个核心槽位请优先使用 `GameEvents`）。
+> - **上行 C2S（客户端发往服务端）**：使用 `RpcGate` 将特定生成式 C2S 请求拦在本地并返回本地完成的 `RPCAsyncResult`。
+
+---
+
+## 第一部分：下行 S2C 回调协作中枢（`RpcCallbackHub`）
+
+游戏每个下行 `Core.Net.*S2CRPC` 只有一个 `public` 委托槽位（`On*ServerCallBackAsync`）。若多个模组各自轮询覆写同一槽位，极易形成循环递归（`A → B → A`）并在收包瞬间触发主线程栈溢出（`0xC00000FD`）。静态分析器 `CESIUM006` 也会对直接向 `*ServerCallBackAsync` 赋值发出警告。
+
+`RpcCallbackHub` 统一接管并协调这些槽位：
+- 无论多少个模组订阅或拦截同一槽位，中枢在游戏委托上最多只占 **1 层包装**；
+- `NetManager.Clear()` 容器重建或每局重置槽位后自动重挂（默认每 1 秒巡检一次）；若旧模组套在包装外层会自动礼让，不互相抢占；
+- 订阅者或拦截器抛异常会被隔离并自动放行游戏原回调，不卡死推送队列；
+- `Dispose()` 时注销对应监听者，最后一个监听者移除且槽位仍在顶部时自动还原原回调。
+
+### 1. 只读订阅（`Subscribe`）
+
+```csharp
+using System;
+using CesiumLoader.SDK.Networking;
+using Core.Net;
+using party.protocol;
+
+private IDisposable _sub;
+
+public override void OnInitialize()
+{
+    _sub = RpcCallbackHub.Subscribe<RoundStartS2CRPC, RoundStartS2C>(
+        (model, errId, isDispatch) =>
+        {
+            if (errId != 0 || model == null) return;
+            // 只读观察下行载荷（注意在网络回调时机触发，操作 UI 请经 MainThread.Run）
+        },
+        label: "MyMod");
+}
+
+public override void OnUnload()
+{
+    _sub?.Dispose();
+    _sub = null;
+}
+```
+
+### 2. 有序拦截（`Intercept`）
+
+`priority` 数值越小越靠外（越先执行）；调用 `await next()` 放行给下一层拦截器与游戏原回调，不调用 `next()` 直接返回即可短路吞掉本次回调：
+
+```csharp
+using CesiumLoader.SDK.Networking;
+using Core.Net;
+using Cysharp.Threading.Tasks;
+using party.protocol;
+
+IDisposable sub = RpcCallbackHub.Intercept<RoundStartS2CRPC, RoundStartS2C>(
+    async (ctx, next) =>
+    {
+        // ctx.Model / ctx.ErrorId / ctx.IsDispatch
+        if (ShouldBlock(ctx.Model))
+            return; // 短路，不执行后续拦截器与游戏原回调
+
+        await next();
+    },
+    priority: 0,
+    label: "MyMod");
+```
+
+> 签名：`Subscribe<TRpc, TModel>(Action<TModel, int, bool> observer, string label = null)`、`Intercept<TRpc, TModel>(RpcCallbackInterceptor<TModel> interceptor, int priority = 0, string label = null)`，并可调用 `RpcCallbackHub.EnsureAllHooked()` 立即触发一次全槽位挂钩检查。
+
+---
+
+## 第二部分：上行 C2S 请求拦截（`RpcGate`，实验性）
 
 > `RpcGate` 能把某个 **C2S 上行请求**拦在本地、不发往服务器，同时给调用方一个"本地已完成"的返回值，让游戏自己的后续逻辑照常跑。
 >
@@ -35,7 +109,7 @@ public class ChooseSkinC2SRPC
 | 拦下走生成式 RPC 类的 C2S 请求 | 拦下直接调 `RPCMsgManager.RPCCallStatic` 的代码 |
 | 让调用方拿到一个本地完成的 `RPCAsyncResult` | 改变服务器状态（**服务器收不到这个请求**） |
 | 按请求内容决定放行/拦截 | 修改请求内容后照常发送（本 API 不这么做） |
-| Dispose 后完全还原 | 拦截 S2C（那是 `GameEvents` 的领域，用委托槽位） |
+| Dispose 后完全还原 | 拦截 S2C（请使用 `GameEvents` 或上文的 `RpcCallbackHub`） |
 
 **拦截只影响本地**：服务器收不到这次请求，因此服务器状态不会改变，其它玩家也看不到你在本地做成的样子。被拦下的关键流程 RPC（移动/出牌等）只会让自己的客户端与服务端不一致，**不会骗过服务器**。
 
@@ -130,4 +204,4 @@ dotnet build loader/CesiumLoader.SDK/CesiumLoader.SDK.csproj -c Release
 dotnet test tests/CesiumLoader.SDK.Tests/CesiumLoader.SDK.Tests.csproj -c Release
 ```
 
-单元测试只覆盖 `RpcGate` 的纯逻辑内核（字段发现、判定护栏、延迟完成队列、换/还原语义），这些逻辑不引用游戏类型。字段替换与延迟完成依赖游戏类型，必须在游戏内验证：无订阅、放行、拦截、判定抛异常、容器重建后重挂、Dispose 还原。
+单元测试覆盖 `RpcGate` 与 `RpcCallbackHub` 的纯托管内核（字段发现、判定护栏、延迟完成队列、协作包装与换/还原语义）；涉及游戏类型容器替换的链路在游戏内生效。

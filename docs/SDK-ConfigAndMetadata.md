@@ -229,7 +229,7 @@ public static class ModEntry
     public static void Main()
     {
         SdkManifest.ExportSidecar();              // 导出 sidecar
-        ModBase.Run(OnInit, OnTick, tag: "Demo");
+        ModBase.Run(OnInit, tick: null, tag: "Demo");
     }
 
     static void OnInit()
@@ -239,10 +239,9 @@ public static class ModEntry
         cfg.SetDefault("Enabled", true);
         cfg.SetDefault("IntervalSec", 1);
         cfg.SaveIfDirty();
+        GameEvents.StartAutoHook();               // 事件驱动：内部自动维持 RPC 挂钩
         // ... 按 cfg 初始化
     }
-
-    static void OnTick() { GameEvents.EnsureHooked(); }
 }
 
 public class DemoConfig

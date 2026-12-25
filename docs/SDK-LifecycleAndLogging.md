@@ -4,19 +4,46 @@
 
 ## ModBase — mod 生命周期基座
 
+`ModBase` 同时提供**面向对象子类模式（推荐）**与**轻量回调模式（兼容旧模组）**：
+
 ```csharp
-public static class ModBase
+public abstract class ModBase : IMod
 {
-    public static void Run(Action init, Action tick, int delayMs = 30000, string tag = "MOD");
+    // 推荐：面向对象生命周期
+    public static T Run<T>(T mod, int delayMs = 30000, string tag = null) where T : ModBase;
+
+    // 兼容：回调式入口（tick 为 null 时纯事件驱动，不空转）
+    public static void Run(Action init, Action tick = null, int delayMs = 30000, string tag = "MOD");
+
+    public ModContext Context { get; }          // 上下文（Directory / RegisterCleanup 等）
+    public ModLifecycleState State { get; }     // 当前生命周期状态
+    public ModLogger Log { get; }               // 自动带模组标签的日志器
+    public ModConfig Config { get; }            // 自动落盘至 mods\{ModId}\config.json
+
+    public virtual string Name { get; }
+    public virtual string Version { get; }
+    public virtual string Author { get; }
+    public virtual string Description { get; }
+
+    public virtual void OnLoad() { }                                    // 启动门前（勿访问游戏单例）
+    public virtual void OnInitialize() { }                              // 游戏就绪后主线程执行
+    public virtual void OnSceneLoaded(Scene scene, LoadSceneMode mode) { }
+    public virtual void OnSceneUnloaded(Scene scene) { }
+    public virtual void OnUpdate() { }                                  // 仅覆写时注册，不覆写零开销
+    public virtual void OnLateUpdate() { }                              // 仅覆写时注册
+    public virtual void OnGUI() { }                                     // UI 渲染后端可用时调用
+    public virtual void OnConfigChanged() { }                           // 配置热重载后主线程触发
+    public virtual void OnUnload() { }                                  // 退出卸载（SDK 已先执行自动清理）
 }
 ```
 
 | 参数 | 说明 |
 |---|---|
-| `init` | 初始化回调（订阅事件/读配置），可为 `null`。在启动门通过后执行一次 |
-| `tick` | 每秒轮询回调，可为 `null`。`init` 之后无限循环执行 |
+| `mod` | `ModBase` 子类实例；SDK 自动注册 `ModContext`、主线程生命周期与配置热重载，卸载时自动清理订阅、协程与 UI |
+| `init` | 回调模式初始化委托（订阅事件/读配置），可为 `null`。在启动门通过后于主线程执行一次 |
+| `tick` | 回调模式可选每秒轮询，默认 `null`（纯事件驱动，无轮询开销） |
 | `delayMs` | **启动上限**，默认 **30000ms**。游戏就绪即初始化，最坏才等满这么久（兜底：启动早期访问 `NetManager`/`UIManager` 等单例触发 0x80000003） |
-| `tag` | 日志来源标签，写入日志的 `[tag]` 前缀 |
+| `tag` | 日志来源标签，写入日志的 `[tag]` 前缀；对象模式省略时默认使用 `mod.Name` |
 
 ### 行为细节
 
@@ -45,23 +72,64 @@ mod 由加载器在 HybridCLR 热更就绪时调用 `Main()`，此时游戏自�
 
 ### 典型用法
 
+#### 方式一：继承 `ModBase`（推荐）
+
+```csharp
+using CesiumLoader.SDK.Gameplay;
+using CesiumLoader.SDK.Manifests;
+using CesiumLoader.SDK.Mods;
+
+namespace MyMod
+{
+    public static class ModEntry
+    {
+        public static void Main()
+        {
+            SdkManifest.ExportSidecar();
+            ModBase.Run(new MyModController(), tag: "MyMod");
+        }
+    }
+
+    public sealed class MyModController : ModBase
+    {
+        public override void OnInitialize()
+        {
+            GameEvents.CardUsed += OnCardUsed;
+            GameEvents.StartAutoHook(); // 内部自动维持战斗与房间 RPC 挂钩
+        }
+
+        public override void OnConfigChanged()
+        {
+            // 配置热重载后刷新状态
+        }
+
+        public override void OnUnload()
+        {
+            GameEvents.CardUsed -= OnCardUsed;
+        }
+
+        private void OnCardUsed(long pid, int cardId, int remain)
+        {
+            Log.Info($"玩家 {pid} 出牌 {Names.Card(cardId)}");
+        }
+    }
+}
+```
+
+#### 方式二：轻量回调模式（纯事件驱动）
+
 ```csharp
 public static class ModEntry
 {
     public static void Main()
     {
-        ModBase.Run(OnInit, OnTick, tag: "MyMod");
+        ModBase.Run(OnInit, tick: null, tag: "MyMod");
     }
 
     static void OnInit()
     {
         GameEvents.CardUsed += (pid, cardId, remain) => { /* ... */ };
-    }
-
-    static void OnTick()
-    {
-        GameEvents.EnsureHooked();  // 保持事件挂钩(可选: StartAutoHook 已内部维持)
-        // 其他每秒轮询逻辑
+        GameEvents.StartAutoHook();
     }
 }
 ```

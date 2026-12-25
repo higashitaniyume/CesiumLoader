@@ -64,7 +64,7 @@ public static class Names
 {
     public static string Card(int cardId);                     // 卡牌名: "真实名(id)", 查不到"未知卡{id}"
     public static string Card(int cardId, bool withId);        // withId=false 只返回名字
-    public static string Relic(int relicId);                   // 遗物名: "真实名(id)", 查不到"遗物{id}"
+    public static string Relic(int relicId);                   // 筹码名: "真实名(id)", 查不到时回退 "遗物{id}"（历史兼容前缀）
     public static string Relic(int relicId, bool withId);      // withId=false 只返回名字
     public static string Skill(int skillId);                   // 技能名: "真实名(id)", 查不到"技能{id}"
     public static string Skill(int skillId, bool withId);      // withId=false 只返回名字
@@ -78,7 +78,7 @@ public static class Names
 | 方法 | 查找来源 | Fallback |
 |---|---|---|
 | `Card` | 卡牌配置表 → 技能表（卡表查不到可能是技能卡） | `未知卡{id}`（id ≤ 0 时 `卡{id}`）；`withId=false` 未知时为 `未知卡牌` |
-| `Relic` | 遗物配置表 | `遗物{id}`；`withId=false` 未知时为 `未知筹码` |
+| `Relic` | 筹码配置表 | `withId=true` 时回退 `遗物{id}`（保留历史兼容前缀）；`withId=false` 未知时为 `未知筹码` |
 | `Skill` | 技能配置表 | `技能{id}`；`withId=false` 未知时为 `未知技能` |
 | `Character` | `CharacterHandle.GetCharacterName` | `角色{id}` |
 | `BattleRole` | 玩家昵称 → 怪物名（HeroId + CharacterType.Monster） | `P{PlayerId}` |

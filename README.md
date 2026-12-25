@@ -80,9 +80,9 @@ apcsm package MyMod -o dist --stable-alias      # 打包标准分发 zip
 | --- | --- | --- |
 | 使用指南 | [内置模组清单](docs/Builtin-Mods.md) · [配置与 Debug Shell](docs/Configuration-And-Shell.md) | 29 个内置模组说明、目录布局、`doorstop_config.json`、变速与命令行 Shell |
 | AI 与审核 | [AI 开发 Skill](skills/cesium-mod-dev/SKILL.md) · [模组市场审核准则](docs/MOD-REVIEW-CHECKLIST.md) | 供 AI Agent 自动开发的完整 Skill 与 [forge.hiynet.com](https://forge.hiynet.com/guidelines) 审核规范 |
-| API 兼容性 | [API 兼容性总览](docs/API-Compatibility-Overview.md) · [全量 API 清单](docs/api-reference/README.md) | `netstandard 2.0` 全量可用/不可用成员、42 个内置第三方库与 40 个 Unity 模块清单 |
+| API 兼容性 | [API 兼容性总览](docs/API-Compatibility-Overview.md) · [国服 vs 国际服差异](docs/api-reference/cn-vs-int-diff.md) · [全量 API 清单](docs/api-reference/README.md) | `netstandard 2.0` 双服交集/差异、42 个内置第三方库与 40 个 Unity 模块清单 |
 | SDK 入门 | [SDK 概览](docs/SDK-Overview.md) · [生命周期与日志](docs/SDK-LifecycleAndLogging.md) · [配置与元数据](docs/SDK-ConfigAndMetadata.md) · [路径服务](docs/SDK-Paths.md) · [能力声明](docs/SDK-CapabilitiesAndMetadata.md) | 模组骨架、启动门、热重载配置、路径发现与元数据声明 |
-| 游戏交互 | [事件](docs/SDK-Events.md) · [玩家与名字](docs/SDK-PlayersAndNames.md) · [上行 RPC 拦截](docs/SDK-RpcGate.md) · [操作](docs/SDK-Actions.md) | `GameEvents`、玩家/配表读取、RPC 协作与游戏指令 |
+| 游戏交互 | [事件](docs/SDK-Events.md) · [玩家与名字](docs/SDK-PlayersAndNames.md) · [RPC 协作与拦截](docs/SDK-RpcGate.md) · [操作](docs/SDK-Actions.md) | `GameEvents`、玩家/配表读取、`RpcCallbackHub`/`RpcGate` 与游戏指令 |
 | 引擎与工具 | [UI](docs/SDK-UI.md) · [输入与光标](docs/SDK-InputAndCursor.md) · [相机](docs/SDK-Camera.md) · [场景与协程](docs/SDK-SceneAndCoroutines.md) · [音频](docs/SDK-Audio.md) · [变速](docs/SDK-SpeedHack.md) · [帧率](docs/SDK-FrameRate.md) · [窗口焦点](docs/SDK-WindowFocus.md) · [诊断](docs/SDK-Diagnostics.md) | FairyGUI、覆盖层、相机、音频、时间与调试工具 |
 | 质量保障 | [Unity ECall 隔离](docs/SDK-UnityInterop.md) · [分析器与离线回放测试](docs/SDK-TestingAndAnalyzers.md) | ECall 安全边界、`CesiumLoader.Analyzers`（`CESIUM001`–`CESIUM007`）与 `GameEventSimulator` |
 | 源码构建 | [构建、目录与发布](docs/Building-And-Release.md) · [更新日志](CHANGELOG.md) | 本地编译加载器与内置模组、CI 发布流程与 Debug 版包说明 |

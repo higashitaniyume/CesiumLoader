@@ -1,13 +1,13 @@
 # 游戏内置可用第三方库与 Unity 扩展包全量 API 清单
 
-> 基线：Astral Party 国服 3.3.0 / Unity 2022.3.62f3（IL2CPP v31 + HybridCLR）。本清单列出游戏本体自带且可在模组中引用的全部第三方库与 Unity 扩展包（共 42 个 AOT 程序集）的**全量公开类型与成员**。
+> 基线：Astral Party 国服 3.3.0 / Unity 2022.3.62f3（IL2CPP v31 + HybridCLR）。本清单列出游戏本体自带且可在模组中引用的全部第三方库与 Unity 扩展包（共 42 个 AOT 程序集）的**全量公开类型与成员**；国服与国际服的差异对照（如 `BnNewtonsoft.Json.dll` 与 `FlowNewtonsoft.Json.dll`）见 [`cn-vs-int-diff.md`](cn-vs-int-diff.md)。
 > 注：核心游戏业务与协议类型位于热更程序集 `AstralParty.Runtime.dll`（未经过 AOT 裁剪，全量可用，编译期直接引用 `refs/game/AstralParty.Runtime.dll` 即可）。
 
 ## 目录总览
 
 | 分类 | 程序集 | 公开类型 | 公开方法 | HybridCLR 补充元数据 |
 |---|---|---:|---:|:---:|
-| JSON 序列化 | `BnNewtonsoft.Json.dll` | 109 | 701 | — |
+| JSON 序列化（仅国服；跨服请用 `CesiumJson`） | `BnNewtonsoft.Json.dll` | 109 | 701 | — |
 | 异步与任务（UniTask） | `UniTask.dll` | 261 | 957 | ✅ |
 | 异步与任务（UniTask） | `UniTask.Addressables.dll` | 1 | 6 | ✅ |
 | 异步与任务（UniTask） | `UniTask.DOTween.dll` | 3 | 14 | — |
@@ -51,7 +51,7 @@
 | 运行时与安全底层库 | `System.Runtime.CompilerServices.Unsafe.dll` | 1 | 5 | — |
 
 > **使用提示**：
-> - `BnNewtonsoft.Json.dll` 是游戏内置的 Newtonsoft.Json 变体（命名空间 `BnNewtonsoft.Json`），未加载补充元数据，反序列化热更自定义引用类型（`class`）可用，但避免直接作为泛型参数传入自定义 `struct`。
+> - **跨区服重要提示**：`BnNewtonsoft.Json.dll` **仅存在于国服**（国际服使用不同程序集名与命名空间的 `FlowNewtonsoft.Json.dll`，见 [`cn-vs-int-diff.md`](cn-vs-int-diff.md)）。直接引用任一变体都会导致另一区服抛出 `FileNotFoundException` / `TypeLoadException`（`CESIUM007` 警告）。**跨区服模组请统一使用 `CesiumLoader.SDK.Configuration.CesiumJson`**。若仅面向单区服开发，注意该库未加载补充元数据，避免直接作为泛型参数传入自定义 `struct`。
 > - `ICSharpCode.SharpZipLib.dll` 经过重度裁剪，**仅保留 `ICSharpCode.SharpZipLib.Checksums.Crc32`**，`ZipFile`/`ZipInputStream` 均已裁剪；压缩流请改用 `System.IO.Compression.GZipStream` / `DeflateStream`。
 > - 标注 `✅` 补充元数据的库（`UniTask`、`Google.Protobuf.Runtime`、`DOTween`、`Cinemachine`、`EasySave3.Runtime`、`spine-*`、`Unity.Addressables`、`Unity.ResourceManager`、`Unity.RenderPipelines.Core.Runtime`）可安全使用任意热更自定义 `struct` 作为泛型实参。
 

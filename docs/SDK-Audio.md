@@ -1,7 +1,6 @@
 # SDK 音频子系统
 
 > 相关源码：`loader/CesiumLoader.SDK/Audio/`（`AudioService.cs`、`AudioEvents.cs`、`IAudioBackend.cs`、`UnityAudioBackend.cs`、`WavUtility.cs` 等）。
-> 示例 Mod 见 `mods/AudioSampleMod/`。
 
 ## 1. 架构与分层
 

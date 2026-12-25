@@ -1,11 +1,11 @@
-# HybridCLR / AOT API 兼容性与裁剪总览（国服 3.3.0）
+# HybridCLR / AOT API 兼容性与裁剪总览（3.3.0）
 
-> 适用基线：Astral Party 国服 3.3.0 / Unity 2022.3.62f3（IL2CPP v31 + HybridCLR）。本页汇总游戏对 `.NET Standard 2.0`、Unity 模块与内置第三方库的裁剪全景及安全替代方案；完整逐成员清单见 [`docs/api-reference/`](api-reference/README.md)。
+> 适用基线：Astral Party 3.3.0 / Unity 2022.3.62f3（IL2CPP v31 + HybridCLR，国服 `8vJXn6CN` 与国际服 `8vJXnINT`）。本页汇总游戏对 `.NET Standard 2.0`、Unity 模块与内置第三方库的裁剪全景及安全替代方案；完整逐成员清单见 [`docs/api-reference/`](api-reference/README.md)，国服与国际服逐项差异见 [`cn-vs-int-diff.md`](api-reference/cn-vs-int-diff.md)。
 
 ## 1. 运行时裁剪机制与三类程序集
 
-1. **AOT 程序集（97 个存活，54 个整包被裁剪）**：随 `GameAssembly.dll` 编译，受 UnityLinker 裁剪。模组调用被裁剪的类型或方法重载会在 **JIT / 解释器转换阶段**抛出 `TypeLoadException` 或 `MissingMethodException: MethodNotFind`（**同方法 `try/catch` 无法捕获**）。
-2. **HybridCLR 补充元数据 AOT 程序集（17 个）**：运行时通过 `LoadMetadataForAOTAssembly` 加载补充元数据，支持模组传入**任意自定义 `struct` 泛型实参**（例如 `List<MyStruct>`、`Dictionary<int, MyStruct>`、`UniTask<MyStruct>`）。其余 80 个未加载补充元数据的 AOT 程序集仅支持**引用类型共享泛型**及游戏已预编译的 AOT 泛型特化。
+1. **AOT 程序集（国服 97 个存活 / 国际服 96 个存活，54 个整包被裁剪）**：随 `GameAssembly.dll` 编译，受 UnityLinker 裁剪。模组调用被裁剪的类型或方法重载会在 **JIT / 解释器转换阶段**抛出 `TypeLoadException` 或 `MissingMethodException: MethodNotFind`（**同方法 `try/catch` 无法捕获**）。
+2. **HybridCLR 补充元数据 AOT 程序集（17 个，国服与国际服一致）**：运行时通过 `LoadMetadataForAOTAssembly` 加载补充元数据，支持模组传入**任意自定义 `struct` 泛型实参**（例如 `List<MyStruct>`、`Dictionary<int, MyStruct>`、`UniTask<MyStruct>`）。其余未加载补充元数据的 AOT 程序集仅支持**引用类型共享泛型**及游戏已预编译的 AOT 泛型特化。
 3. **热更主程序集（`AstralParty.Runtime.dll`）**：完全运行在 HybridCLR 解释器上，不经过 UnityLinker 裁剪（10,620 类 / 72,265 方法全量可用）。
 
 ### 17 个已加载 HybridCLR 补充元数据的 AOT 程序集
@@ -14,35 +14,36 @@
 
 ## 2. `.NET Standard 2.0` 裁剪总览
 
-| 指标 | 数量 | 占比 |
+| 指标 | 国服 (`8vJXn6CN`) | 国际服 (`8vJXnINT`) |
 |---|---:|---:|
-| 公开类型总数 | 2,413 | 100.00% |
-| 可用类型（完整保留 / 部分裁剪） | 1,417 (718 / 699) | 58.72% |
-| 整类被裁剪 | 996 | 41.28% |
-| 公开/受保护成员总数（精确到重载、构造、属性访问器、字段） | 26,823 | 100.00% |
-| 可用成员（精确匹配 / 基类继承匹配） | 12,893 (12,833 / 60) | 48.07% |
-| 已裁剪成员（不可用） | 13,930 | 51.93% |
+| 公开类型总数 | 2,413 | 2,413 |
+| 可用类型 | 1,417 (58.72%) | 1,397 (57.89%) |
+| 整类被裁剪 | 996 | 1,016 |
+| 公开/受保护成员总数（精确到重载、构造、属性访问器、字段） | 26,823 | 26,823 |
+| 可用成员 | 12,893 (48.07%) | 12,742 (47.50%) |
+| 已裁剪成员（不可用） | 13,930 | 14,081 |
 
-> 全部 996 个整类裁剪与 5,339 个成员裁剪重载均已内置到 Roslyn 静态分析器 `CesiumLoader.Analyzers`（`CESIUM001`），编译期即可直接报错拦截。
+> `CesiumLoader.Analyzers`（`CESIUM001`）已内置 **国服 ∪ 国际服** 裁剪并集（1,016 个整类裁剪 + 5,190 个成员/重载裁剪），编译期自动保障双区服交集（`CN ∩ INT`）安全。
 
-## 3. 常见被裁剪 / 受限 API 与安全替代速查
+## 3. 常见被裁剪 / 受限 / 跨服差异 API 与安全替代速查
 
 | 需求 | 不可用或受限 API | 原因 | 推荐替代方案 |
 |---|---|---|---|
-| HTTP / HTTPS 请求 | `HttpClient`、`WebClient`、`HttpWebRequest`、`ClientWebSocket` | `System.Net.Http` / `UnityEngine.TLSModule` 已裁剪，无可用托管 TLS 栈 | `UnityEngine.Networking.UnityWebRequest` |
-| JSON 序列化 | `System.Text.Json`、`DataContractJsonSerializer` | 不在 `netstandard2.0` 或已裁剪 | `CesiumLoader.SDK.Configuration.CesiumJson` 或内置 `BnNewtonsoft.Json` |
+| HTTP / HTTPS 请求 | `HttpClient`、`WebClient`、`HttpWebRequest`、`ClientWebSocket`、`SslStream` | `System.Net.Http` / `UnityEngine.TLSModule` 已裁剪，无可用托管 TLS 栈 | `UnityEngine.Networking.UnityWebRequest` |
+| JSON 序列化 | `System.Text.Json`、`DataContractJsonSerializer`、`BnNewtonsoft.Json` / `FlowNewtonsoft.Json`（跨服差异） | 国服内置 `BnNewtonsoft.Json.dll`，国际服内置 `FlowNewtonsoft.Json.dll`，互不兼容 | **跨服统一使用 `CesiumLoader.SDK.Configuration.CesiumJson`** |
 | ZIP / 压缩 | `ZipArchive`、`ZipFile`、`ICSharpCode.SharpZipLib.Zip.*` | `System.IO.Compression.dll` 缺失；`SharpZipLib` 仅留 `Crc32` | `System.IO.Compression.GZipStream` / `DeflateStream`（`System.dll` 保留） |
-| 文件读写 | `FileStream.Flush(bool)`、`FileStream.Lock/Unlock`、`FileInfo`/`StreamReader`（跨平台/安卓裁剪差异） | 部分重载已裁，安卓/旧版裁剪更严格 | 单参数 `File.ReadAllText` / `WriteAllText` / `AppendAllText` / `ReadAllBytes` / `WriteAllBytes` |
+| 文件读写 | `FileStream`、`StreamReader`、`StreamWriter`、`FileInfo`、`DirectoryInfo` | 部分构造/重载已裁（国际服连 `FileStream(path, mode)` 也已裁剪），移动端更严格 | 单参数 `File.ReadAllText` / `WriteAllText` / `AppendAllText` / `ReadAllBytes` / `WriteAllBytes` |
 | 路径定位 | `Assembly.Location`、`Assembly.CodeBase`、`AppDomain.BaseDirectory`、`AppContext.BaseDirectory` | 被裁剪或热更程序集返回空串 | `CesiumLoader.SDK.IO.Path`（`SdkPath`）、`ModContext.Directory` |
 | 反射枚举类型 | `Assembly.ManifestModule`、`GetExportedTypes()`、`DefinedTypes`、`Assembly.GetType(2)`、`ReflectionTypeLoadException.Types` | 均被 AOT 裁剪 | `RuntimeAssemblyService.FindType` / 隔离 `[NoInlining]` 调用 `Assembly.GetTypes()` |
 | 反射绑定事件 | `EventInfo.AddEventHandler` / `RemoveEventHandler` | 均被 AOT 裁剪 | `GetMethod("add_..." / "remove_...").Invoke(...)` |
-| Unix 时间戳 | `DateTimeOffset.ToUnixTimeMilliseconds()` / `ToUnixTimeSeconds()` / `FromUnixTime*`、`DateTimeOffset.Add*` | 均被 AOT 裁剪 | `DateTime.UtcNow.Ticks / TimeSpan.TicksPerMillisecond` 自行换算 |
-| 同步与并发 | `System.Threading.Mutex`（全 7 个成员被裁）、`ConcurrentBag<T>`、`ConcurrentQueue<T>.TryPeek`、`System.Timers.Timer` | 均被 AOT 裁剪 | `lock`、`ConcurrentDictionary<K,V>`（25/25 完整保留）、`Queue<T>` + `lock` |
-| 十进制解析与强转 | `Decimal.Parse(string)`、`Decimal.TryParse(string, out _)`、`Decimal.Round(decimal)`、`Decimal.op_Explicit`（`byte`/`short`/`uint` 等；安卓亦裁 `int`） | 部分成员被裁剪 | 优先使用 `double` / `long`，或用 `Convert` / 显式四参重载 |
-| 动态代码生成 | `System.Reflection.Emit.*`、`Expression<T>.Compile()` | IL2CPP 无运行时 IL JIT | 避免动态 IL / 表达式编译，使用静态委托或缓存反射 |
+| Unix 时间戳 | `DateTimeOffset.To/FromUnixTime*`、`DateTimeOffset.Add*`、`UtcTicks` | 均被 AOT 裁剪 | `DateTime.UtcNow.Ticks / TimeSpan.TicksPerMillisecond` 自行换算 |
+| 同步与并发 | `System.Threading.Mutex`（全 7 成员被裁）、`ConcurrentBag<T>`、`ConcurrentQueue<T>.TryPeek`、`System.Timers.Timer` | 均被 AOT 裁剪 | `lock`、`ConcurrentDictionary<K,V>`（25/25 完整保留）、`Queue<T>` + `lock` |
+| 版本号 / 进程 / 网卡 | `Version >= / <=`、`Environment.OSVersion.Version`、`Process`、`NetworkInterface` | 国际服已全部裁剪 | `Version.CompareTo` / `SdkVersion.Compare`、`Application.OpenURL` |
+| 十进制解析与强转 | `Decimal.Parse(string)`、`Decimal.TryParse(string, out _)`、`Decimal.Round(decimal)`、`Decimal.op_Explicit`（`byte`/`short`/`uint` 等；安卓亦裁 `int`） | 部分成员被裁剪 | 优先使用 `double` / `long`，或用 `Convert` / 保留重载 |
+| 动态代码生成 | `System.Reflection.Emit.*`、`Expression<T>.Compile()` | IL2CPP 无运行时 IL JIT | 静态委托或缓存反射 |
 | 局域网 / 本机通信 | 任意 `[DllImport]` P/Invoke、`UdpClient`（已裁剪） | 热更无 Managed2Native thunk；`UdpClient` 被裁剪 | 原生 `System.Net.Sockets.Socket` 本机回环 UDP/TCP 或 SDK 通道 |
 
-## 4. `netstandard 2.0` 按命名空间保留率
+## 4. `netstandard 2.0` 按命名空间保留率（国服基线）
 
 | 命名空间 | 总类 | 可用类 | 整类裁剪 | 总成员 | 可用成员 | 裁剪成员 | 保留率 |
 |---|---:|---:|---:|---:|---:|---:|---:|
@@ -129,6 +130,7 @@
 
 | 文档 | 说明 |
 |---|---|
+| [api-reference/cn-vs-int-diff.md](api-reference/cn-vs-int-diff.md) | **国服 vs 国际服差异清单**：国际服比国服多/少的所有程序集、类型与成员 |
 | [api-reference/netstandard20-usable.md](api-reference/netstandard20-usable.md) | `netstandard 2.0` **全部可用**类型（1,417）与成员（12,893）全量清单 |
 | [api-reference/netstandard20-stripped.md](api-reference/netstandard20-stripped.md) | `netstandard 2.0` **全部不可用（被裁剪）**类型（996）与成员（13,930）全量清单 |
 | [api-reference/third-party-libraries-usable.md](api-reference/third-party-libraries-usable.md) | 游戏内置全部 **42 个第三方库与 Unity 扩展包**公开可用成员全量清单 |

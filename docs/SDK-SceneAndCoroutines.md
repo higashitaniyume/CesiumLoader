@@ -1,6 +1,6 @@
 # SDK 场景与协程
 
-> 相关源码：`Services/SceneService.cs`、`Services/CoroutineService.cs`。
+> 相关源码：`loader/CesiumLoader.SDK/Scenes/SceneService.cs`、`loader/CesiumLoader.SDK/Scheduling/CoroutineService.cs`。
 
 ## 1. 场景查询
 
