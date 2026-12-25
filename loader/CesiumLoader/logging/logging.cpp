@@ -140,25 +140,35 @@ std::shared_ptr<spdlog::logger> make_file_logger(const std::wstring& path)
 
 // ---------- 本次启动的日志文件(一次启动一套) ----------
 
-// 同一次启动产生的三个日志文件名(都在同一个目录下), 只差前缀。改前缀要连 loader.cpp 的
+// 同一次启动产生的四个日志文件名(都在同一个目录下), 共用会话标识。改前缀要连 loader.cpp 的
 // 转发线程与托管侧(SdkLog/Bootstrap, 通过环境变量拿完整路径)一起改。
 constexpr const wchar_t* kLoaderPrefix = L"cesium-loader-";
 constexpr const wchar_t* kActivityPrefix = L"activity-mod-";
 constexpr const wchar_t* kErrorsPrefix = L"mod-errors-";
+constexpr const wchar_t* kModulesPrefix = L"modules-";
 constexpr const wchar_t* kLogSuffix = L".log";
+constexpr const wchar_t* kTxtSuffix = L".txt";
 
-std::wstring join_log_path(const std::wstring& dir, const wchar_t* prefix, const std::wstring& sid)
+std::wstring join_log_path(const std::wstring& dir, const wchar_t* prefix, const std::wstring& sid,
+                           const wchar_t* suffix = kLogSuffix)
 {
-    return dir + L"\\" + prefix + sid + kLogSuffix;
+    return dir + L"\\" + prefix + sid + suffix;
 }
 
-// 该会话标识是否已经有文件落过盘(三个文件查任意一个)。用来给 pid 复用的极端情况兜底。
+// 该会话标识是否已经有文件落过盘(四个文件查任意一个)。用来给 pid 复用的极端情况兜底。
 bool session_taken(const std::wstring& dir, const std::wstring& sid)
 {
-    const wchar_t* prefixes[3] = { kLoaderPrefix, kActivityPrefix, kErrorsPrefix };
-    for (const wchar_t* p : prefixes)
+    struct Spec { const wchar_t* prefix; const wchar_t* suffix; };
+    const Spec specs[4] = {
+        { kLoaderPrefix, kLogSuffix },
+        { kActivityPrefix, kLogSuffix },
+        { kErrorsPrefix, kLogSuffix },
+        { kModulesPrefix, kTxtSuffix },
+    };
+    for (const Spec& sp : specs)
     {
-        if (GetFileAttributesW(join_log_path(dir, p, sid).c_str()) != INVALID_FILE_ATTRIBUTES) return true;
+        if (GetFileAttributesW(join_log_path(dir, sp.prefix, sid, sp.suffix).c_str()) != INVALID_FILE_ATTRIBUTES)
+            return true;
     }
     return false;
 }
@@ -302,17 +312,18 @@ void set_profile_name(const std::string& profile)
     if (s.loader) { try { s.loader->flush(); } catch (...) {} s.loader.reset(); }
     if (s.errors) { try { s.errors->flush(); } catch (...) {} s.errors.reset(); }
     s.errors_path.clear();
-    auto try_rename = [&](const wchar_t* prefix) {
-        const std::wstring old_path = join_log_path(dir, prefix, old);
-        const std::wstring new_path = join_log_path(dir, prefix, candidate);
+    auto try_rename = [&](const wchar_t* prefix, const wchar_t* suffix) {
+        const std::wstring old_path = join_log_path(dir, prefix, old, suffix);
+        const std::wstring new_path = join_log_path(dir, prefix, candidate, suffix);
         if (GetFileAttributesW(old_path.c_str()) != INVALID_FILE_ATTRIBUTES)
         {
             MoveFileW(old_path.c_str(), new_path.c_str());
         }
     };
-    try_rename(kLoaderPrefix);
-    try_rename(kActivityPrefix);
-    try_rename(kErrorsPrefix);
+    try_rename(kLoaderPrefix, kLogSuffix);
+    try_rename(kActivityPrefix, kLogSuffix);
+    try_rename(kErrorsPrefix, kLogSuffix);
+    try_rename(kModulesPrefix, kTxtSuffix);
     s.session = candidate;
     publish_detach_log_path_locked(join_log_path(dir, kLoaderPrefix, candidate));
 }
@@ -343,6 +354,13 @@ std::wstring activity_log_path(const std::wstring& dir)
     State& s = state();
     std::lock_guard<std::mutex> lock(s.mtx);
     return join_log_path(dir, kActivityPrefix, session_id_locked(s));
+}
+
+std::wstring modules_log_path(const std::wstring& dir)
+{
+    State& s = state();
+    std::lock_guard<std::mutex> lock(s.mtx);
+    return join_log_path(dir, kModulesPrefix, session_id_locked(s), kTxtSuffix);
 }
 
 void write(const std::string& msg)

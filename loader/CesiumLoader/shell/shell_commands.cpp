@@ -9,6 +9,7 @@
 #include "logging/logging.h"
 #include "platform/loader.h"
 #include "runtime/crashdump.h"
+#include "runtime/module_monitor.h"
 #include "runtime/state.h"
 #include "shell/command.h"
 #include "shell/shell.h"
@@ -141,7 +142,26 @@ void cmd_status(const std::vector<std::string>&)
                       mem, count_threads()));
 
     print("变速   " + format_speed_line() +
-          fmt::format(" · base {}", format_double(snap.cfg.speedhackBaseSpeed)));    print(fmt::format("mods   {}/{} 已加载", loaded, snap.mods.size()));
+          fmt::format(" · base {}", format_double(snap.cfg.speedhackBaseSpeed)));
+    print(fmt::format("mods   {}/{} 已加载", loaded, snap.mods.size()));
+
+    {
+        const auto mod_sum = cesium::module_monitor::summary();
+        if (mod_sum.ready)
+        {
+            const std::string hooks_text = mod_sum.tampered_hooks == 0
+                ? "time-hooks ok"
+                : fmt::format("time-hooks TAMPERED {}", mod_sum.tampered_hooks);
+            const WORD color = (mod_sum.risk_count > 0 || mod_sum.tampered_hooks > 0) ? LOG_YELLOW : LOG_DEFAULT;
+            print(fmt::format("模块   {} (third-party {}, risk {}, {})",
+                              mod_sum.total, mod_sum.third_party_count, mod_sum.risk_count, hooks_text),
+                  color);
+        }
+        else
+        {
+            print("模块   初始化中…", LOG_DIM);
+        }
+    }
 
     {
         const auto update = cesium::update::summary();
@@ -209,11 +229,12 @@ void cmd_paths(const std::vector<std::string>&)
         { "configs(legacy)", configs_dir() },
         { "config", config_path() },
         { "boot log", cesium::log::loader_log_path() },
+        { "modules log", cesium::log::modules_log_path(logs_dir()) },
     };
 
     for (const Entry& e : entries)
     {
-        print(fmt::format("{} {}", pad_right(e.label, 10),
+        print(fmt::format("{} {}", pad_right(e.label, 16),
                           narrow(e.path) + (file_exists(e.path) ? "" : "  (不存在)")),
               file_exists(e.path) ? LOG_DEFAULT : LOG_YELLOW);
     }
@@ -250,12 +271,99 @@ void cmd_mods(const std::vector<std::string>& args)
     }
 }
 
+void cmd_modules(const std::vector<std::string>& args)
+{
+    const auto sum = cesium::module_monitor::summary();
+    const auto mods = cesium::module_monitor::modules_snapshot();
+    const auto tampers = cesium::module_monitor::tamper_snapshot();
+
+    if (!sum.ready)
+    {
+        print("模块快照尚未完成(后台采集进行中)", LOG_YELLOW);
+        return;
+    }
+
+    const bool all = !args.empty() && (args[0] == "--all" || args[0] == "-a");
+
+    print(fmt::format("模块     {} 已加载 (sys {} · game {} · third-party {} · risk {}) · +{} / -{}",
+                      sum.total, sum.sys_count, sum.game_count, sum.third_party_count, sum.risk_count,
+                      sum.loaded_events, sum.unloaded_events),
+          sum.risk_count > 0 ? LOG_YELLOW : LOG_CYAN);
+
+    if (tampers.empty())
+    {
+        print(fmt::format("时间钩子 完整 (监控 {} 个入口)", sum.monitored_hooks),
+              sum.monitored_hooks > 0 ? LOG_GREEN : LOG_DIM);
+    }
+    else
+    {
+        print(fmt::format("时间钩子 检测到 {} 处篡改!", tampers.size()), LOG_YELLOW);
+        for (const auto& ev : tampers)
+        {
+            print(fmt::format("  !TAMPER {} @ 0x{:016X} -> {} ({})",
+                              ev.api_name, ev.address,
+                              ev.target_module.empty() ? "unknown" : ev.target_module,
+                              ev.detected_at),
+                  LOG_YELLOW);
+        }
+    }
+
+    size_t shown = 0;
+    for (const auto& m : mods)
+    {
+        if (!all &&
+            m.category != cesium::module_monitor::ModuleCategory::Risk &&
+            m.category != cesium::module_monitor::ModuleCategory::ThirdParty)
+        {
+            continue;
+        }
+        if (shown == 0)
+        {
+            print(pad_right("cat", 12) + pad_right("base", 20) + pad_right("version", 20) + "path", LOG_CYAN);
+        }
+        WORD color = LOG_DEFAULT;
+        switch (m.category)
+        {
+        case cesium::module_monitor::ModuleCategory::Risk:       color = LOG_YELLOW; break;
+        case cesium::module_monitor::ModuleCategory::ThirdParty: color = LOG_DEFAULT; break;
+        case cesium::module_monitor::ModuleCategory::Game:       color = LOG_CYAN; break;
+        case cesium::module_monitor::ModuleCategory::System:     color = LOG_DIM; break;
+        }
+        std::string ver = m.version.empty() ? "-" : m.version;
+        if (ver.size() > 18) ver = ver.substr(0, 17) + "~";
+        std::string line = pad_right(cesium::module_monitor::category_name(m.category), 12) +
+                           pad_right(fmt::format("0x{:016X}", m.base), 20) +
+                           pad_right(ver, 20) +
+                           (m.path_utf8.empty() ? narrow(m.path) : m.path_utf8);
+        if (!m.risk_reason.empty()) line += "  [" + m.risk_reason + "]";
+        print(line, color);
+        ++shown;
+    }
+
+    if (shown == 0)
+    {
+        print("  (当前无高危或第三方模块; 执行 modules --all 查看全部)", LOG_DIM);
+    }
+
+    const std::wstring lp = sum.log_path.empty() ? cesium::log::modules_log_path(logs_dir()) : sum.log_path;
+    print("-- " + narrow(short_path(lp)) + " --", LOG_DIM);
+}
+
 void cmd_hooks(const std::vector<std::string>&)
 {
     const auto snap = cesium::runtime::snapshot();
     print(fmt::format("变速     {} · hook {}/4 · base {}", speed_text(speedhack_get_speed()).c_str(),
                       speedhack_hook_count(), format_double(snap.cfg.speedhackBaseSpeed)));
     print(fmt::format("引擎     {}", speedhack_active() ? "已安装 inline hook" : "不可用"));
+    {
+        const auto mod_sum = cesium::module_monitor::summary();
+        if (mod_sum.tampered_hooks == 0)
+            print(fmt::format("时间钩子 完整 (监控 {} 个入口)", mod_sum.monitored_hooks),
+                  mod_sum.monitored_hooks > 0 ? LOG_GREEN : LOG_DIM);
+        else
+            print(fmt::format("时间钩子 检测到 {} 处外部篡改 (执行 modules 查看详情)", mod_sum.tampered_hooks),
+                  LOG_YELLOW);
+    }
     print(fmt::format("控制台   {} 列 · {}", console_width(),
                       console_available() ? "可用" : "不可用"));
     print(fmt::format("转发     {}", cesium::runtime::forward_enabled() ? "开" : "关"));
@@ -546,6 +654,7 @@ const Command kCommands[] = {
     { "env", "env", "环境信息: 版本、路径、环境变量", "", cmd_env },
     { "paths", "paths", "全部目录与日志文件(带存在性)", "", cmd_paths },
     { "mods", "mods [--all]", "模组加载结果", "mods --all", cmd_mods },
+    { "modules", "modules [--all]", "已加载原生模块与时间钩子完整性(默认风险/第三方)", "modules --all", cmd_modules },
     { "hooks", "hooks", "变速 hook 与各子系统状态", "", cmd_hooks },
     { "update", "update [check|open|path]", "更新检查状态; check 强制重查, open 打开发布页", "update check", cmd_update },
     { "log", "log [行数|path]", "查看本次启动的加载器日志尾部", "log 50", cmd_log },

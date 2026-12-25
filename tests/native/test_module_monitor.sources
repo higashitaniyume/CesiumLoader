@@ -1,0 +1,4 @@
+loader/CesiumLoader/runtime/module_monitor.cpp
+loader/CesiumLoader/runtime/flight_recorder.cpp
+loader/CesiumLoader/logging/logging.cpp
+loader/CesiumLoader/platform/console.cpp

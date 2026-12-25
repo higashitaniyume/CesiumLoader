@@ -34,6 +34,7 @@
 #include "logging/logging.h"
 #include "runtime/crashdump.h"
 #include "runtime/flight_recorder.h"
+#include "runtime/module_monitor.h"
 #include "runtime/shutdown_guard.h"
 #include "runtime/watchdog.h"
 #include "runtime/loader_internal.h"
@@ -398,6 +399,11 @@ static DWORD boot_thread_impl()
     // ERROR_DLL_INIT_FAILED / 内存竞态)。游戏进程已初始化, hook 生效后
     // 游戏感知的时间从此刻开始缩放。
     speedhack_init();
+
+    // 3.5b 原生模块监控与时间钩子篡改检测(见 runtime/module_monitor.h):
+    //      紧跟 speedhack_init() 同步记录 7 个时间 API 入口 16 字节基线,
+    //      再由独立后台线程写出全量启动快照 modules-<sid>.txt 并每 5 秒增量 diff。
+    cesium::module_monitor::start();
 
     // 3.6 基础倍率: 若配置了非 1.0 倍率, 立即应用并一直保持
     // (游戏启动即变速, 无需等 mod 初始化)。

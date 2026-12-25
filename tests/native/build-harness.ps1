@@ -1,4 +1,4 @@
-# build-harness.ps1 - 编译并运行调试 shell 的离线联调台
+﻿# build-harness.ps1 - 编译并运行调试 shell 的离线联调台
 #
 # 链接的是加载器自己的 console/shell/config 源码(不含 il2cpp/loader.cpp), 所以这里跑通的
 # 提示符重绘、命令分发、配置写回与实机加载器里的行为是同一份代码。
@@ -34,6 +34,8 @@ $sources = @(
     (Join-Path $loader 'config\jsonc_patch.cpp'),
     (Join-Path $loader 'runtime\state.cpp'),
     (Join-Path $loader 'runtime\crashdump.cpp'),
+    (Join-Path $loader 'runtime\flight_recorder.cpp'),
+    (Join-Path $loader 'runtime\module_monitor.cpp'),
     (Join-Path $loader 'shell\command.cpp'),
     (Join-Path $loader 'shell\schema.cpp'),
     (Join-Path $loader 'shell\shell.cpp'),

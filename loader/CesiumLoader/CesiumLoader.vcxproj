@@ -134,6 +134,7 @@
     <ClCompile Include="runtime\activity_forward.cpp" />
     <ClCompile Include="runtime\crashdump.cpp" />
     <ClCompile Include="runtime\flight_recorder.cpp" />
+    <ClCompile Include="runtime\module_monitor.cpp" />
     <ClCompile Include="runtime\shutdown_guard.cpp" />
     <ClCompile Include="runtime\watchdog.cpp" />
     <ClCompile Include="runtime\il2cpp_boot.cpp" />
@@ -182,6 +183,7 @@
     <ClInclude Include="runtime\il2cpp_ready.h" />
     <ClInclude Include="runtime\crashdump.h" />
     <ClInclude Include="runtime\flight_recorder.h" />
+    <ClInclude Include="runtime\module_monitor.h" />
     <ClInclude Include="runtime\shutdown_guard.h" />
     <ClInclude Include="runtime\watchdog.h" />
     <ClInclude Include="runtime\state.h" />

@@ -32,6 +32,7 @@ void set_profile_name(const std::string& profile);
 //     cesium-loader-<sid>.log     加载器引导日志(原生, 本文件负责)
 //     activity-mod-<sid>.log      mod / SDK 日志(托管侧写, 加载器 tail 它转发到控制台)
 //     mod-errors-<sid>.log        mod 崩溃堆栈(原生与托管都会写)
+//     modules-<sid>.txt           全量模块快照与运行期增量/时间钩子篡改日志(原生)
 //
 //   - 时间戳: 按文件名排序即按启动先后;
 //   - pid: 同一秒内启动的多个实例(双开)不会撞名 —— 加载器跑在游戏进程里, pid 就是游戏进程号;
@@ -42,10 +43,11 @@ void set_profile_name(const std::string& profile);
 // 本次启动的会话标识(不含目录与扩展名)。
 std::wstring session_id();
 
-// 下面三个都在给定目录下, 文件名用同一个会话标识。dir 一般是 logs_dir()。
+// 下面四个都在给定目录下, 文件名用同一个会话标识。dir 一般是 logs_dir()。
 std::wstring loader_log_path();
 std::wstring error_log_path(const std::wstring& dir);
 std::wstring activity_log_path(const std::wstring& dir);
+std::wstring modules_log_path(const std::wstring& dir);
 
 // 加载器日志 -> loader_log_path()(首次调用时惰性打开文件句柄)。
 // 线程安全。路径含中文也能正常写入(内部用宽字符 API)。任何失败都静默降级(不抛异常、不影响游戏启动)。

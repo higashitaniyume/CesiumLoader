@@ -138,37 +138,41 @@ int main()
     // logs_dir() 会读这个环境变量(console.cpp)
     SetEnvironmentVariableW(L"CESIUM_LOG_DIR", dir.c_str());
 
-    // ---- 0) 本次启动的三个日志路径: 同目录 + 同一个会话标识 + 各自的前缀 ----
+    // ---- 0) 本次启动的四个日志路径: 同目录 + 同一个会话标识 + 各自的前缀与后缀 ----
     const std::wstring sid = cesium::log::session_id();
     const std::wstring loaderLog = cesium::log::loader_log_path();
     const std::wstring activityLog = cesium::log::activity_log_path(dir);
     const std::wstring errorLog = cesium::log::error_log_path(dir);
+    const std::wstring modulesLog = cesium::log::modules_log_path(dir);
     {
         if (!matches_session_id(sid, GetCurrentProcessId()))
         {
             fail("会话标识不是 <yyyyMMdd>-<HHmmss>-<pid>");
             std::wcout << L"         实际: " << sid << L"\n";
         }
-        struct Expected { const wchar_t* prefix; const std::wstring* actual; const char* what; };
-        const Expected expected[3] = {
-            { L"cesium-loader-", &loaderLog, "引导日志" },
-            { L"activity-mod-", &activityLog, "activity 日志" },
-            { L"mod-errors-", &errorLog, "错误日志" },
+        struct Expected { const wchar_t* prefix; const wchar_t* suffix; const std::wstring* actual; const char* what; };
+        const Expected expected[4] = {
+            { L"cesium-loader-", L".log", &loaderLog, "引导日志" },
+            { L"activity-mod-", L".log", &activityLog, "activity 日志" },
+            { L"mod-errors-", L".log", &errorLog, "错误日志" },
+            { L"modules-", L".txt", &modulesLog, "模块快照日志" },
         };
         for (const Expected& e : expected)
         {
-            const std::wstring want = dir + L"\\" + e.prefix + sid + L".log";
+            const std::wstring want = dir + L"\\" + e.prefix + sid + e.suffix;
             if (*e.actual != want)
             {
-                fail(std::string(e.what) + "路径不符合 <日志目录>\\<前缀><会话标识>.log");
+                fail(std::string(e.what) + "路径不符合 <日志目录>\\<前缀><会话标识><后缀>");
                 std::wcout << L"         期望: " << want << L"\n         实际: " << *e.actual << L"\n";
             }
         }
         // 同一进程内必须恒定(首次确定后缓存), 否则"一次启动一套文件"会被打破
-        if (cesium::log::session_id() != sid || cesium::log::loader_log_path() != loaderLog)
+        if (cesium::log::session_id() != sid || cesium::log::loader_log_path() != loaderLog ||
+            cesium::log::modules_log_path(dir) != modulesLog)
             fail("会话标识/路径在同一进程内应恒定");
         DeleteFileW(loaderLog.c_str());
         DeleteFileW(errorLog.c_str());
+        DeleteFileW(modulesLog.c_str());
     }
 
     // ---- 1) log_line: 控制台(无控制台时静默跳过) + 文件 ----
@@ -219,17 +223,66 @@ int main()
     }
     if (file_exists(oldErrors)) fail("不应再生成共享的 mod-errors.log(每次启动应各写一套)");
 
+    // ---- 3.5) set_profile_name 同步改名: 包括 modules-<sid>.txt ----
+    {
+        HANDLE mf = CreateFileW(modulesLog.c_str(), GENERIC_WRITE,
+                                FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                                nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (mf != INVALID_HANDLE_VALUE)
+        {
+            const char dummy[] = "# test\r\n";
+            DWORD written = 0;
+            WriteFile(mf, dummy, (DWORD)(sizeof(dummy) - 1), &written, nullptr);
+            CloseHandle(mf);
+        }
+        else
+        {
+            fail("无法创建临时 modules-<sid>.txt 用于 profile 改名测试");
+        }
+
+        cesium::log::set_profile_name("alt1");
+        const std::wstring newSid = cesium::log::session_id();
+        const std::wstring newLoaderLog = cesium::log::loader_log_path();
+        const std::wstring newModulesLog = cesium::log::modules_log_path(dir);
+        if (newSid != sid + L"-alt1")
+        {
+            fail("set_profile_name 未给会话标识追加 -alt1");
+            std::wcout << L"         期望: " << (sid + L"-alt1") << L"\n         实际: " << newSid << L"\n";
+        }
+        if (file_exists(modulesLog) || !file_exists(newModulesLog))
+        {
+            fail("set_profile_name 未将 modules-<old>.txt 改名为 modules-<new>.txt");
+            std::wcout << L"         期望新文件: " << newModulesLog << L"\n";
+        }
+        if (file_exists(loaderLog) || !file_exists(newLoaderLog))
+        {
+            fail("set_profile_name 未将 cesium-loader-<old>.log 改名");
+        }
+    }
+
+    const std::wstring finalSid = cesium::log::session_id();
+    const std::wstring finalLoaderLog = cesium::log::loader_log_path();
+    const std::wstring finalErrorLog = cesium::log::error_log_path(dir);
+    const std::wstring finalActivityLog = cesium::log::activity_log_path(dir);
+    const std::wstring finalModulesLog = cesium::log::modules_log_path(dir);
+
     // ---- 4) 目录不可用/不存在时不崩(降级为不写日志) ----
     //     注意: 本次启动的日志路径在首次用时已经定下, 之后改 CESIUM_LOG_DIR **不会**换文件
     //     (这正是"一次启动一套"的要求), 所以这里只验证坏路径不会抛异常/崩溃。
     SetEnvironmentVariableW(L"CESIUM_LOG_DIR", L"Z:\\不存在的盘\\nope");
     cesium::log::write("这条不该让程序崩溃");
     cesium::log::mod_error(L"Z:\\不存在的盘\\nope", "M", "R");
-    if (cesium::log::session_id() != sid) fail("会话标识在整个进程内必须恒定");
+    if (cesium::log::session_id() != finalSid) fail("会话标识在整个进程内必须恒定");
 
+    cesium::log::shutdown();
     DeleteFileW(loaderLog.c_str());
     DeleteFileW(errorLog.c_str());
     DeleteFileW(activityLog.c_str());
+    DeleteFileW(modulesLog.c_str());
+    DeleteFileW(finalLoaderLog.c_str());
+    DeleteFileW(finalErrorLog.c_str());
+    DeleteFileW(finalActivityLog.c_str());
+    DeleteFileW(finalModulesLog.c_str());
     RemoveDirectoryW(dir.c_str());
 
     std::cout << "  失败: " << g_fail << "\n";
