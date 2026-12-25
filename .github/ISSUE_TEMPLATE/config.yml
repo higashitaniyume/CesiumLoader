@@ -1,0 +1,14 @@
+blank_issues_enabled: true
+contact_links:
+  - name: 🔒 安全漏洞私密上报 / Report a Security Vulnerability
+    url: https://github.com/higashitaniyume/CesiumLoader/security/advisories/new
+    about: 请勿在公开 Issue 中披露安全漏洞；点击此处通过 GitHub Private Vulnerability Reporting 私密提交（详见 SECURITY.md）。
+  - name: 🖥️ Windows 工具箱（UI / 回放 / 市场 / 皮肤编辑）→ AstralParty.Toys
+    url: https://github.com/higashitaniyume/AstralParty.Toys/issues/new/choose
+    about: 属于 Windows 桌面端工具箱软件自身界面、回放库、市场下载或编辑器的问题，请前往 AstralParty.Toys 仓库反馈。
+  - name: 📱 Android 客户端问题 → AstralParty.Toys.Android
+    url: https://github.com/aspatoys/AstralParty.Toys.Android/issues/new/choose
+    about: 属于安卓 App 权限（Shizuku / Root）、热更补丁注入或客户端界面本身的问题，请前往 Android 版仓库反馈。
+  - name: 💬 日常交流与模组开发讨论（Discord）
+    url: https://discord.gg/SZaYSwGX94
+    about: 日常使用咨询、第三方模组兼容交流与 SDK 开发讨论，欢迎加入企鹅群 1132381330、Discord 或 Telegram（https://t.me/+w2DlSFq8qdg1NjRl）。

@@ -1,0 +1,67 @@
+name: SDK / CLI / 模组开发问题 / SDK & Dev Tooling Issue
+description: 面向模组开发者：反馈 CesiumLoader.SDK、分析器、离线测试框架、apcsm CLI、Debug Shell / MCP 或开发文档问题
+title: "[SDK] "
+labels:
+  - bug
+  - sdk
+body:
+  - type: markdown
+    attributes:
+      value: |
+        此模板面向**模组开发者**，用于反馈 SDK API、Roslyn 分析器（`CESIUM001–005`）、`apcsm` 命令行工具、`CesiumLoader.SDK.Testing`、`Debug Shell` 或文档中的问题。
+        如果是玩家游玩时的崩溃或内置模组问题，请返回使用「**崩溃、卡死与 Bug 反馈**」模板。
+
+  - type: dropdown
+    id: component
+    attributes:
+      label: 涉及组件
+      options:
+        - CesiumLoader.SDK（API / 事件 / UI / 资产网关 / 配置）
+        - CesiumLoader.Analyzers（Roslyn 静态分析器）
+        - CesiumLoader.SDK.Testing（GameEventSimulator / ReplayFrameReader）
+        - apcsm CLI（脚手架 / refs / build / check / package / logs / shell）
+        - Debug Shell Named Pipe / AstralParty.Mcp
+        - HybridCLR / AOT 兼容性与热更适配
+        - SDK 文档与示例代码
+    validations:
+      required: true
+
+  - type: textarea
+    id: environment
+    attributes:
+      label: 开发环境与版本信息
+      placeholder: |
+        CesiumLoader / SDK 版本：
+        apcsm CLI 版本（如适用）：
+        .NET SDK 版本（dotnet --version）：
+        目标游戏热更版本：
+        操作系统：Windows 11 x64
+    validations:
+      required: true
+
+  - type: textarea
+    id: description
+    attributes:
+      label: 问题描述与预期行为
+      description: 清晰说明调用的 API、命令或分析器规则的表现，以及预期结果。
+    validations:
+      required: true
+
+  - type: textarea
+    id: repro
+    attributes:
+      label: 最小复现代码 / CLI 命令与完整输出
+      description: 请附上最小复现代码片段、执行的命令、编译告警/报错或运行期日志（如 mod-errors-*.log / cesium-loader-*.log）。
+      placeholder: |
+        ```csharp
+        // 最小复现代码，或粘贴执行的 apcsm 命令与输出
+        ```
+    validations:
+      required: true
+
+  - type: textarea
+    id: extra
+    attributes:
+      label: 补充说明或修复思路（选填）
+    validations:
+      required: false

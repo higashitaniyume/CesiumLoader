@@ -1,0 +1,42 @@
+name: 功能建议 / Feature Request
+description: 为 CesiumLoader 加载器、内置模组、SDK 或 apcsm 开发工具提出新功能建议
+title: "[Feature] "
+labels:
+  - enhancement
+body:
+  - type: dropdown
+    id: scope
+    attributes:
+      label: 适用范围
+      options:
+        - 加载器核心（引导 / 变速 / 多开 / 诊断 / Debug Shell）
+        - 现有内置模组增强
+        - 新增内置模组建议
+        - CesiumLoader.SDK / 分析器 / 测试框架
+        - apcsm CLI / 开发体验与文档
+    validations:
+      required: true
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: 使用场景与需求背景
+      description: 说明你希望解决什么问题，或模组开发中缺少哪类 API / 能力。
+      placeholder: 当我想要 ... 时，目前缺少 ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: solution
+    attributes:
+      label: 期望的实现方案
+      description: 描述期望的行为、配置项或 API 形态。
+    validations:
+      required: true
+
+  - type: textarea
+    id: extra
+    attributes:
+      label: 补充参考（选填）
+    validations:
+      required: false

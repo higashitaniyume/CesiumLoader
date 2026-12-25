@@ -1,0 +1,126 @@
+name: 崩溃、卡死与 Bug 反馈 / Bug & Crash Report
+description: 反馈 CesiumLoader 加载器、游戏崩溃闪退、局内软卡死或内置模组异常
+title: "[Bug] "
+labels:
+  - bug
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢反馈！排查游戏崩溃、软卡死或模组冲突**强依赖同一次启动会话的完整日志与转储文件**，请务必按下方指引导出并上传诊断包。
+
+        > **分流与隐私提示**：
+        > - **第三方市场模组自身 Bug**：请先尝试停用该模组做排查，若仅该模组单独报错请优先联系对应模组作者；若涉及与加载器/内置模组的兼容冲突，请在此如实列出涉事模组与版本。
+        > - **安全漏洞**请勿公开提交，请走 [私密漏洞上报通道](https://github.com/higashitaniyume/CesiumLoader/security/advisories/new)。
+        > - **严禁公开上传**手动开启 `crashDumpFullMemory` 生成的完整内存转储 `.dmp`（可能包含进程内会话信息）以及个人账号凭据。
+
+  - type: checkboxes
+    id: checklist
+    attributes:
+      label: 提交前确认
+      options:
+        - label: 我已更新到最新正式版 CesiumLoader（确认 version.dll 与 CesiumLoader.dll 成对更新），且问题依然可复现
+          required: true
+        - label: 我已搜索现有 Issue，确认未重复提交相同问题
+          required: true
+        - label: 我确认上传的附件不包含完整内存转储（crashDumpFullMemory）、账号凭据或房间 watchCode
+          required: true
+
+  - type: dropdown
+    id: platform
+    attributes:
+      label: 运行平台与安装方式
+      options:
+        - Windows PC（通过 AstralParty.Toys 安装管理）
+        - Windows PC（手动解压 cesium-loader.zip 安装）
+        - Android（通过 AstralParty.Toys.Android 安装管理）
+        - Linux / Proton
+    validations:
+      required: true
+
+  - type: dropdown
+    id: category
+    attributes:
+      label: 问题类型
+      options:
+        - 加载器未生效 / 引导失败（version.dll / Bootstrap）
+        - 游戏崩溃闪退（含 .dmp / 异常退出）
+        - 游戏软卡死 / 无响应（操作无反应、卡界面、Watchdog 触发）
+        - 内置模组功能异常（请在下方注明具体模组名）
+        - 变速、多开档案（profile）或文件重定向问题
+        - 模组冲突或游戏热更后兼容性异常
+        - 控制台 / Debug Shell / 更新检查问题
+        - 其它
+    validations:
+      required: true
+
+  - type: input
+    id: versions
+    attributes:
+      label: 加载器版本与游戏版本
+      description: 可在加载器控制台标题栏（如 CesiumLoader v4.x.x）或 Toys 界面查看加载器版本。
+      placeholder: 例如：CesiumLoader v4.x.x / 国服 Steam 游戏 3.3.0-2.0.0 / Windows 11 x64
+    validations:
+      required: true
+
+  - type: input
+    id: mods
+    attributes:
+      label: 涉及的内置模组 / 已启用的第三方模组（选填）
+      description: 若是某个内置模组异常或停用第三方模组后问题消失，请注明具体 ModId 与版本。
+      placeholder: 例如：CombatOddsMod 2.x.x / 同时启用了 xxxMod 1.0.0（停用第三方模组后仍可复现）
+    validations:
+      required: false
+
+  - type: textarea
+    id: description
+    attributes:
+      label: 问题描述与复现步骤
+      description: 请写明触发时机（启动阶段 / 大厅 / 选人 / PVE 或 PVP 局内 / 结算 / 回放）、复现步骤以及实际现象。
+      placeholder: |
+        ### 发生场景与复现步骤
+        1. ...
+        2. ...
+        3. ...
+
+        ### 预期行为
+        ...
+
+        ### 实际行为
+        ...
+    validations:
+      required: true
+
+  - type: markdown
+    attributes:
+      value: |
+        ### 📎 如何获取并上传诊断日志（按平台任选其一）
+
+        - **Windows（已安装 AstralParty.Toys，最推荐）**
+          打开 **AstralParty.Toys** → 左侧「**模组**」→ 点击「**导出日志**」→ 选择包含本次故障的启动范围（勾选 `Player.log`，崩溃/卡死时勾选 `crash/*.dmp`）→「**导出 ZIP**」→ 直接拖入生成的 `AstralParty-Logs-*.zip`。
+        - **Android（已安装 AstralParty.Toys.Android）**
+          打开安卓版 Toys → 底栏「**概览**」→ 点击「**分享诊断日志**」（或「**设置 → 关于 → 导出诊断日志**」）→ 先将 `aspatoys-diagnostics-*.zip` 保存到本地或传到电脑后再上传到下方。
+        - **Windows 手动安装（未使用 Toys）**
+          请压缩上传游戏目录下对应当次启动的以下文件：
+          1. `AstralParty_ModLoader\logs\` 下的当次会话日志（`proxy-*.log`、`cesium-loader-*.log`、`bootstrap-*.log`、`activity-mod-*.log`、`stall-detector-*.log`、`mod-errors-*.log`）；
+          2. 崩溃或卡死时，附带 `AstralParty_ModLoader\crash\` 下的 `.txt`、`.crash.json` 与默认最小转储 `.dmp`（软卡死未闪退时，可在控制台输入 `dump` 或按 `GameStallDetectorMod` 默认热键 `F9` 抓取现场）；
+          3. `%USERPROFILE%\AppData\LocalLow\feimo\<游戏目录>\Player.log`。
+
+        > **附件体积提示**：GitHub 单附件上限约 25 MB。如果 `.dmp` 导致压缩包超出限制，请先取消勾选 `.dmp` 重新导出（仍保留 `.txt` / `.crash.json` 与全部文本日志）上传，或提供网盘链接。
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: 诊断日志压缩包 / 崩溃报告 / 截图
+      description: 将导出的 AstralParty-Logs-*.zip、aspatoys-diagnostics-*.zip 或手动打包的日志拖拽/粘贴到此处。
+      placeholder: 在此处拖入诊断日志 ZIP 或粘贴关键报错与截图...
+    validations:
+      required: true
+
+  - type: textarea
+    id: extra
+    attributes:
+      label: 补充说明（选填）
+      description: 例如是否使用了录屏/帧率叠加层（RTSS/OBS）、加速器、杀毒软件，或修改了 doorstop_config.json 中的特殊开关。
+    validations:
+      required: false
