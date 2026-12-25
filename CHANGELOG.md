@@ -2,6 +2,21 @@
 
 欢迎您使用 **CesiumLoader** 模组加载器，衷心感谢您的信任与支持！如果您在游戏或模组加载过程中遇到任何异常、兼容问题或有改进建议，非常欢迎前往 [GitHub Issues](https://github.com/higashitaniyume/CesiumLoader/issues) 反馈，也可以加入企鹅群 **1078464597**（[点击加群](https://qm.qq.com/cgi-bin/qm/qr?k=tYrqev4U2Xr2PPAA4EkILA0NKmP3zgeU&jump_from=webapi&authKey=jHiIqsg0jEV53dBtQ9V3qXohKKHwLDGmfWprcrg7gueM9pU9iz+ST/QHR6d1j3wa)）或 [Discord 频道](https://discord.gg/SZaYSwGX94) 与我们联系交流，我们会认真倾听并尽力协助处理。
 
+## [4.6.6] - 2026-12-26
+
+### 分析器、CLI 与 SDK
+
+- **全量 `netstandard 2.0` 裁剪 API 静态拦截（`CESIUM001`）**：`CesiumLoader.Analyzers` 内置国服 3.3.0 / Unity 2022.3.62f3 完整 `netstandard 2.0` AOT 裁剪目录（996 个整类裁剪 + 5,339 个成员/重载裁剪，共 13,930 个不可用成员），编译期精确覆盖方法、构造、属性读写、字段、事件、运算符、`typeof(...)` 与 C# 内置 `decimal` 强转/取模，自动忽略编译期伪自定义特性语法。
+- **新增运行期受限 API 告警（`CESIUM007`）**：对元数据存在但在 IL2CPP 或移动端存在运行期限制的 API（`ClientWebSocket` / `SslStream` / `WebRequest.Create` 缺少 `UnityEngine.TLSModule`、`Expression.Compile()` 无 IL JIT、`Process.Start`、`Assembly.LoadFrom`/`LoadFile`、移动端裁剪的 `(int)decimal`）给出编译期警告与替代指引。
+- **SDK 兼容修复**：`ReplayFrameReader.ReadFrames` 改用 `FormatException` 替代被 AOT 裁剪的 `InvalidDataException`。
+- **`apcsm` 预检与模板同步**：`apcsm check` 同步补齐高频被裁剪/受限 BCL 检查项；`apcsm new` 生成的模组级 `AGENTS.md` 同步更新至 `CESIUM001`–`CESIUM007`、`RpcCallbackHub`、全量 API 兼容性文档与模组市场（`https://forge.hiynet.com`）发布引导。
+
+### 文档与 AI 开发 Skill
+
+- **新增 AI 模组开发 Skill**：新增 [`skills/cesium-mod-dev/SKILL.md`](skills/cesium-mod-dev/SKILL.md) 及独立安装离线速查资料（`references/`），支持通过 `npx skills add higashitaniyume/CesiumLoader` 安装或直接从 README 复制提示词驱动 AI 编程助手开发与打包模组，并引导投稿至 [forge.hiynet.com](https://forge.hiynet.com)。
+- **全量 API 兼容性与成员参考文档**：新增 [`docs/API-Compatibility-Overview.md`](docs/API-Compatibility-Overview.md) 与 [`docs/api-reference/`](docs/api-reference/README.md) 独立清单，完整列出 `netstandard 2.0` 全部可用/被裁剪成员、17 个 HybridCLR 补充元数据程序集、42 个可用第三方库与 40 个存活/29 个被裁剪 `UnityEngine` 模块。
+- **精简并双语化 README**：精简 `README.md` 并补充英文版 [`README.en.md`](README.en.md)，将内置模组清单、配置与 Debug Shell、源码构建与发布拆分为独立文档（`docs/Builtin-Mods.md`、`docs/Configuration-And-Shell.md`、`docs/Building-And-Release.md`）。
+
 ## [4.6.5] - 2026-12-25
 
 ### 加载器
