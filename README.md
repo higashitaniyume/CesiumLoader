@@ -2,6 +2,8 @@
 
 # CesiumLoader
 
+**简体中文** ｜ [English](README.en.md)
+
 ## 感谢您选择并使用 CesiumLoader！
 
 ### 反馈问题与建议：企鹅群 **1132381330** ｜ [Discord](https://discord.gg/SZaYSwGX94) ｜ [Telegram](https://t.me/+w2DlSFq8qdg1NjRl)
