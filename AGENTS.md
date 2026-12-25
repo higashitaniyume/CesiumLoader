@@ -59,18 +59,27 @@ dotnet tool update -g apcsm
 </ItemGroup>
 ```
 
-### 3.1 禁止使用被 AOT 裁剪的 BCL 与 IO（`CESIUM001` / `CESIUM002`）
+### 3.1 禁止使用被 AOT 裁剪或运行期受限的 BCL 与 IO（`CESIUM001` / `CESIUM002` / `CESIUM007`）
 
-HybridCLR 热更程序集只能调用游戏本体也保留的 BCL 成员。调用被裁剪成员会在**方法 JIT 时直接抛出 `MissingMethodException: MethodNotFind`，同方法内的 `try/catch` 无法捕获**，会直接中断模组入口或打断游戏调用链。
+HybridCLR 热更程序集只能调用游戏本体也保留的 AOT 成员。调用被裁剪成员会在**方法 JIT 时直接抛出 `TypeLoadException` / `MissingMethodException: MethodNotFind`，同方法内的 `try/catch` 无法捕获**，会直接中断模组入口或打断游戏调用链。
 
-| 禁止写法 | 安全替代写法 |
+`CesiumLoader.Analyzers` 的 `CESIUM001` 已内置国服 3.3.0 / Unity 2022.3.62f3 的**全量 `netstandard 2.0` 裁剪目录（996 个整类裁剪 + 5,339 个成员/重载裁剪，共 13,930 个不可用成员）**；`CESIUM007` 提示元数据存在但运行期受限的 API（无托管 TLS、无 IL JIT、Android 裁剪差异等）。全量可用/不可用成员与内置第三方库参考见 [docs/API-Compatibility-Overview.md](docs/API-Compatibility-Overview.md) 与 [docs/api-reference/README.md](docs/api-reference/README.md)。
+
+| 禁止或受限写法 | 安全替代写法 |
 | --- | --- |
-| `FileStream`、`StreamReader`、`StreamWriter`、`FileInfo`、`DirectoryInfo` | 单参数 `File.ReadAllText(path)`、`File.WriteAllText(path, text)`、`File.AppendAllText(path, text)`、`File.ReadAllBytes(path)`、`Directory.GetFiles` |
+| `HttpClient`、`WebClient`、`HttpWebRequest`、`ClientWebSocket`、`SslStream` | `UnityEngine.Networking.UnityWebRequest`（游戏已裁剪 `System.Net.Http` 与 `UnityEngine.TLSModule`） |
+| `ZipArchive`、`ZipFile`、`ICSharpCode.SharpZipLib.Zip.*` | `System.IO.Compression.GZipStream` / `DeflateStream`（`SharpZipLib` 仅留 `Crc32`） |
+| `FileStream`、`StreamReader`、`StreamWriter`、`FileInfo`、`DirectoryInfo`（`CESIUM002`） | 单参数 `File.ReadAllText(path)`、`File.WriteAllText(path, text)`、`File.AppendAllText(path, text)`、`File.ReadAllBytes(path)`、`Directory.GetFiles` |
 | `Assembly.Location`、`AppDomain.CurrentDomain.BaseDirectory`、`AppContext.BaseDirectory` | `CesiumLoader.SDK.IO.Path`（或根命名空间门面 `SdkPath`）、`ModContext.Directory` |
-| `Assembly.ManifestModule`、`EscapedCodeBase`、`CodeBase`、`GetExportedTypes()`、`Type.DefinedTypes` | 避免访问；类型反射使用 `RuntimeAssemblyService.FindType` |
-| 两参 `Type.GetType(name, throwOnError)` / `Assembly.GetType(name, throwOnError)` | 单参数 `GetType(name)` 或 `RuntimeAssemblyService.FindType(name)` |
-| `DateTimeOffset.ToUnixTimeMilliseconds()` / `ToUnixTimeSeconds()` | `DateTime.UtcNow.Ticks / TimeSpan.TicksPerMillisecond` 自行换算 |
+| `Assembly.ManifestModule`、`EscapedCodeBase`、`CodeBase`、`GlobalAssemblyCache`、`GetExportedTypes()`、`DefinedTypes`、`ReflectionTypeLoadException.Types` | 避免访问；类型反射使用 `RuntimeAssemblyService.FindType` |
+| 两参 `Assembly.GetType(name, throwOnError)` / `Type.GetType(name, throwOnError)` | 单参数 `GetType(name)` 或 `RuntimeAssemblyService.FindType(name)` |
+| `EventInfo.AddEventHandler` / `RemoveEventHandler` | `GetMethod("add_.../remove_...").Invoke(...)` |
+| `DateTimeOffset.ToUnixTime*` / `FromUnixTime*` / `Add*` | `DateTime.UtcNow.Ticks / TimeSpan.TicksPerMillisecond` 自行换算 |
+| `System.Threading.Mutex`、`ConcurrentBag<T>`、`ConcurrentQueue<T>.TryPeek`、`System.Timers.Timer` | `lock`、`ConcurrentDictionary<K,V>`、`Queue<T>` + `lock`、`DateTime.UtcNow` |
+| `System.Reflection.Emit.*`、`Expression<T>.Compile()`、`Decimal.Parse(string)` / 部分 `Decimal` 强转 | 静态委托/缓存反射；数值优先使用 `double`/`long` |
 | 任意托管 → 原生 `[DllImport]` / P/Invoke | 通过 SDK 服务（`SpeedHack`、`WindowFocus`、`AudioService`）或本地回环 UDP / 文件通道通信 |
+
+> **泛型与补充元数据边界**：游戏为 17 个核心 AOT 程序集（`mscorlib`、`System`、`System.Core`、`UnityEngine.CoreModule`、`UniTask`、`Google.Protobuf.Runtime`、`DOTween`、`Cinemachine`、`EasySave3.Runtime`、`Unity.Addressables`、`Unity.ResourceManager`、`Unity.RenderPipelines.Core.Runtime`、`spine-*` 等）加载了 HybridCLR 补充元数据，支持任意热更自定义 `struct` 泛型；其余 80 个 AOT 程序集（如 `BnNewtonsoft.Json`、`UnityEngine.UI`、`System.Xml`）仅支持引用类型共享泛型与已预编译 AOT 特化。
 
 ### 3.2 Unity ECall 隔离铁律（`CESIUM004`）
 
@@ -116,7 +125,8 @@ Unity 的引擎原生调用（`Time.*`、`Camera.*`、`Transform.*`、`Screen.*`
 | 场景、相机、输入、音频 | [docs/SDK-SceneAndCoroutines.md](docs/SDK-SceneAndCoroutines.md) · [docs/SDK-Camera.md](docs/SDK-Camera.md) · [docs/SDK-InputAndCursor.md](docs/SDK-InputAndCursor.md) · [docs/SDK-Audio.md](docs/SDK-Audio.md) | `SceneService`、`CoroutineService`、`CameraService`、`InputService`、`AudioService` |
 | 变速、帧率与窗口置前 | [docs/SDK-SpeedHack.md](docs/SDK-SpeedHack.md) · [docs/SDK-FrameRate.md](docs/SDK-FrameRate.md) · [docs/SDK-WindowFocus.md](docs/SDK-WindowFocus.md) | `SpeedHack`、`UnityFrameRate`、`WindowFocus` |
 | 诊断与反射 | [docs/SDK-Diagnostics.md](docs/SDK-Diagnostics.md) | `SdkDiagnostics`、`RuntimeAssemblyService` |
-| 分析器与离线回放测试 | [docs/SDK-TestingAndAnalyzers.md](docs/SDK-TestingAndAnalyzers.md) | `CesiumLoader.Analyzers`、`GameEventSimulator`、`ReplayFrameReader` |
+| 分析器与离线回放测试 | [docs/SDK-TestingAndAnalyzers.md](docs/SDK-TestingAndAnalyzers.md) | `CesiumLoader.Analyzers`（`CESIUM001`–`CESIUM007`）、`GameEventSimulator`、`ReplayFrameReader` |
+| API 兼容性与全量成员清单 | [docs/API-Compatibility-Overview.md](docs/API-Compatibility-Overview.md) · [docs/api-reference/README.md](docs/api-reference/README.md) | `netstandard 2.0` 全量可用/不可用清单、42 个可用第三方库、40 个 Unity 模块 |
 
 ### 关键实践要点
 

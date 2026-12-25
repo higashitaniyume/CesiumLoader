@@ -1,6 +1,7 @@
 # Unity 调用与 ECall 隔离
 
 > 本文是 SDK 的**底层铁律**。任何新增/修改 Unity 调用的代码都必须遵守，否则"出错不崩溃、返回默认值"的契约不成立。
+> 全部 40 个存活 `UnityEngine.*` 模块的公开 API 与 `InternalCall` 清单（以及 29 个整包被裁剪的模块）见 [docs/api-reference/unity-modules-usable-and-stripped.md](api-reference/unity-modules-usable-and-stripped.md)；`netstandard 2.0` 与内置第三方库可用清单见 [docs/API-Compatibility-Overview.md](API-Compatibility-Overview.md)。
 
 ## 1. 问题：为什么普通的 try/catch 防不住 Unity
 

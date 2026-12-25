@@ -240,14 +240,19 @@ namespace Apcsm.Commands
 
                     本模组运行于《吉星派对》Unity IL2CPP + HybridCLR 热更环境（`netstandard2.0`）。
 
-                    ## 硬性约束（编译期由 CesiumLoader.Analyzers 拦截）
-                    - **禁止使用被 HybridCLR AOT 裁剪的 BCL/IO 类型**：禁止 `FileStream`、`StreamReader`、`StreamWriter`、`FileInfo`、`DirectoryInfo`、`Assembly.ManifestModule`、`Assembly.Location`、`AppDomain.CurrentDomain.BaseDirectory`、`AppContext.BaseDirectory`、`DateTimeOffset.ToUnixTimeMilliseconds/Seconds`、两参 `Type.GetType(name, throwOnError)`、任意 `[DllImport]` / P/Invoke。
-                    - **安全替代**：文件读写使用单参数 `File.ReadAllText` / `File.WriteAllText` / `File.AppendAllText` / `File.ReadAllBytes`；路径使用 `CesiumLoader.SDK.IO.Path`（`SdkPath`）；时间戳使用 `DateTime.UtcNow`。
-                    - **不要直接覆写 SDK 已接管的 RPC 回调**：优先订阅 `GameEvents` 强类型事件。
-                    - **Unity ECall 隔离**：不要在含 `try/catch` 的同一方法里直接调用 `Time.*` / `Camera.*` / `Transform.*` / `GameObject.Find` 等 Unity ECall；改用 SDK 服务或拆到 `[MethodImpl(MethodImplOptions.NoInlining)]` 独立方法。
+                    ## 硬性约束（编译期由 CesiumLoader.Analyzers 拦截，CESIUM001–CESIUM007）
+                    - **禁止使用被 HybridCLR AOT 裁剪的 BCL/IO 类型（`CESIUM001` / `CESIUM002`）**：禁止 `HttpClient`、`WebClient`、`UdpClient`、`ZipArchive`、`ZipFile`、`System.Reflection.Emit`、`System.Threading.Mutex`、`ConcurrentBag<T>`、`System.Timers.Timer`、`FileStream`、`StreamReader`、`StreamWriter`、`FileInfo`、`DirectoryInfo`、`Assembly.ManifestModule`/`Location`/`CodeBase`/`GetExportedTypes`/`DefinedTypes`、两参 `Assembly.GetType`/`Type.GetType`、`ReflectionTypeLoadException.Types`、`AppDomain.CurrentDomain.BaseDirectory`、`AppContext.BaseDirectory`、`DateTimeOffset.To/FromUnixTime*`、`EventInfo.Add/RemoveEventHandler`、任意 `[DllImport]` / P/Invoke。
+                    - **避免运行期受限 API（`CESIUM007`）**：禁止依赖托管 TLS 的 `ClientWebSocket`/`SslStream`/`WebRequest.Create`（游戏已裁剪 `UnityEngine.TLSModule`），避免 `Expression<T>.Compile()`、`Process.Start`、`Assembly.LoadFrom`/`LoadFile` 与移动端裁剪的 `(int)decimal`。
+                    - **安全替代**：HTTPS 使用 `UnityEngine.Networking.UnityWebRequest`；文件读写使用单参数 `File.ReadAllText` / `File.WriteAllText` / `File.AppendAllText` / `File.ReadAllBytes`；本机回环通信使用原生 `System.Net.Sockets.Socket`；路径使用 `CesiumLoader.SDK.IO.Path`（`SdkPath`）；时间戳使用 `DateTime.UtcNow`。
+                    - **RPC 回调协作（`CESIUM003` / `CESIUM006`）**：不要直接覆写 `GameEvents` 已接管的 20 个回调槽位；监听其他下行 `*S2CRPC` 槽位时使用 `RpcCallbackHub.Subscribe` / `Intercept`。
+                    - **Unity ECall 隔离（`CESIUM004`）**：不要在含 `try/catch` 的同一方法里直接调用 `Time.*` / `Camera.*` / `Transform.*` / `GameObject.Find` 等 Unity ECall；改用 SDK 服务或拆到 `[MethodImpl(MethodImplOptions.NoInlining)]` 独立方法。
+                    - **全量 API 兼容性与开发 Skill**：
+                      - 模组开发 Skill：https://github.com/higashitaniyume/CesiumLoader/blob/master/skills/cesium-mod-dev/SKILL.md
+                      - API 兼容性总览与全量可用/不可用清单：https://github.com/higashitaniyume/CesiumLoader/blob/master/docs/API-Compatibility-Overview.md
 
-                    ## 运行时稳定性与审核准则
-                    完整开发与审核清单见：https://github.com/higashitaniyume/CesiumLoader/blob/master/docs/MOD-REVIEW-CHECKLIST.md
+                    ## 运行时稳定性、审核准则与发布市场
+                    - **模组市场投稿发布**：https://forge.hiynet.com
+                    - **完整开发与审核准则**：https://forge.hiynet.com/guidelines （仓库镜像：https://github.com/higashitaniyume/CesiumLoader/blob/master/docs/MOD-REVIEW-CHECKLIST.md）
                     - **启动门与单例**：`ModBase.Run(...)` 保持默认启动上限（30000ms），不要传入极短超时绕过 `StartupGate`；访问延迟初始化的游戏单例（如 `SimpleSingletonProvider<T>`）前先检查 `.hasInstance`。
                     - **对象契约与资源释放**：复用/借用游戏对象池、UI 或组件时遵守原版释放契约（如特效池走 `ReleaseEffect()`）；所有模组自建的原生资源（`Material`/`Texture2D`/`DontDestroyOnLoad` 等）、独立 UI、协程与句柄须在替换、切场及 `ModBase.OnUnload()` 时显式清理；重试逻辑须设上限。
                     - **线程、性能与跨局**：`ModBase.OnUpdate()` 已在主线程运行，勿再冗余调用 `MainThread.Post`；优先用 `OnSceneLoaded`/`OnSceneUnloaded` 和 `GameEvents` 驱动状态与跨局重置，避免高频全树遍历与无缓存反射；真实时间计时一律用 `DateTime.UtcNow`。

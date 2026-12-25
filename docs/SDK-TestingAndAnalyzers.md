@@ -10,18 +10,20 @@
 </ItemGroup>
 ```
 
-分析器会在 IDE 编码及 `dotnet build` 阶段拦截常见的 HybridCLR 运行时风险：
+分析器会在 IDE 编码及 `dotnet build` 阶段拦截 HybridCLR / AOT 运行时风险：
 
 | 规则 ID | 默认级别 | 检查内容 | 推荐替代写法 |
 | --- | --- | --- | --- |
-| `CESIUM001` | Error | 被 HybridCLR AOT 裁剪的反射、路径与时间 API（如 `Assembly.ManifestModule`、`Assembly.Location`、`AppDomain.BaseDirectory`、`DateTimeOffset.ToUnixTime*`、两参 `GetType`） | 路径使用 `CesiumLoader.SDK.IO.Path`（`SdkPath`）；时间戳使用 `DateTime.UtcNow.Ticks` 换算；类型查找使用 `RuntimeAssemblyService.FindType` |
-| `CESIUM002` | Error | HybridCLR 支持不完整的 IO 类型（`FileStream`、`StreamReader`、`StreamWriter`、`FileInfo`、`DirectoryInfo`） | 使用单参数 `File.ReadAllText` / `File.WriteAllText` / `File.AppendAllText` / `File.ReadAllBytes` 或 `SdkPath` |
+| `CESIUM001` | Error | **全量 `netstandard 2.0` 被 AOT 裁剪的 BCL 类型与成员重载**（内置国服 3.3.0 / Unity 2022.3.62f3 完整目录：996 个整类裁剪 + 5,339 个成员/重载裁剪，涵盖 `HttpClient`、`WebClient`、`ZipArchive`、`System.Reflection.Emit`、`System.Threading.Mutex`、`System.Timers.Timer`、`ConcurrentBag<T>`、`Decimal.Parse(string)`、`DateTimeOffset.ToUnixTime*`/`Add*`、`Assembly.ManifestModule`/`GetExportedTypes`/`GetType(string, bool)`、`ReflectionTypeLoadException.Types`、`EventInfo.Add/RemoveEventHandler` 等）以及任意 `[DllImport]` P/Invoke | 路径使用 `CesiumLoader.SDK.IO.Path`（`SdkPath`）；HTTPS 使用 `UnityEngine.Networking.UnityWebRequest`；压缩流使用 `GZipStream`/`DeflateStream`；时间戳使用 `DateTime.UtcNow.Ticks`；类型查找使用 `RuntimeAssemblyService.FindType`；全量可用/不可用清单见 [API-Compatibility-Overview.md](API-Compatibility-Overview.md) |
+| `CESIUM002` | Error | HybridCLR 跨平台支持不完整的 IO 类型（`FileStream`、`StreamReader`、`StreamWriter`、`FileInfo`、`DirectoryInfo` 及 `File.Open*`/`Create*`/`AppendText`；部分重载已裁剪，移动端裁剪更严格） | 使用单参数 `File.ReadAllText` / `File.WriteAllText` / `File.AppendAllText` / `File.ReadAllBytes` / `File.WriteAllBytes` 或 `SdkPath` |
 | `CESIUM003` | Warning | 直接向 `GameEvents` 已接管的 20 个 `*ServerCallBackAsync` 槽位赋值 | 订阅 `GameEvents` 提供的对应强类型事件，避免形成递归包装链 |
 | `CESIUM004` | Warning | 在含 `try/catch` 的同一方法体内直接调用 Unity ECall（`Time.*`、`Camera.*`、`Transform.*`、`GameObject.*` 等） | 改用 SDK 安全封装，或拆入独立的 `[MethodImpl(MethodImplOptions.NoInlining)]` 方法 |
 | `CESIUM005` | Warning | 快捷键类 `ModConfig` 配置项名称未以 `Key` 结尾 | 将键名改为 `*Key` 后缀，以便 AstralParty.Toys 渲染按键捕获控件 |
 | `CESIUM006` | Warning | 直接向任意下行 `*S2CRPC.On*ServerCallBackAsync` 槽位赋值（即使未由 `GameEvents` 接管） | 改用 `RpcCallbackHub.Subscribe<TRpc, TModel>` 或 `RpcCallbackHub.Intercept<TRpc, TModel>`，由中枢统一协作并避免多模组循环抢占 |
+| `CESIUM007` | Warning | 元数据在国服 PC 虽有保留但 IL2CPP / 移动端运行期受限的高危 API（`ClientWebSocket` / `SslStream` / `WebRequest.Create` 缺少 `UnityEngine.TLSModule`、`Expression.Compile()` 缺乏 IL JIT、`Process.Start`、`Assembly.LoadFrom`/`LoadFile`、Android 裁剪的 `(int)decimal` 显式强转） | 联机通信改用 `UnityWebRequest`；避免 `Expression.Compile()`；打开链接改用 `Application.OpenURL`；动态加载改用 `Assembly.Load(byte[])` |
 
-> 名称以 `.Tests` 或 `SmokeTest` 结尾的测试程序集会自动跳过 `CESIUM001`～`CESIUM006` 规则。
+> 名称以 `.Tests` 或 `SmokeTest` 结尾的测试程序集会自动跳过 `CESIUM001`～`CESIUM007` 规则。
+> 完整可用与不可用成员清单见 [API 兼容性总览](API-Compatibility-Overview.md) 与 [`docs/api-reference/`](api-reference/README.md)。
 
 ## 2. 单源配置默认值与说明同步（`[ModConfigDefaults]`）
 
