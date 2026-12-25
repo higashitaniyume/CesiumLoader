@@ -33,7 +33,7 @@ namespace CesiumLoader.SDK.Testing
                 pos += 6;
 
                 if (len < 0 || len > MaxFramePayloadBytes || pos + len > total)
-                    throw new InvalidDataException($"非法回放帧头: cmdId={cmdId}, payloadLen={len}, offset={pos - 6}, total={total}");
+                    throw new FormatException($"非法回放帧头: cmdId={cmdId}, payloadLen={len}, offset={pos - 6}, total={total}");
 
                 var payload = new byte[len];
                 if (len > 0) Buffer.BlockCopy(replayBytes, pos, payload, 0, len);

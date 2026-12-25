@@ -247,6 +247,109 @@ public class SomeTestHelper
         }
 
         [Fact]
+        public async Task Reports_CESIUM001_FromFullStrippedCatalog_OnStrippedTypesAndOverloads()
+        {
+            const string code = @"
+using System;
+using System.Collections.Concurrent;
+using System.IO.Compression;
+using System.Net;
+using System.Net.Http;
+using System.Threading;
+
+public class CatalogBadMod
+{
+    public void Run()
+    {
+        var http = new HttpClient();
+        var wc = new WebClient();
+        var bag = new ConcurrentBag<int>();
+        var t = typeof(ZipArchive);
+        var d = decimal.Parse(""1.5"");
+        var u = (uint)d;
+        var next = DateTimeOffset.UtcNow.AddDays(1);
+        var ticks = DateTimeOffset.UtcNow.UtcTicks;
+        bool cmp = DateTimeOffset.UtcNow > DateTimeOffset.MinValue;
+        var q = new ConcurrentQueue<int>();
+        int peeked;
+        q.TryPeek(out peeked);
+        var m = new Mutex();
+        _ = (http, wc, bag, t, u, next, ticks, cmp, m);
+    }
+}";
+            var diags = await AnalyzeAsync(code);
+            var c001 = diags.Where(d => d.Id == DiagnosticIds.StrippedBclApi).ToList();
+            Assert.True(c001.Count >= 10, "Expected at least 10 CESIUM001 diagnostics from full catalog, got " + c001.Count);
+            Assert.All(c001, d => Assert.Equal(DiagnosticSeverity.Error, d.Severity));
+        }
+
+        [Fact]
+        public async Task Allows_RetainedNetStandard20Apis_ZeroFalsePositives()
+        {
+            const string code = @"
+using System;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text;
+using System.Text.RegularExpressions;
+
+public class RetainedSafeMod
+{
+    public string Run(string path)
+    {
+        var dict = new ConcurrentDictionary<string, int>();
+        dict.TryAdd(""a"", 1);
+        var q = new ConcurrentQueue<int>();
+        q.Enqueue(42);
+        int val;
+        q.TryDequeue(out val);
+        var list = new List<int> { 1, 2, 3 };
+        int sum = list.Where(x => x > 1).Sum();
+        var match = Regex.Match(""v3.3.0"", @""\d+"");
+        long ms = DateTime.UtcNow.Ticks / TimeSpan.TicksPerMillisecond;
+        string raw = File.Exists(path) ? File.ReadAllText(path) : string.Empty;
+        return Convert.ToBase64String(Encoding.UTF8.GetBytes(raw + sum + val + match.Value + ms));
+    }
+}";
+            var diags = await AnalyzeAsync(code);
+            Assert.Empty(diags);
+        }
+
+        [Fact]
+        public async Task Reports_CESIUM007_OnRuntimeRestrictedBclApis()
+        {
+            const string code = @"
+using System;
+using System.Diagnostics;
+using System.IO;
+using System.Linq.Expressions;
+using System.Net;
+using System.Net.Security;
+using System.Net.WebSockets;
+
+public class CaveatMod
+{
+    public void Run(decimal dec, MemoryStream ms)
+    {
+        var ws = new ClientWebSocket();
+        var ssl = new SslStream(ms);
+        var req = WebRequest.Create(""https://example.com"");
+        Expression<Func<int>> expr = () => 1;
+        var fn = expr.Compile();
+        var p = Process.Start(new ProcessStartInfo(""notepad.exe""));
+        int i = (int)dec;
+        _ = (ws, ssl, req, fn, p, i);
+    }
+}";
+            var diags = await AnalyzeAsync(code);
+            var c007 = diags.Where(d => d.Id == DiagnosticIds.RuntimeRestrictedBclApi).ToList();
+            Assert.Equal(6, c007.Count);
+            Assert.All(c007, d => Assert.Equal(DiagnosticSeverity.Warning, d.Severity));
+        }
+
+        [Fact]
         public void ModConfig_ExportJson_PlacesCommentsLast()
         {
             string tempDir = Path.Combine(Path.GetTempPath(), "cesium-cfg-export-" + Guid.NewGuid().ToString("N"));

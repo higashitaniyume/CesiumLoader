@@ -131,20 +131,33 @@ namespace Apcsm.Commands
             public string Message { get; init; }
         }
 
-        private static readonly (string Code, string Pattern, string Message)[] ForbiddenSourcePatterns =
+        private static readonly (string Severity, string Code, string Pattern, string Message)[] ForbiddenSourcePatterns =
         {
-            ("CESIUM001", @"\.ManifestModule\b", "Assembly.ManifestModule 在 HybridCLR 中被 AOT 裁剪"),
-            ("CESIUM001", @"\.EscapedCodeBase\b", "Assembly.EscapedCodeBase 在 HybridCLR 中被裁剪"),
-            ("CESIUM001", @"\.CodeBase\b", "Assembly.CodeBase 在 HybridCLR 中被裁剪"),
-            ("CESIUM001", @"\.Location\b", "Assembly.Location 在 HybridCLR 中为空，请用 SdkPath / CESIUM_*"),
-            ("CESIUM001", @"CurrentDomain\.BaseDirectory\b", "AppDomain.CurrentDomain.BaseDirectory 在 HybridCLR 不支持"),
-            ("CESIUM001", @"AppContext\.BaseDirectory\b", "AppContext.BaseDirectory 在热更环境不可靠"),
-            ("CESIUM001", @"\.ToUnixTimeMilliseconds\b|\.ToUnixTimeSeconds\b", "DateTimeOffset.ToUnixTime* 在热更环境被裁剪，请用 DateTime.UtcNow.Ticks"),
-            ("CESIUM002", @"\bnew\s+FileStream\b|\bFileStream\b", "System.IO.FileStream 在热更环境不完整，请改用 File.ReadAllText/WriteAllText/AppendAllText"),
-            ("CESIUM002", @"\bnew\s+StreamReader\b|\bStreamReader\b", "System.IO.StreamReader 在热更环境易踩裁剪坑，请改用 File.ReadAllText"),
-            ("CESIUM002", @"\bnew\s+StreamWriter\b|\bStreamWriter\b", "System.IO.StreamWriter 在热更环境易踩裁剪坑，请改用 File.WriteAllText/AppendAllText"),
-            ("CESIUM002", @"\bnew\s+FileInfo\b|\bFileInfo\b", "System.IO.FileInfo 在热更环境不完整(FileInfo.Length 真机抛 MethodNotFind)"),
-            ("CESIUM002", @"\bnew\s+DirectoryInfo\b|\bDirectoryInfo\b", "System.IO.DirectoryInfo 在热更环境易踩裁剪坑，请改用 Directory.GetFiles/GetDirectories")
+            ("error", "CESIUM001", @"\.ManifestModule\b", "Assembly.ManifestModule 在 HybridCLR 中被 AOT 裁剪"),
+            ("error", "CESIUM001", @"\.EscapedCodeBase\b", "Assembly.EscapedCodeBase 在 HybridCLR 中被裁剪"),
+            ("error", "CESIUM001", @"\.CodeBase\b", "Assembly.CodeBase 在 HybridCLR 中被裁剪或不可用"),
+            ("error", "CESIUM001", @"\.GlobalAssemblyCache\b", "Assembly.GlobalAssemblyCache 在 HybridCLR 中被裁剪"),
+            ("error", "CESIUM001", @"\.Location\b", "Assembly.Location 在 HybridCLR 中为空，请用 SdkPath / CESIUM_*"),
+            ("error", "CESIUM001", @"\.GetExportedTypes\s*\(", "Assembly.GetExportedTypes 在 HybridCLR 中被裁剪，请用 RuntimeAssemblyService"),
+            ("error", "CESIUM001", @"\.DefinedTypes\b", "Assembly.DefinedTypes 在 HybridCLR 中被裁剪"),
+            ("error", "CESIUM001", @"CurrentDomain\.BaseDirectory\b", "AppDomain.CurrentDomain.BaseDirectory 在 HybridCLR 被裁剪"),
+            ("error", "CESIUM001", @"AppContext\.BaseDirectory\b", "AppContext.BaseDirectory 在 HybridCLR 被裁剪"),
+            ("error", "CESIUM001", @"\.(To|From)UnixTime(Milliseconds|Seconds)\b", "DateTimeOffset.To/FromUnixTime* 在热更环境被裁剪，请用 DateTime.UtcNow.Ticks"),
+            ("error", "CESIUM001", @"\.(Add|Remove)EventHandler\s*\(", "EventInfo.AddEventHandler/RemoveEventHandler 在热更环境被裁剪"),
+            ("error", "CESIUM001", @"\bHttpClient\b", "System.Net.Http.HttpClient 已被整包裁剪，请改用 UnityEngine.Networking.UnityWebRequest"),
+            ("error", "CESIUM001", @"\bWebClient\b", "System.Net.WebClient 已被裁剪，请改用 UnityEngine.Networking.UnityWebRequest"),
+            ("error", "CESIUM001", @"\b(ZipArchive|ZipFile)\b", "System.IO.Compression.ZipArchive/ZipFile 已被裁剪，压缩流请改用 GZipStream/DeflateStream"),
+            ("error", "CESIUM001", @"\bSystem\.Reflection\.Emit\b|\bDynamicMethod\b", "System.Reflection.Emit 在 IL2CPP 中已被整体裁剪"),
+            ("error", "CESIUM001", @"\bnew\s+Mutex\b|\bMutex\.OpenExisting\b", "System.Threading.Mutex 全部公开成员均已被裁剪，请改用 lock"),
+            ("error", "CESIUM001", @"\bConcurrentBag\s*<", "System.Collections.Concurrent.ConcurrentBag<T> 已被裁剪，请改用 ConcurrentDictionary 或 lock + 集合"),
+            ("error", "CESIUM001", @"\bSystem\.Timers\.Timer\b", "System.Timers.Timer 已被裁剪，请改用 DateTime.UtcNow + OnUpdate/CoroutineService"),
+            ("error", "CESIUM002", @"\bnew\s+FileStream\b|\bFileStream\b", "System.IO.FileStream 在热更环境不完整，请改用 File.ReadAllText/WriteAllText/AppendAllText"),
+            ("error", "CESIUM002", @"\bnew\s+StreamReader\b|\bStreamReader\b", "System.IO.StreamReader 在热更环境易踩裁剪坑，请改用 File.ReadAllText"),
+            ("error", "CESIUM002", @"\bnew\s+StreamWriter\b|\bStreamWriter\b", "System.IO.StreamWriter 在热更环境易踩裁剪坑，请改用 File.WriteAllText/AppendAllText"),
+            ("error", "CESIUM002", @"\bnew\s+FileInfo\b|\bFileInfo\b", "System.IO.FileInfo 在热更环境不完整（跨平台/移动端易抛 MethodNotFind）"),
+            ("error", "CESIUM002", @"\bnew\s+DirectoryInfo\b|\bDirectoryInfo\b", "System.IO.DirectoryInfo 在热更环境易踩裁剪坑，请改用 Directory.GetFiles/GetDirectories"),
+            ("warning", "CESIUM007", @"\bClientWebSocket\b", "游戏已裁剪 UnityEngine.TLSModule，ClientWebSocket 缺乏可用托管 TLS；请改用 UnityWebRequest 长轮询"),
+            ("warning", "CESIUM007", @"\bSslStream\b", "游戏已裁剪 UnityEngine.TLSModule，SslStream 托管 TLS 握手可能失败；HTTPS 请改用 UnityWebRequest")
         };
 
         public static int ExecuteCheck(string dir, bool asJson)
@@ -176,13 +189,13 @@ namespace Apcsm.Commands
                     if (trimmed.StartsWith("//") || trimmed.StartsWith("*") || trimmed.StartsWith("/*"))
                         continue;
 
-                    foreach (var (code, pattern, msg) in ForbiddenSourcePatterns)
+                    foreach (var (severity, code, pattern, msg) in ForbiddenSourcePatterns)
                     {
                         if (Regex.IsMatch(trimmed, pattern))
                         {
                             issues.Add(new CheckIssue
                             {
-                                Severity = "error",
+                                Severity = severity,
                                 Code = code,
                                 File = rel,
                                 Line = i + 1,

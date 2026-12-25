@@ -20,7 +20,7 @@ namespace CesiumLoader.Analyzers
         public static readonly DiagnosticDescriptor StrippedBclRule = new DiagnosticDescriptor(
             id: DiagnosticIds.StrippedBclApi,
             title: "HybridCLR AOT-stripped BCL member",
-            messageFormat: "'{0}' 在 HybridCLR 热更环境中会被 AOT 裁剪（JIT 期抛 MissingMethodException 且同方法 try/catch 无法捕获）或返回空值；{1}",
+            messageFormat: "'{0}' 在 HybridCLR 热更环境中会被 AOT 裁剪（JIT 期抛 TypeLoadException / MissingMethodException 且同方法 try/catch 无法捕获）或返回空值；{1}",
             category: CategoryHybridClr,
             defaultSeverity: DiagnosticSeverity.Error,
             isEnabledByDefault: true);
@@ -28,7 +28,7 @@ namespace CesiumLoader.Analyzers
         public static readonly DiagnosticDescriptor StrippedIoRule = new DiagnosticDescriptor(
             id: DiagnosticIds.StrippedIoType,
             title: "Unsupported HybridCLR System.IO type",
-            messageFormat: "'{0}' 在 HybridCLR 热更环境中 BCL 支持不完整（实机易抛 MethodNotFind）；请改用单参数 File.ReadAllText / File.WriteAllText / File.AppendAllText / File.ReadAllBytes 或 CesiumLoader.SDK.IO.Path (SdkPath)",
+            messageFormat: "'{0}' 在 HybridCLR 热更环境中 BCL 支持不完整（部分重载已裁剪，跨平台/移动端易抛 MethodNotFind）；请改用单参数 File.ReadAllText / File.WriteAllText / File.AppendAllText / File.ReadAllBytes 或 CesiumLoader.SDK.IO.Path (SdkPath)",
             category: CategoryHybridClr,
             defaultSeverity: DiagnosticSeverity.Error,
             isEnabledByDefault: true);
@@ -65,6 +65,14 @@ namespace CesiumLoader.Analyzers
             defaultSeverity: DiagnosticSeverity.Warning,
             isEnabledByDefault: true);
 
+        public static readonly DiagnosticDescriptor RuntimeRestrictedBclRule = new DiagnosticDescriptor(
+            id: DiagnosticIds.RuntimeRestrictedBclApi,
+            title: "Runtime-restricted or platform-risky BCL API",
+            messageFormat: "'{0}' 在国服 PC 元数据中虽有保留，但在 IL2CPP / HybridCLR 或移动端运行期存在兼容性限制；{1}",
+            category: CategoryHybridClr,
+            defaultSeverity: DiagnosticSeverity.Warning,
+            isEnabledByDefault: true);
+
         public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics =>
             ImmutableArray.Create(
                 StrippedBclRule,
@@ -72,7 +80,8 @@ namespace CesiumLoader.Analyzers
                 ManagedRpcRule,
                 UnityECallInTryRule,
                 HotkeyNamingRule,
-                DirectRpcCallbackRule);
+                DirectRpcCallbackRule,
+                RuntimeRestrictedBclRule);
 
         private static readonly HashSet<string> StrippedIoTypes = new HashSet<string>(StringComparer.Ordinal)
         {
@@ -164,8 +173,11 @@ namespace CesiumLoader.Analyzers
                 compilationStart.RegisterSymbolAction(ctx => AnalyzeMethodSymbol(ctx), SymbolKind.Method);
                 compilationStart.RegisterOperationAction(ctx => AnalyzeInvocation(ctx), OperationKind.Invocation);
                 compilationStart.RegisterOperationAction(ctx => AnalyzeMemberReference(ctx),
-                    OperationKind.PropertyReference, OperationKind.FieldReference, OperationKind.MethodReference);
+                    OperationKind.PropertyReference, OperationKind.FieldReference, OperationKind.MethodReference, OperationKind.EventReference);
                 compilationStart.RegisterOperationAction(ctx => AnalyzeObjectCreation(ctx), OperationKind.ObjectCreation);
+                compilationStart.RegisterOperationAction(ctx => AnalyzeTypeOf(ctx), OperationKind.TypeOf);
+                compilationStart.RegisterOperationAction(ctx => AnalyzeOperatorOrConversion(ctx),
+                    OperationKind.Binary, OperationKind.Unary, OperationKind.Conversion);
 
                 if (!isSdkAssembly)
                 {
@@ -205,12 +217,95 @@ namespace CesiumLoader.Analyzers
             }
         }
 
+        private static void AnalyzeTypeOf(OperationAnalysisContext context)
+        {
+            var typeOfOp = (ITypeOfOperation)context.Operation;
+            if (typeOfOp.TypeOperand == null || IsInsideAttributeSyntax(typeOfOp.Syntax)) return;
+
+            if (StrippedBclCatalog.Instance.TryCheckStrippedType(typeOfOp.TypeOperand, out string fullType, out string suggestion))
+            {
+                context.ReportDiagnostic(Diagnostic.Create(
+                    StrippedBclRule,
+                    typeOfOp.Syntax.GetLocation(),
+                    "typeof(" + fullType + ")",
+                    suggestion));
+            }
+        }
+
+        private static void AnalyzeOperatorOrConversion(OperationAnalysisContext context)
+        {
+            if (IsInsideAttributeSyntax(context.Operation.Syntax)) return;
+
+            // C# treats decimal numeric casts and arithmetic as built-in conversions/operators
+            // (OperatorMethod is null in Roslyn even though IL emits calls to Decimal.op_Explicit / op_Modulus / op_Decrement).
+            if (context.Operation is IConversionOperation decimalConv
+                && decimalConv.Operand?.Type?.SpecialType == SpecialType.System_Decimal
+                && decimalConv.Type != null)
+            {
+                switch (decimalConv.Type.SpecialType)
+                {
+                    case SpecialType.System_Byte:
+                    case SpecialType.System_SByte:
+                    case SpecialType.System_Char:
+                    case SpecialType.System_Int16:
+                    case SpecialType.System_UInt16:
+                    case SpecialType.System_UInt32:
+                        context.ReportDiagnostic(Diagnostic.Create(
+                            StrippedBclRule,
+                            decimalConv.Syntax.GetLocation(),
+                            "System.Decimal.op_Explicit(Decimal)->" + decimalConv.Type.Name,
+                            "国服 3.3.0 已裁剪 Decimal 到该整型的显式强转；请优先使用 double/long 或 Decimal.ToInt64 等保留方法"));
+                        return;
+
+                    case SpecialType.System_Int32:
+                        context.ReportDiagnostic(Diagnostic.Create(
+                            RuntimeRestrictedBclRule,
+                            decimalConv.Syntax.GetLocation(),
+                            "System.Decimal.op_Explicit(Decimal)->Int32",
+                            "移动端（Android）AOT 会裁剪 Decimal 到 Int32 的显式强转；跨平台模组请优先使用 double/long 或 Decimal.ToInt32"));
+                        return;
+                }
+            }
+
+            if (context.Operation is IBinaryOperation decimalBin
+                && decimalBin.OperatorKind == BinaryOperatorKind.Remainder
+                && decimalBin.LeftOperand?.Type?.SpecialType == SpecialType.System_Decimal
+                && decimalBin.RightOperand?.Type?.SpecialType == SpecialType.System_Decimal)
+            {
+                context.ReportDiagnostic(Diagnostic.Create(
+                    StrippedBclRule,
+                    decimalBin.Syntax.GetLocation(),
+                    "System.Decimal.op_Modulus(Decimal,Decimal)",
+                    "国服 3.3.0 已裁剪 Decimal 取模运算；请优先使用 double/long"));
+                return;
+            }
+
+            IMethodSymbol opMethod = null;
+            if (context.Operation is IBinaryOperation bin) opMethod = bin.OperatorMethod;
+            else if (context.Operation is IUnaryOperation un) opMethod = un.OperatorMethod;
+            else if (context.Operation is IConversionOperation conv) opMethod = conv.OperatorMethod;
+
+            if (opMethod == null || opMethod.ContainingType == null) return;
+
+            // Full netstandard 2.0 stripped catalog (e.g. DateTimeOffset >, custom operator overloads)
+            if (StrippedBclCatalog.Instance.TryCheckStrippedMethod(opMethod, out string target, out string suggestion))
+            {
+                context.ReportDiagnostic(Diagnostic.Create(
+                    StrippedBclRule,
+                    context.Operation.Syntax.GetLocation(),
+                    target,
+                    suggestion));
+            }
+        }
+
         private static void AnalyzeObjectCreation(OperationAnalysisContext context)
         {
             var creation = (IObjectCreationOperation)context.Operation;
-            if (creation.Type == null) return;
+            if (creation.Type == null || IsInsideAttributeSyntax(creation.Syntax)) return;
 
             string fullType = GetFullTypeName(creation.Type);
+
+            // 1. CESIUM002: Stripped / cross-platform-risky IO types
             if (StrippedIoTypes.Contains(fullType))
             {
                 context.ReportDiagnostic(Diagnostic.Create(
@@ -220,6 +315,41 @@ namespace CesiumLoader.Analyzers
                 return;
             }
 
+            // 2. CESIUM001: Full netstandard 2.0 stripped catalog (type OR exact constructor overload)
+            if (creation.Constructor != null
+                && StrippedBclCatalog.Instance.TryCheckStrippedMethod(creation.Constructor, out string ctorTarget, out string ctorSuggestion))
+            {
+                context.ReportDiagnostic(Diagnostic.Create(
+                    StrippedBclRule,
+                    creation.Syntax.GetLocation(),
+                    ctorTarget,
+                    ctorSuggestion));
+                return;
+            }
+
+            if (StrippedBclCatalog.Instance.TryCheckStrippedType(creation.Type, out string strippedType, out string typeSuggestion))
+            {
+                context.ReportDiagnostic(Diagnostic.Create(
+                    StrippedBclRule,
+                    creation.Syntax.GetLocation(),
+                    "new " + strippedType + "(...)",
+                    typeSuggestion));
+                return;
+            }
+
+            // 3. CESIUM007: Runtime-restricted types (e.g. ClientWebSocket, SslStream)
+            string runtimeCaveat = CheckRuntimeRestrictedType(fullType);
+            if (runtimeCaveat != null)
+            {
+                context.ReportDiagnostic(Diagnostic.Create(
+                    RuntimeRestrictedBclRule,
+                    creation.Syntax.GetLocation(),
+                    "new " + fullType + "(...)",
+                    runtimeCaveat));
+                return;
+            }
+
+            // 4. CESIUM004: Unity ECall ctor inside try block
             if (UnityECallTypesAllMembers.Contains(fullType)
                 && !IsInsideUnityCallClass(context.ContainingSymbol)
                 && IsInsideSameMethodTryStatement(creation.Syntax))
@@ -235,13 +365,13 @@ namespace CesiumLoader.Analyzers
         {
             var invocation = (IInvocationOperation)context.Operation;
             IMethodSymbol method = invocation.TargetMethod;
-            if (method == null || method.ContainingType == null) return;
+            if (method == null || method.ContainingType == null || IsInsideAttributeSyntax(invocation.Syntax)) return;
 
             string fullType = GetFullTypeName(method.ContainingType);
             string memberName = method.Name;
 
-            // 1. CESIUM001: Stripped BCL methods
-            string bclSuggestion = CheckStrippedBclMethod(fullType, memberName, method.Parameters.Length);
+            // 1. CESIUM001: Curated high-signal rules (with tailored fix hints & cross-platform protection)
+            string bclSuggestion = CheckCuratedStrippedBclMethod(fullType, memberName, method.Parameters.Length);
             if (bclSuggestion != null)
             {
                 context.ReportDiagnostic(Diagnostic.Create(
@@ -263,7 +393,29 @@ namespace CesiumLoader.Analyzers
                 return;
             }
 
-            // 3. CESIUM004: Unity ECall inside try/catch/finally block
+            // 3. CESIUM001: Full netstandard 2.0 stripped catalog (all 996 stripped types + 5,339 stripped member overloads)
+            if (StrippedBclCatalog.Instance.TryCheckStrippedMethod(method, out string catalogTarget, out string catalogSuggestion))
+            {
+                context.ReportDiagnostic(Diagnostic.Create(
+                    StrippedBclRule,
+                    invocation.Syntax.GetLocation(),
+                    catalogTarget,
+                    catalogSuggestion));
+                return;
+            }
+
+            // 4. CESIUM007: Runtime-restricted / TLS-less / AOT-caveat BCL methods
+            string runtimeCaveat = CheckRuntimeRestrictedMethod(fullType, memberName);
+            if (runtimeCaveat != null)
+            {
+                context.ReportDiagnostic(Diagnostic.Create(
+                    RuntimeRestrictedBclRule,
+                    invocation.Syntax.GetLocation(),
+                    fullType + "." + memberName,
+                    runtimeCaveat));
+            }
+
+            // 5. CESIUM004: Unity ECall inside try/catch/finally block
             if (IsUnityECall(fullType, memberName) && !IsInsideUnityCallClass(context.ContainingSymbol) && IsInsideSameMethodTryStatement(invocation.Syntax))
             {
                 context.ReportDiagnostic(Diagnostic.Create(
@@ -272,7 +424,7 @@ namespace CesiumLoader.Analyzers
                     fullType + "." + memberName));
             }
 
-            // 4. CESIUM005: ModConfig hotkey naming
+            // 6. CESIUM005: ModConfig hotkey naming
             if (string.Equals(fullType, "CesiumLoader.SDK.Configuration.ModConfig", StringComparison.Ordinal)
                 && (string.Equals(memberName, "SetDefault", StringComparison.Ordinal)
                     || string.Equals(memberName, "Describe", StringComparison.Ordinal)))
@@ -285,13 +437,13 @@ namespace CesiumLoader.Analyzers
         {
             var memberRef = (IMemberReferenceOperation)context.Operation;
             ISymbol member = memberRef.Member;
-            if (member == null || member.ContainingType == null) return;
+            if (member == null || member.ContainingType == null || IsInsideAttributeSyntax(memberRef.Syntax)) return;
 
             string fullType = GetFullTypeName(member.ContainingType);
             string memberName = member.Name;
 
-            // 1. CESIUM001: Stripped BCL properties/fields
-            string bclSuggestion = CheckStrippedBclMember(fullType, memberName);
+            // 1. CESIUM001: Curated stripped BCL properties/fields
+            string bclSuggestion = CheckCuratedStrippedBclMember(fullType, memberName);
             if (bclSuggestion != null)
             {
                 context.ReportDiagnostic(Diagnostic.Create(
@@ -312,7 +464,76 @@ namespace CesiumLoader.Analyzers
                 return;
             }
 
-            // 3. CESIUM004: Unity ECall property inside try/catch/finally block
+            // 3. CESIUM001: Full netstandard 2.0 stripped catalog
+            if (memberRef is IPropertyReferenceOperation propRef && propRef.Property != null)
+            {
+                bool isWriteOnly = IsSimpleAssignmentTarget(propRef);
+                bool isCompoundTarget = IsCompoundAssignmentTarget(propRef);
+                bool checkGet = !isWriteOnly;
+                bool checkSet = isWriteOnly || isCompoundTarget;
+
+                if (checkGet && propRef.Property.GetMethod != null
+                    && StrippedBclCatalog.Instance.TryCheckStrippedMethod(propRef.Property.GetMethod, out string getTarget, out string getSuggestion))
+                {
+                    context.ReportDiagnostic(Diagnostic.Create(
+                        StrippedBclRule,
+                        memberRef.Syntax.GetLocation(),
+                        getTarget,
+                        getSuggestion));
+                    return;
+                }
+
+                if (checkSet && propRef.Property.SetMethod != null
+                    && StrippedBclCatalog.Instance.TryCheckStrippedMethod(propRef.Property.SetMethod, out string setTarget, out string setSuggestion))
+                {
+                    context.ReportDiagnostic(Diagnostic.Create(
+                        StrippedBclRule,
+                        memberRef.Syntax.GetLocation(),
+                        setTarget,
+                        setSuggestion));
+                    return;
+                }
+            }
+            else if (memberRef is IFieldReferenceOperation fieldRef && fieldRef.Field != null)
+            {
+                if (StrippedBclCatalog.Instance.TryCheckStrippedField(fieldRef.Field, out string fieldTarget, out string fieldSuggestion))
+                {
+                    context.ReportDiagnostic(Diagnostic.Create(
+                        StrippedBclRule,
+                        memberRef.Syntax.GetLocation(),
+                        fieldTarget,
+                        fieldSuggestion));
+                    return;
+                }
+            }
+            else if (memberRef is IMethodReferenceOperation methodRef && methodRef.Method != null)
+            {
+                if (StrippedBclCatalog.Instance.TryCheckStrippedMethod(methodRef.Method, out string mTarget, out string mSuggestion))
+                {
+                    context.ReportDiagnostic(Diagnostic.Create(
+                        StrippedBclRule,
+                        memberRef.Syntax.GetLocation(),
+                        mTarget,
+                        mSuggestion));
+                    return;
+                }
+            }
+            else if (memberRef is IEventReferenceOperation eventRef && eventRef.Event != null)
+            {
+                IMethodSymbol accessor = eventRef.Event.AddMethod ?? eventRef.Event.RemoveMethod;
+                if (accessor != null
+                    && StrippedBclCatalog.Instance.TryCheckStrippedMethod(accessor, out string evTarget, out string evSuggestion))
+                {
+                    context.ReportDiagnostic(Diagnostic.Create(
+                        StrippedBclRule,
+                        memberRef.Syntax.GetLocation(),
+                        evTarget,
+                        evSuggestion));
+                    return;
+                }
+            }
+
+            // 4. CESIUM004: Unity ECall property inside try/catch/finally block
             if (IsUnityECall(fullType, memberName) && !IsInsideUnityCallClass(context.ContainingSymbol) && IsInsideSameMethodTryStatement(memberRef.Syntax))
             {
                 context.ReportDiagnostic(Diagnostic.Create(
@@ -320,6 +541,30 @@ namespace CesiumLoader.Analyzers
                     memberRef.Syntax.GetLocation(),
                     fullType + "." + memberName));
             }
+        }
+
+        private static bool IsInsideAttributeSyntax(SyntaxNode node)
+        {
+            SyntaxNode current = node;
+            while (current != null)
+            {
+                if (current is AttributeSyntax)
+                    return true;
+                if (current is StatementSyntax || current is MemberDeclarationSyntax)
+                    return false;
+                current = current.Parent;
+            }
+            return false;
+        }
+
+        private static bool IsSimpleAssignmentTarget(IOperation op)
+        {
+            return op.Parent is ISimpleAssignmentOperation assign && ReferenceEquals(assign.Target, op);
+        }
+
+        private static bool IsCompoundAssignmentTarget(IOperation op)
+        {
+            return op.Parent is ICompoundAssignmentOperation assign && ReferenceEquals(assign.Target, op);
         }
 
         private static void AnalyzeAssignment(OperationAnalysisContext context)
@@ -377,7 +622,6 @@ namespace CesiumLoader.Analyzers
                 || keyName.EndsWith("Shortcut", StringComparison.OrdinalIgnoreCase)
                 || keyName.EndsWith("Keybind", StringComparison.OrdinalIgnoreCase))
             {
-                // 排除 bool/数值开关（例如 enableHotkey = true），仅对 string 默认值或 Describe 调用触发提示。
                 if (valType == null || valType.SpecialType == SpecialType.System_String
                     || string.Equals(invocation.TargetMethod.Name, "Describe", StringComparison.Ordinal))
                 {
@@ -394,7 +638,7 @@ namespace CesiumLoader.Analyzers
             }
         }
 
-        private static string CheckStrippedBclMethod(string fullType, string methodName, int paramCount)
+        private static string CheckCuratedStrippedBclMethod(string fullType, string methodName, int paramCount)
         {
             if (string.Equals(fullType, "System.Reflection.Assembly", StringComparison.Ordinal))
             {
@@ -402,40 +646,42 @@ namespace CesiumLoader.Analyzers
                     return "请改用 CesiumLoader.SDK.Runtime.RuntimeAssemblyService.FindType / GetTypes（避免直接调用 GetExportedTypes 或读取 ReflectionTypeLoadException.Types）";
                 if (string.Equals(methodName, "ReflectionOnlyLoad", StringComparison.Ordinal)
                     || string.Equals(methodName, "ReflectionOnlyLoadFrom", StringComparison.Ordinal))
-                    return "反射专用加载 API 在热更环境不存在";
-                if (string.Equals(methodName, "GetType", StringComparison.Ordinal) && paramCount >= 2)
-                    return "请改用单参数 GetType(string) 或 CesiumLoader.SDK.Runtime.RuntimeAssemblyService.FindType";
+                    return "反射专用加载 API 在热更环境不可用（IL2CPP 抛 NotSupportedException 或已裁剪）";
+                if (string.Equals(methodName, "GetType", StringComparison.Ordinal) && paramCount == 2)
+                    return "Assembly.GetType(string, bool) 两参重载已被裁剪；请改用单参数 GetType(string) 或 RuntimeAssemblyService.FindType";
             }
 
             if (string.Equals(fullType, "System.Type", StringComparison.Ordinal))
             {
                 if (string.Equals(methodName, "GetType", StringComparison.Ordinal) && paramCount >= 2)
-                    return "请改用单参数 Type.GetType(string) 或 CesiumLoader.SDK.Runtime.RuntimeAssemblyService.FindType";
+                    return "请改用单参数 Type.GetType(string) 或 CesiumLoader.SDK.Runtime.RuntimeAssemblyService.FindType（跨版本/移动端兼容）";
             }
 
             if (string.Equals(fullType, "System.DateTimeOffset", StringComparison.Ordinal))
             {
                 if (string.Equals(methodName, "ToUnixTimeMilliseconds", StringComparison.Ordinal)
-                    || string.Equals(methodName, "ToUnixTimeSeconds", StringComparison.Ordinal))
+                    || string.Equals(methodName, "ToUnixTimeSeconds", StringComparison.Ordinal)
+                    || string.Equals(methodName, "FromUnixTimeMilliseconds", StringComparison.Ordinal)
+                    || string.Equals(methodName, "FromUnixTimeSeconds", StringComparison.Ordinal))
                     return "请改用 DateTime.UtcNow.Ticks 自行换算";
             }
 
             if (string.Equals(fullType, "System.Threading.ManualResetEventSlim", StringComparison.Ordinal)
                 && string.Equals(methodName, "Wait", StringComparison.Ordinal))
             {
-                return "请改用 Interlocked + Thread.Sleep 轮询或 UniTask";
+                return "跨平台/移动端兼容要求：请改用 Interlocked + Thread.Sleep 轮询或 UniTask";
             }
 
             if (string.Equals(fullType, "System.Threading.Volatile", StringComparison.Ordinal)
                 && (string.Equals(methodName, "Read", StringComparison.Ordinal) || string.Equals(methodName, "Write", StringComparison.Ordinal)))
             {
-                return "请改用 volatile 字段或 Interlocked";
+                return "跨平台/移动端兼容要求：请改用 volatile 字段或 Interlocked";
             }
 
             if (string.Equals(fullType, "System.Threading.Monitor", StringComparison.Ordinal)
                 && string.Equals(methodName, "TryEnter", StringComparison.Ordinal))
             {
-                return "请改用标准 lock 语句";
+                return "跨平台/移动端兼容要求：请改用标准 lock 语句";
             }
 
             if (string.Equals(fullType, "System.Reflection.EventInfo", StringComparison.Ordinal)
@@ -448,7 +694,7 @@ namespace CesiumLoader.Analyzers
             return null;
         }
 
-        private static string CheckStrippedBclMember(string fullType, string memberName)
+        private static string CheckCuratedStrippedBclMember(string fullType, string memberName)
         {
             if (string.Equals(fullType, "System.Reflection.Assembly", StringComparison.Ordinal))
             {
@@ -477,6 +723,39 @@ namespace CesiumLoader.Analyzers
             {
                 return "请改用 CesiumLoader.SDK.IO.Path (SdkPath) 或 CESIUM_* 环境变量定位目录";
             }
+
+            return null;
+        }
+
+        private static string CheckRuntimeRestrictedType(string fullType)
+        {
+            if (string.Equals(fullType, "System.Net.WebSockets.ClientWebSocket", StringComparison.Ordinal))
+                return "游戏已裁剪 UnityEngine.TLSModule，热更侧无可靠托管 TLS/WebSocket 栈；联机通信请改用 UnityEngine.Networking.UnityWebRequest 长轮询";
+
+            if (string.Equals(fullType, "System.Net.Security.SslStream", StringComparison.Ordinal))
+                return "游戏已裁剪 UnityEngine.TLSModule，托管 TLS 握手可能失败；HTTPS 请改用 UnityEngine.Networking.UnityWebRequest";
+
+            return null;
+        }
+
+        private static string CheckRuntimeRestrictedMethod(string fullType, string memberName)
+        {
+            if (string.Equals(fullType, "System.Net.WebRequest", StringComparison.Ordinal)
+                && (string.Equals(memberName, "Create", StringComparison.Ordinal) || string.Equals(memberName, "CreateHttp", StringComparison.Ordinal)))
+                return "游戏已裁剪 UnityEngine.TLSModule，托管 HTTP/HTTPS 请求易失败；请改用 UnityEngine.Networking.UnityWebRequest";
+
+            if ((string.Equals(fullType, "System.Linq.Expressions.LambdaExpression", StringComparison.Ordinal)
+                 || string.Equals(fullType, "System.Linq.Expressions.Expression", StringComparison.Ordinal))
+                && string.Equals(memberName, "Compile", StringComparison.Ordinal))
+                return "IL2CPP 无运行时 IL JIT，Expression.Compile() 在热更环境受限或性能极差；请改用静态委托或缓存反射";
+
+            if (string.Equals(fullType, "System.Diagnostics.Process", StringComparison.Ordinal)
+                && string.Equals(memberName, "Start", StringComparison.Ordinal))
+                return "Process.Start 在跨平台/移动端不可用且易触发审核拦截；打开链接请改用 Application.OpenURL";
+
+            if (string.Equals(fullType, "System.Reflection.Assembly", StringComparison.Ordinal)
+                && (string.Equals(memberName, "LoadFrom", StringComparison.Ordinal) || string.Equals(memberName, "LoadFile", StringComparison.Ordinal)))
+                return "IL2CPP 下按磁盘路径加载程序集受限；请改用 File.ReadAllBytes + Assembly.Load(byte[])";
 
             return null;
         }
