@@ -318,16 +318,54 @@ public class RetainedSafeMod
         }
 
         [Fact]
-        public async Task Reports_CESIUM007_OnRuntimeRestrictedBclApis()
+        public async Task Reports_CESIUM001_OnIntStrippedApis_EnforcingDualServerIntersection()
         {
             const string code = @"
 using System;
 using System.Diagnostics;
+using System.Net.NetworkInformation;
+
+public class IntUnsafeMod
+{
+    public void Run(Version a, Version b)
+    {
+        var p = Process.Start(new ProcessStartInfo(""notepad.exe""));
+        var nics = NetworkInterface.GetAllNetworkInterfaces();
+        var osVer = Environment.OSVersion.Version;
+        bool gte = a >= b;
+        bool lte = a <= b;
+        _ = (p, nics, osVer, gte, lte);
+    }
+}";
+            var diags = await AnalyzeAsync(code);
+            var c001 = diags.Where(d => d.Id == DiagnosticIds.StrippedBclApi).ToList();
+            Assert.True(c001.Count >= 5, "Expected at least 5 CESIUM001 diagnostics on INT-stripped APIs, got " + c001.Count);
+            Assert.All(c001, d => Assert.Equal(DiagnosticSeverity.Error, d.Severity));
+        }
+
+        [Fact]
+        public async Task Reports_CESIUM007_OnRuntimeRestrictedAndRegionSpecificApis()
+        {
+            const string code = @"
+using System;
 using System.IO;
 using System.Linq.Expressions;
 using System.Net;
 using System.Net.Security;
 using System.Net.WebSockets;
+
+namespace BnNewtonsoft.Json
+{
+    public static class JsonConvert
+    {
+        public static string SerializeObject(object value) => string.Empty;
+    }
+}
+
+namespace FlowNewtonsoft.Json
+{
+    public class JsonSerializerSettings { }
+}
 
 public class CaveatMod
 {
@@ -338,14 +376,15 @@ public class CaveatMod
         var req = WebRequest.Create(""https://example.com"");
         Expression<Func<int>> expr = () => 1;
         var fn = expr.Compile();
-        var p = Process.Start(new ProcessStartInfo(""notepad.exe""));
         int i = (int)dec;
-        _ = (ws, ssl, req, fn, p, i);
+        string s = BnNewtonsoft.Json.JsonConvert.SerializeObject(ms);
+        var cfg = new FlowNewtonsoft.Json.JsonSerializerSettings();
+        _ = (ws, ssl, req, fn, i, s, cfg);
     }
 }";
             var diags = await AnalyzeAsync(code);
             var c007 = diags.Where(d => d.Id == DiagnosticIds.RuntimeRestrictedBclApi).ToList();
-            Assert.Equal(6, c007.Count);
+            Assert.Equal(7, c007.Count);
             Assert.All(c007, d => Assert.Equal(DiagnosticSeverity.Warning, d.Severity));
         }
 

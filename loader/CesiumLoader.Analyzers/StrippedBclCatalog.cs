@@ -8,12 +8,12 @@ using Microsoft.CodeAnalysis;
 namespace CesiumLoader.Analyzers
 {
     /// <summary>
-    /// Full catalog of <c>netstandard 2.0</c> types and members stripped by Astral Party CN 3.3.0
-    /// (Unity 2022.3.62f3 IL2CPP v31), loaded once from the embedded data file.
+    /// Full catalog of <c>netstandard 2.0</c> types and members stripped by Astral Party 3.3.0
+    /// CN (8vJXn6CN) ∪ INT (8vJXnINT) (Unity 2022.3.62f3 IL2CPP v31), ensuring CN ∩ INT dual-server safety.
     /// </summary>
     internal sealed class StrippedBclCatalog
     {
-        private const string ResourceName = "CesiumLoader.Analyzers.Data.netstandard20-stripped-cn-3.3.0.txt";
+        private const string ResourceName = "CesiumLoader.Analyzers.Data.netstandard20-stripped-3.3.0.txt";
 
         private static readonly Lazy<StrippedBclCatalog> LazyInstance = new Lazy<StrippedBclCatalog>(LoadFromResource);
 
@@ -325,18 +325,31 @@ namespace CesiumLoader.Analyzers
                 return "该 IO 命名空间已被整体裁剪；请改用 File.ReadAllText/WriteAllText 或本机回环 UDP/TCP Socket";
 
             if (fullTypeName.StartsWith("System.Runtime.Serialization.Json.", StringComparison.Ordinal))
-                return "DataContractJsonSerializer 已被裁剪；请改用 CesiumLoader.SDK.Configuration.CesiumJson 或内置 BnNewtonsoft.Json";
+                return "DataContractJsonSerializer 已被裁剪；跨服 JSON 请改用 CesiumLoader.SDK.Configuration.CesiumJson";
+
+            if (fullTypeName.StartsWith("System.Diagnostics.Process", StringComparison.Ordinal)
+                || string.Equals(fullTypeName, "Microsoft.Win32.SafeHandles.SafeProcessHandle", StringComparison.Ordinal))
+                return "该进程类型在国际服已被整体裁剪且移动端不可用；打开外部链接请改用 UnityEngine.Application.OpenURL（详见 docs/api-reference/cn-vs-int-diff.md）";
+
+            if (fullTypeName.StartsWith("System.Net.NetworkInformation.", StringComparison.Ordinal))
+                return "该网络接口类型在国际服已被裁剪（详见 docs/api-reference/cn-vs-int-diff.md）";
 
             if (fullTypeName.StartsWith("System.Web.", StringComparison.Ordinal))
                 return "System.Web 已被裁剪；URL 编解码请改用 Uri.EscapeDataString / Uri.UnescapeDataString";
 
-            return "该 netstandard 2.0 类型在游戏 AOT 构建中已被整体裁剪（详见 docs/api-reference/netstandard20-stripped.md）";
+            return "该 netstandard 2.0 类型在游戏（国服或国际服）AOT 构建中已被整体裁剪（详见 docs/api-reference/netstandard20-stripped.md 与 cn-vs-int-diff.md）";
         }
 
         private static string GetSuggestionForMember(string fullTypeName, string memberName)
         {
             if (string.Equals(fullTypeName, "System.Threading.Mutex", StringComparison.Ordinal))
                 return "System.Threading.Mutex 全部公开成员均已被裁剪；线程同步请改用 lock";
+
+            if (string.Equals(fullTypeName, "System.Version", StringComparison.Ordinal))
+                return "System.Version 的 >= / <= 运算符在国际服已被裁剪；版本比较请改用 Version.CompareTo 或 SdkVersion.Compare";
+
+            if (string.Equals(fullTypeName, "System.OperatingSystem", StringComparison.Ordinal))
+                return "OperatingSystem.Version 在国际服已被裁剪（详见 docs/api-reference/cn-vs-int-diff.md）";
 
             if (string.Equals(fullTypeName, "System.DateTimeOffset", StringComparison.Ordinal))
                 return "DateTimeOffset 多数运算与 Unix 时间戳方法已被裁剪；请改用 DateTime.UtcNow 与 Ticks 换算";
@@ -350,7 +363,7 @@ namespace CesiumLoader.Analyzers
             if (string.Equals(fullTypeName, "System.Collections.Concurrent.ConcurrentQueue`1", StringComparison.Ordinal))
                 return "ConcurrentQueue<T> 的该成员已被裁剪（仅保留 Enqueue/TryDequeue/IsEmpty/Count 等）；请改用其他保留重载或 lock + Queue<T>";
 
-            return "该 netstandard 2.0 成员重载在游戏 AOT 构建中已被裁剪（详见 docs/api-reference/netstandard20-stripped.md）";
+            return "该 netstandard 2.0 成员重载在游戏（国服或国际服）AOT 构建中已被裁剪（详见 docs/api-reference/netstandard20-stripped.md 与 cn-vs-int-diff.md）";
         }
     }
 }

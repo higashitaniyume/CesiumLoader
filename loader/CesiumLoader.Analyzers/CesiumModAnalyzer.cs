@@ -67,8 +67,8 @@ namespace CesiumLoader.Analyzers
 
         public static readonly DiagnosticDescriptor RuntimeRestrictedBclRule = new DiagnosticDescriptor(
             id: DiagnosticIds.RuntimeRestrictedBclApi,
-            title: "Runtime-restricted or platform-risky BCL API",
-            messageFormat: "'{0}' 在国服 PC 元数据中虽有保留，但在 IL2CPP / HybridCLR 或移动端运行期存在兼容性限制；{1}",
+            title: "Runtime-restricted or cross-region/platform-risky API",
+            messageFormat: "'{0}' 在 IL2CPP / HybridCLR、移动端或跨区服（国服/国际服）运行期存在兼容性限制；{1}",
             category: CategoryHybridClr,
             defaultSeverity: DiagnosticSeverity.Warning,
             isEnabledByDefault: true);
@@ -229,6 +229,18 @@ namespace CesiumLoader.Analyzers
                     typeOfOp.Syntax.GetLocation(),
                     "typeof(" + fullType + ")",
                     suggestion));
+                return;
+            }
+
+            string typeOperandName = GetFullTypeName(typeOfOp.TypeOperand);
+            string regionCaveat = CheckRegionSpecificJsonType(typeOperandName);
+            if (regionCaveat != null)
+            {
+                context.ReportDiagnostic(Diagnostic.Create(
+                    RuntimeRestrictedBclRule,
+                    typeOfOp.Syntax.GetLocation(),
+                    "typeof(" + typeOperandName + ")",
+                    regionCaveat));
             }
         }
 
@@ -254,7 +266,7 @@ namespace CesiumLoader.Analyzers
                             StrippedBclRule,
                             decimalConv.Syntax.GetLocation(),
                             "System.Decimal.op_Explicit(Decimal)->" + decimalConv.Type.Name,
-                            "国服 3.3.0 已裁剪 Decimal 到该整型的显式强转；请优先使用 double/long 或 Decimal.ToInt64 等保留方法"));
+                            "游戏 3.3.0 已裁剪 Decimal 到该整型的显式强转；请优先使用 double/long 或 Decimal.ToInt64 等保留方法"));
                         return;
 
                     case SpecialType.System_Int32:
@@ -276,7 +288,7 @@ namespace CesiumLoader.Analyzers
                     StrippedBclRule,
                     decimalBin.Syntax.GetLocation(),
                     "System.Decimal.op_Modulus(Decimal,Decimal)",
-                    "国服 3.3.0 已裁剪 Decimal 取模运算；请优先使用 double/long"));
+                    "游戏 3.3.0 已裁剪 Decimal 取模运算；请优先使用 double/long"));
                 return;
             }
 
@@ -393,7 +405,7 @@ namespace CesiumLoader.Analyzers
                 return;
             }
 
-            // 3. CESIUM001: Full netstandard 2.0 stripped catalog (all 996 stripped types + 5,339 stripped member overloads)
+            // 3. CESIUM001: Full netstandard 2.0 stripped catalog (CN ∪ INT union: 1,016 stripped types + 5,190 stripped member overloads)
             if (StrippedBclCatalog.Instance.TryCheckStrippedMethod(method, out string catalogTarget, out string catalogSuggestion))
             {
                 context.ReportDiagnostic(Diagnostic.Create(
@@ -533,7 +545,18 @@ namespace CesiumLoader.Analyzers
                 }
             }
 
-            // 4. CESIUM004: Unity ECall property inside try/catch/finally block
+            // 4. CESIUM007: Region-specific JSON library (BnNewtonsoft.Json / FlowNewtonsoft.Json)
+            string regionCaveat = CheckRegionSpecificJsonType(fullType);
+            if (regionCaveat != null)
+            {
+                context.ReportDiagnostic(Diagnostic.Create(
+                    RuntimeRestrictedBclRule,
+                    memberRef.Syntax.GetLocation(),
+                    fullType + "." + memberName,
+                    regionCaveat));
+            }
+
+            // 5. CESIUM004: Unity ECall property inside try/catch/finally block
             if (IsUnityECall(fullType, memberName) && !IsInsideUnityCallClass(context.ContainingSymbol) && IsInsideSameMethodTryStatement(memberRef.Syntax))
             {
                 context.ReportDiagnostic(Diagnostic.Create(
@@ -727,8 +750,25 @@ namespace CesiumLoader.Analyzers
             return null;
         }
 
+        private static string CheckRegionSpecificJsonType(string fullType)
+        {
+            if (string.IsNullOrEmpty(fullType)) return null;
+
+            if (fullType.StartsWith("BnNewtonsoft.Json.", StringComparison.Ordinal))
+                return "BnNewtonsoft.Json.dll 仅存在于国服（国际服为 FlowNewtonsoft.Json.dll），直接引用在国际服会抛 FileNotFoundException / TypeLoadException；跨区服 JSON 请统一改用 CesiumLoader.SDK.Configuration.CesiumJson";
+
+            if (fullType.StartsWith("FlowNewtonsoft.Json.", StringComparison.Ordinal))
+                return "FlowNewtonsoft.Json.dll 仅存在于国际服（国服为 BnNewtonsoft.Json.dll），直接引用在国服会抛 FileNotFoundException / TypeLoadException；跨区服 JSON 请统一改用 CesiumLoader.SDK.Configuration.CesiumJson";
+
+            return null;
+        }
+
         private static string CheckRuntimeRestrictedType(string fullType)
         {
+            string regionCaveat = CheckRegionSpecificJsonType(fullType);
+            if (regionCaveat != null)
+                return regionCaveat;
+
             if (string.Equals(fullType, "System.Net.WebSockets.ClientWebSocket", StringComparison.Ordinal))
                 return "游戏已裁剪 UnityEngine.TLSModule，热更侧无可靠托管 TLS/WebSocket 栈；联机通信请改用 UnityEngine.Networking.UnityWebRequest 长轮询";
 
@@ -740,6 +780,10 @@ namespace CesiumLoader.Analyzers
 
         private static string CheckRuntimeRestrictedMethod(string fullType, string memberName)
         {
+            string regionCaveat = CheckRegionSpecificJsonType(fullType);
+            if (regionCaveat != null)
+                return regionCaveat;
+
             if (string.Equals(fullType, "System.Net.WebRequest", StringComparison.Ordinal)
                 && (string.Equals(memberName, "Create", StringComparison.Ordinal) || string.Equals(memberName, "CreateHttp", StringComparison.Ordinal)))
                 return "游戏已裁剪 UnityEngine.TLSModule，托管 HTTP/HTTPS 请求易失败；请改用 UnityEngine.Networking.UnityWebRequest";
@@ -748,10 +792,6 @@ namespace CesiumLoader.Analyzers
                  || string.Equals(fullType, "System.Linq.Expressions.Expression", StringComparison.Ordinal))
                 && string.Equals(memberName, "Compile", StringComparison.Ordinal))
                 return "IL2CPP 无运行时 IL JIT，Expression.Compile() 在热更环境受限或性能极差；请改用静态委托或缓存反射";
-
-            if (string.Equals(fullType, "System.Diagnostics.Process", StringComparison.Ordinal)
-                && string.Equals(memberName, "Start", StringComparison.Ordinal))
-                return "Process.Start 在跨平台/移动端不可用且易触发审核拦截；打开链接请改用 Application.OpenURL";
 
             if (string.Equals(fullType, "System.Reflection.Assembly", StringComparison.Ordinal)
                 && (string.Equals(memberName, "LoadFrom", StringComparison.Ordinal) || string.Equals(memberName, "LoadFile", StringComparison.Ordinal)))

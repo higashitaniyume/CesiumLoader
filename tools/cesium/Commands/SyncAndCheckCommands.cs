@@ -151,13 +151,16 @@ namespace Apcsm.Commands
             ("error", "CESIUM001", @"\bnew\s+Mutex\b|\bMutex\.OpenExisting\b", "System.Threading.Mutex 全部公开成员均已被裁剪，请改用 lock"),
             ("error", "CESIUM001", @"\bConcurrentBag\s*<", "System.Collections.Concurrent.ConcurrentBag<T> 已被裁剪，请改用 ConcurrentDictionary 或 lock + 集合"),
             ("error", "CESIUM001", @"\bSystem\.Timers\.Timer\b", "System.Timers.Timer 已被裁剪，请改用 DateTime.UtcNow + OnUpdate/CoroutineService"),
+            ("error", "CESIUM001", @"\bProcess\.Start\b|\bnew\s+ProcessStartInfo\b", "System.Diagnostics.Process / ProcessStartInfo 在国际服已被整体裁剪且移动端不可用，打开链接请改用 Application.OpenURL"),
+            ("error", "CESIUM001", @"\bNetworkInterface\.", "System.Net.NetworkInformation.NetworkInterface 在国际服已被整体裁剪"),
             ("error", "CESIUM002", @"\bnew\s+FileStream\b|\bFileStream\b", "System.IO.FileStream 在热更环境不完整，请改用 File.ReadAllText/WriteAllText/AppendAllText"),
             ("error", "CESIUM002", @"\bnew\s+StreamReader\b|\bStreamReader\b", "System.IO.StreamReader 在热更环境易踩裁剪坑，请改用 File.ReadAllText"),
             ("error", "CESIUM002", @"\bnew\s+StreamWriter\b|\bStreamWriter\b", "System.IO.StreamWriter 在热更环境易踩裁剪坑，请改用 File.WriteAllText/AppendAllText"),
             ("error", "CESIUM002", @"\bnew\s+FileInfo\b|\bFileInfo\b", "System.IO.FileInfo 在热更环境不完整（跨平台/移动端易抛 MethodNotFind）"),
             ("error", "CESIUM002", @"\bnew\s+DirectoryInfo\b|\bDirectoryInfo\b", "System.IO.DirectoryInfo 在热更环境易踩裁剪坑，请改用 Directory.GetFiles/GetDirectories"),
             ("warning", "CESIUM007", @"\bClientWebSocket\b", "游戏已裁剪 UnityEngine.TLSModule，ClientWebSocket 缺乏可用托管 TLS；请改用 UnityWebRequest 长轮询"),
-            ("warning", "CESIUM007", @"\bSslStream\b", "游戏已裁剪 UnityEngine.TLSModule，SslStream 托管 TLS 握手可能失败；HTTPS 请改用 UnityWebRequest")
+            ("warning", "CESIUM007", @"\bSslStream\b", "游戏已裁剪 UnityEngine.TLSModule，SslStream 托管 TLS 握手可能失败；HTTPS 请改用 UnityWebRequest"),
+            ("warning", "CESIUM007", @"\b(BnNewtonsoft|FlowNewtonsoft)\.Json\b", "BnNewtonsoft.Json 仅国服存在、FlowNewtonsoft.Json 仅国际服存在；跨区服 JSON 请统一改用 CesiumLoader.SDK.Configuration.CesiumJson")
         };
 
         public static int ExecuteCheck(string dir, bool asJson)
