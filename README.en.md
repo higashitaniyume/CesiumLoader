@@ -6,7 +6,7 @@
 
 ## Thank you for choosing and using CesiumLoader!
 
-### Feedback & Community: QQ Group **1132381330** ｜ [Discord](https://discord.gg/SZaYSwGX94) ｜ [Telegram](https://t.me/+w2DlSFq8qdg1NjRl)
+### Feedback & Community: QQ Group **1071939984** ｜ [Discord](https://discord.gg/SZaYSwGX94) ｜ [Telegram](https://t.me/+w2DlSFq8qdg1NjRl)
 
 **Mod Loader & Development SDK for Astral Party**
 
