@@ -2,6 +2,23 @@
 
 欢迎您使用 **CesiumLoader** 模组加载器，衷心感谢您的信任与支持！如果您在游戏或模组加载过程中遇到任何异常、兼容问题或有改进建议，非常欢迎前往 [GitHub Issues](https://github.com/higashitaniyume/CesiumLoader/issues) 反馈，也可以加入企鹅群 **1078464597**（[点击加群](https://qm.qq.com/cgi-bin/qm/qr?k=tYrqev4U2Xr2PPAA4EkILA0NKmP3zgeU&jump_from=webapi&authKey=jHiIqsg0jEV53dBtQ9V3qXohKKHwLDGmfWprcrg7gueM9pU9iz+ST/QHR6d1j3wa)）或 [Discord 频道](https://discord.gg/SZaYSwGX94) 与我们联系交流，我们会认真倾听并尽力协助处理。
 
+## [4.6.7] - 2026-12-26
+
+### 分析器、CLI 与文档
+
+- **双服裁剪交集检测（`CESIUM001`）**：`CesiumLoader.Analyzers` 与 `apcsm check` 升级为国服 ∪ 国际服双服 `netstandard 2.0` 裁剪并集目录（1,016 个整类裁剪 + 5,190 个成员/重载裁剪），自动拦截仅在国际服或国服被裁剪的成员（如 `Process`、`NetworkInterface`、`Version` 比较运算符等），保障 `CN ∩ INT` 双区服交集兼容。
+- **跨服 JSON 命名空间告警（`CESIUM007`）**：检测到直接引用仅国服存在的 `BnNewtonsoft.Json` 或仅国际服存在的 `FlowNewtonsoft.Json` 时给出编译期与预检告警，提示改用跨服通用的 `CesiumJson`。
+- **双服 API 差异与 SDK 文档更新**：新增 [`docs/api-reference/cn-vs-int-diff.md`](docs/api-reference/cn-vs-int-diff.md) 对比国服与国际服程序集差异，并同步刷新 SDK 参考文档与 AI 开发 Skill。
+
+### 内置模组
+
+- `CombatOddsMod`（`3.1.0`）：
+  - 新增防御选择阶段在「防御」「闪避」按钮正上方显示游戏原生风格的概率、预计受伤与不死骰点提示卡片（支持字号与垂直偏移微调，禁止闪避时自动切换为紧凑胶囊，默认关闭，可在配置项 `ShowDefenseChoiceButtons` 中开启）。
+  - 优化左上角 HUD 剩余手牌数、主动技能冷却及棋盘怪物头顶击杀星币胶囊文字样式，改为纯白无描边字体。
+  - 调整掉线玩家提示样式：保持角色头像彩色原样，仅保留头像下缘的「离线」标识并将昵称显示为黑白灰度。
+- `TurnFocusMod`（`1.7.0`）：
+  - 新增地图协助投票与筹码争夺场景的自动置前窗口触发（与既有焦点冷却、非前台才置前及提示音策略统一）。
+
 ## [4.6.6] - 2026-12-26
 
 ### 分析器、CLI 与 SDK

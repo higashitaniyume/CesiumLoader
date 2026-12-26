@@ -29,7 +29,7 @@
 ```csharp
 [assembly: ModManifest("我的Mod", "1.0.0", "作者", "描述",
     Permissions = ModPermission.ReadGameState | ModPermission.UI,   // 如实声明会用到的能力
-    SdkVersion = "4.6.6",
+    SdkVersion = "4.6.7",
     Platforms = ModPlatform.Windows | ModPlatform.Android)]
 ```
 
@@ -51,7 +51,7 @@
 
 ```json
 {"id":"MyMod","name":"我的Mod","version":"1.0.0","author":"作者",
- "description":"描述","permissions":1,"sdkVersion":"4.6.6",
+ "description":"描述","permissions":1,"sdkVersion":"4.6.7",
  "platforms":["windows","android"],
  "dependencies":[{"id":"LibMod","minVersion":"1.0.0"}]}
 ```
@@ -97,7 +97,7 @@
 
 ## API 版本协商
 
-- SDK 当前版本：`SdkVersion.Current`（与 `CesiumLoader.SDK.csproj` 的 `<Version>` 同步，例如 `"4.6.6"`）
+- SDK 当前版本：`SdkVersion.Current`（与 `CesiumLoader.SDK.csproj` 的 `<Version>` 同步，例如 `"4.6.7"`）
 - 加载器声明的当前版本: `doorstop_config.json` 的 `sdkVersion` (发布时同步更新)
 - mod 声明 `SdkVersion`: 高于当前 → 加载器拒绝加载该 mod
 - 运行时防御: `SdkVersion.Accepts("1.5.0")` / `SdkVersion.Compare(a, b)`
