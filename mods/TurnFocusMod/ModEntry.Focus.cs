@@ -16,7 +16,8 @@ namespace TurnFocusMod
         {
             if (!_enabled || action == null) return;
             if (!TurnFocusPolicy.IsFocusAction(action.Id)) return;
-            FocusFor(TurnFocusPolicy.ActionName(action.Id), action.PlayerId);
+            if (!IsActionOfferReady(action)) return;
+            FocusFor(TurnFocusPolicy.ActionName(action.Id), action.PlayerId, action.Sn);
         }
 
         private void OnActionStart(ActionStartNotifyS2C model, int errId)
@@ -25,29 +26,83 @@ namespace TurnFocusMod
             FocusFor("回合开始", model.PlayerId);
         }
 
-        /// <summary>所有触发点共用: 校验上下文/身份/冷却, 再写一条置前请求。</summary>
-        private void FocusFor(string reason, long playerId)
+        /// <summary>
+        /// 校验动作 payload 是否对应一次真正需要打开窗口的新询问。
+        /// 投票类动作（5309 地图投票 / 5413 筹码争夺）请求与应答共用消息类，
+        /// 仅在 Info.Sn == 0 且候选列表非空时客户端才会弹出投票窗口。
+        /// </summary>
+        private static bool IsActionOfferReady(RawActionEvent action)
+        {
+            if (action == null) return false;
+            if (!TurnFocusPolicy.RequiresVoteOfferPayload(action.Id)) return true;
+            if (action.Data == null || action.Data.Length == 0) return false;
+
+            try
+            {
+                if (action.Id == TurnFocusPolicy.ActionAssistVote)
+                {
+                    var vote = ByteBuf.ReadObject<VoteC2S>(action.Data);
+                    if (vote == null) return false;
+                    long answerSn = vote.Info != null ? vote.Info.Sn : 0;
+                    int optionCount = vote.VoteIds != null ? vote.VoteIds.Count : 0;
+                    return TurnFocusPolicy.IsVoteOffer(answerSn, optionCount);
+                }
+
+                if (action.Id == TurnFocusPolicy.ActionRelicContend)
+                {
+                    var contend = ByteBuf.ReadObject<RelicContendC2S>(action.Data);
+                    if (contend == null) return false;
+                    long answerSn = contend.Info != null ? contend.Info.Sn : 0;
+                    int optionCount = contend.RelicIds != null ? contend.RelicIds.Count : 0;
+                    return TurnFocusPolicy.IsVoteOffer(answerSn, optionCount);
+                }
+            }
+            catch
+            {
+                return false;
+            }
+
+            return false;
+        }
+
+        /// <summary>所有触发点共用: 校验上下文/身份/去重/冷却, 再写一条置前请求。</summary>
+        private void FocusFor(string reason, long playerId, long actionSn = 0)
         {
             if (!_enabled) return;
 
             try
             {
+                if (!SimpleSingletonProvider<GameLogicManager>.hasInstance) return;
                 var gm = SimpleSingletonProvider<GameLogicManager>.inst;
                 if (!IsLiveBattle(gm)) return;
 
                 long selfPlayerId = gm.account.GetPlayerID();
                 if (!TurnFocusPolicy.IsMyTurn(playerId, selfPlayerId)) return;
 
+                object roomScope = gm.room.curRoomInfo;
                 long now = DateTime.UtcNow.Ticks;
                 bool available = WindowFocus.IsAvailable;
-                if (!TurnFocusPolicy.ShouldRequest(playerId, selfPlayerId, true, false,
-                        available, now, _lastRequestTicks, _cooldownSeconds))
+                bool shouldRequest;
+                lock (_focusLock)
+                {
+                    if (actionSn > 0 && _focusedActionSns.Contains(roomScope, actionSn))
+                        return;
+
+                    shouldRequest = TurnFocusPolicy.ShouldRequest(playerId, selfPlayerId, true, false,
+                        available, now, _lastRequestTicks, _cooldownSeconds);
+                    if (shouldRequest)
+                    {
+                        _lastRequestTicks = now;
+                        if (actionSn > 0) _focusedActionSns.Record(roomScope, actionSn);
+                    }
+                }
+
+                if (!shouldRequest)
                 {
                     if (!available) WarnThrottled("窗口置前通道不可用：" + (WindowFocus.UnavailableReason ?? "原因未知"));
                     return;
                 }
 
-                _lastRequestTicks = now;
                 RequestFocus("轮到我" + reason);
             }
             catch (Exception e)
@@ -66,17 +121,26 @@ namespace TurnFocusMod
 
             try
             {
-                var gm = SimpleSingletonProvider<GameLogicManager>.inst;
+                var gm = SimpleSingletonProvider<GameLogicManager>.hasInstance
+                    ? SimpleSingletonProvider<GameLogicManager>.inst
+                    : null;
                 long now = DateTime.UtcNow.Ticks;
                 bool available = WindowFocus.IsAvailable;
-                if (!TurnFocusPolicy.ShouldRequestMatchSuccess(_enabled, _matchSuccessFocus,
-                        IsReplayOrWatcher(gm), available, now, _lastRequestTicks, _cooldownSeconds))
+                bool replayOrWatcher = IsReplayOrWatcher(gm);
+                bool shouldRequest;
+                lock (_focusLock)
+                {
+                    shouldRequest = TurnFocusPolicy.ShouldRequestMatchSuccess(_enabled, _matchSuccessFocus,
+                        replayOrWatcher, available, now, _lastRequestTicks, _cooldownSeconds);
+                    if (shouldRequest) _lastRequestTicks = now;
+                }
+
+                if (!shouldRequest)
                 {
                     if (!available) WarnThrottled("窗口置前通道不可用：" + (WindowFocus.UnavailableReason ?? "原因未知"));
                     return;
                 }
 
-                _lastRequestTicks = now;
                 RequestFocus("匹配成功");
             }
             catch (Exception e)
@@ -96,18 +160,27 @@ namespace TurnFocusMod
 
             try
             {
-                var gm = SimpleSingletonProvider<GameLogicManager>.inst;
+                var gm = SimpleSingletonProvider<GameLogicManager>.hasInstance
+                    ? SimpleSingletonProvider<GameLogicManager>.inst
+                    : null;
                 long now = DateTime.UtcNow.Ticks;
                 bool available = WindowFocus.IsAvailable;
-                if (!TurnFocusPolicy.ShouldRequestRoomInvite(_enabled, _roomInviteFocus,
-                        CanShowInviteSignal(gm), IsReplayOrWatcher(gm), available, now,
-                        _lastRequestTicks, _cooldownSeconds))
+                bool canShow = CanShowInviteSignal(gm);
+                bool replayOrWatcher = IsReplayOrWatcher(gm);
+                bool shouldRequest;
+                lock (_focusLock)
+                {
+                    shouldRequest = TurnFocusPolicy.ShouldRequestRoomInvite(_enabled, _roomInviteFocus,
+                        canShow, replayOrWatcher, available, now, _lastRequestTicks, _cooldownSeconds);
+                    if (shouldRequest) _lastRequestTicks = now;
+                }
+
+                if (!shouldRequest)
                 {
                     if (!available) WarnThrottled("窗口置前通道不可用：" + (WindowFocus.UnavailableReason ?? "原因未知"));
                     return;
                 }
 
-                _lastRequestTicks = now;
                 RequestFocus("收到房间邀请");
             }
             catch (Exception e)
@@ -126,21 +199,29 @@ namespace TurnFocusMod
 
             try
             {
+                if (!SimpleSingletonProvider<GameLogicManager>.hasInstance) return;
                 var gm = SimpleSingletonProvider<GameLogicManager>.inst;
                 if (!IsRoomWaiting(gm)) return;
 
                 long selfPlayerId = gm.account.GetPlayerID();
                 long now = DateTime.UtcNow.Ticks;
                 bool available = WindowFocus.IsAvailable;
-                if (!TurnFocusPolicy.ShouldRequestRoomChat(_enabled, _roomChatFocus, true,
-                        TurnFocusPolicy.IsOtherPlayer(senderPlayerId, selfPlayerId),
-                        IsReplayOrWatcher(gm), available, now, _lastRequestTicks, _cooldownSeconds))
+                bool otherPlayer = TurnFocusPolicy.IsOtherPlayer(senderPlayerId, selfPlayerId);
+                bool replayOrWatcher = IsReplayOrWatcher(gm);
+                bool shouldRequest;
+                lock (_focusLock)
+                {
+                    shouldRequest = TurnFocusPolicy.ShouldRequestRoomChat(_enabled, _roomChatFocus, true,
+                        otherPlayer, replayOrWatcher, available, now, _lastRequestTicks, _cooldownSeconds);
+                    if (shouldRequest) _lastRequestTicks = now;
+                }
+
+                if (!shouldRequest)
                 {
                     if (!available) WarnThrottled("窗口置前通道不可用：" + (WindowFocus.UnavailableReason ?? "原因未知"));
                     return;
                 }
 
-                _lastRequestTicks = now;
                 RequestFocus("房间里有人发送快捷消息(Index=" + index + ")");
             }
             catch (Exception e)

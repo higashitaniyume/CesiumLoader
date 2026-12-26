@@ -131,6 +131,7 @@ namespace TurnFocusMod
 
         private static bool IsReplayOrWatcher(GameLogicManager gm)
         {
+            if (gm == null) return false;
             try { if (gm.replay != null && gm.replay.Session != null && gm.replay.Session.IsReplay) return true; }
             catch { }
             try { if (gm.watch != null && gm.watch.PlayerIsWatcher()) return true; }
@@ -172,6 +173,11 @@ namespace TurnFocusMod
             _roomChatSub = null;
             _teamChatSub = null;
             _inviteSub = null;
+
+            lock (_focusLock)
+            {
+                _focusedActionSns.Reset();
+            }
         }
     }
 }

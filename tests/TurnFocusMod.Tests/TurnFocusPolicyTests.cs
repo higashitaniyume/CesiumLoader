@@ -16,9 +16,16 @@ namespace TurnFocusMod.Tests
             Assert.True(TurnFocusPolicy.IsFocusAction(5035)); // 战斗出牌
             Assert.True(TurnFocusPolicy.IsFocusAction(5037)); // 攻击骰
             Assert.True(TurnFocusPolicy.IsFocusAction(5039)); // 防御选择
+            Assert.True(TurnFocusPolicy.IsFocusAction(5309)); // 地图援助投票
+            Assert.True(TurnFocusPolicy.IsFocusAction(5413)); // 筹码争夺投票
 
             Assert.False(TurnFocusPolicy.IsFocusAction(5027)); // 普通移动
             Assert.False(TurnFocusPolicy.IsFocusAction(5029)); // 商店
+            Assert.False(TurnFocusPolicy.IsFocusAction(5310)); // 投票确认回执
+            Assert.False(TurnFocusPolicy.IsFocusAction(5312)); // 投票选路广播
+            Assert.False(TurnFocusPolicy.IsFocusAction(5414)); // 筹码争夺确认回执
+            Assert.False(TurnFocusPolicy.IsFocusAction(5416)); // 筹码争夺选筹码广播
+            Assert.False(TurnFocusPolicy.IsFocusAction(5417)); // 筹码争夺 PK 结束自动回执
             Assert.False(TurnFocusPolicy.IsFocusAction(0));
         }
 
@@ -30,7 +37,71 @@ namespace TurnFocusMod.Tests
             Assert.Equal("战斗出牌", TurnFocusPolicy.ActionName(5035));
             Assert.Equal("攻击骰", TurnFocusPolicy.ActionName(5037));
             Assert.Equal("防御选择", TurnFocusPolicy.ActionName(5039));
+            Assert.Equal("参与投票", TurnFocusPolicy.ActionName(5309));
+            Assert.Equal("筹码争夺投票", TurnFocusPolicy.ActionName(5413));
             Assert.Equal("操作", TurnFocusPolicy.ActionName(9999));
+        }
+
+        [Fact]
+        public void VoteOfferPayload_DistinguishesOffersFromAnswersAndEmptyPayloads()
+        {
+            Assert.True(TurnFocusPolicy.RequiresVoteOfferPayload(5309));
+            Assert.True(TurnFocusPolicy.RequiresVoteOfferPayload(5413));
+            Assert.False(TurnFocusPolicy.RequiresVoteOfferPayload(5211));
+            Assert.False(TurnFocusPolicy.RequiresVoteOfferPayload(5035));
+
+            Assert.True(TurnFocusPolicy.IsVoteOffer(0, 2));
+            Assert.True(TurnFocusPolicy.IsVoteOffer(0, 3));
+            Assert.False(TurnFocusPolicy.IsVoteOffer(0, 0));
+            Assert.False(TurnFocusPolicy.IsVoteOffer(0, -1));
+            Assert.False(TurnFocusPolicy.IsVoteOffer(12345, 2));
+            Assert.False(TurnFocusPolicy.IsVoteOffer(12345, 0));
+        }
+
+        [Fact]
+        public void ActionSnDeduplicator_SuppressesDuplicateWithinScopeAndResetsOnNewScope()
+        {
+            var dedup = new TurnFocusPolicy.ActionSnDeduplicator(capacity: 3);
+            var matchA = new object();
+            var matchB = new object();
+
+            Assert.False(dedup.Contains(matchA, 101));
+            Assert.False(dedup.Contains(matchA, 0));
+            Assert.False(dedup.Contains(matchA, -5));
+
+            dedup.Record(matchA, 101);
+            Assert.True(dedup.Contains(matchA, 101));
+            Assert.False(dedup.Contains(matchA, 102));
+
+            // 重复写入相同 Sn 不占用额外槽位
+            dedup.Record(matchA, 101);
+            dedup.Record(matchA, 102);
+            dedup.Record(matchA, 103);
+            Assert.True(dedup.Contains(matchA, 101));
+            Assert.True(dedup.Contains(matchA, 102));
+            Assert.True(dedup.Contains(matchA, 103));
+
+            // 超过环形容量后淘汰最旧项
+            dedup.Record(matchA, 104);
+            Assert.False(dedup.Contains(matchA, 101));
+            Assert.True(dedup.Contains(matchA, 102));
+            Assert.True(dedup.Contains(matchA, 104));
+
+            // 切局后旧 Sn 不再命中，且写入新局会清空旧局记录
+            Assert.False(dedup.Contains(matchB, 104));
+            dedup.Record(matchB, 104);
+            Assert.True(dedup.Contains(matchB, 104));
+            Assert.False(dedup.Contains(matchA, 104));
+
+            // 非正 Sn 不做去重
+            dedup.Record(matchB, 0);
+            dedup.Record(matchB, -1);
+            Assert.False(dedup.Contains(matchB, 0));
+            Assert.False(dedup.Contains(matchB, -1));
+
+            // Reset 清空所有状态
+            dedup.Reset();
+            Assert.False(dedup.Contains(matchB, 104));
         }
 
         [Fact]

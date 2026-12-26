@@ -23,19 +23,23 @@ namespace TurnFocusMod
     /// 五个触发来源:
     ///   - 行动开始通知(ActionStartNotifyS2C, 1026): 轮到自己的回合;
     ///   - SDK 原始动作流(RawAction): 5211 筹码三选一 / 5047 战斗询问 /
-    ///     5035 战斗出牌 / 5037 攻击骰 / 5039 防御选择;
+    ///     5035 战斗出牌 / 5037 攻击骰 / 5039 防御选择 /
+    ///     5309 地图援助投票 / 5413 筹码争夺投票;
     ///   - 匹配成功(SDK 事件 GameEvents.MatchSuccess): 匹配成功时立即提醒;
     ///   - 房间邀请(FriendInviteNotifyS2C): 好友邀请你加入房间, 游戏在右上角
     ///     显示邀请按钮时提醒;
     ///   - 房间快捷消息(RoomShortChatS2C / MatchTeamChatS2C): 匹配成功开房后,
     ///     其他玩家发送"准备"之类的消息。
-    /// 回合相关只处理 PlayerId 为自己的动作; 房间消息只处理别人发的消息;
+    /// 回合与投票相关只处理 PlayerId 为自己的动作; 房间消息只处理别人发的消息;
     /// 回放、观战不触发。
     /// </summary>
     public sealed partial class TurnFocus : ModBase
     {
         private const long HookCheckIntervalTicks = TimeSpan.TicksPerSecond;
         private const long WarnIntervalTicks = 30 * TimeSpan.TicksPerSecond;
+
+        private readonly object _focusLock = new object();
+        private readonly TurnFocusPolicy.ActionSnDeduplicator _focusedActionSns = new TurnFocusPolicy.ActionSnDeduplicator();
 
         private IDisposable _actionStartSub;
         private IDisposable _roomChatSub;
@@ -64,11 +68,11 @@ namespace TurnFocusMod
         internal const string DefaultSoundFile = "";
 
         public override string Name { get { return "回合置前"; } }
-        public override string Version { get { return "1.6.1"; } }
+        public override string Version { get { return "1.7.0"; } }
         public override string Author { get { return "CesiumLoader"; } }
         public override string Description
         {
-            get { return "轮到自己回合、选择筹码、战斗出牌、攻击或防御、匹配成功、收到房间邀请，或开房后有人发准备消息时把游戏窗口切换到前台；配置了提示音时同时播放，窗口已在前台时不打扰。"; }
+            get { return "轮到自己回合、选择筹码、参与地图投票或筹码争夺、战斗出牌、攻击或防御、匹配成功、收到房间邀请，或开房后有人发准备消息时把游戏窗口切换到前台；配置了提示音时同时播放，窗口已在前台时不打扰。"; }
         }
 
         public override void OnInitialize()
@@ -97,7 +101,7 @@ namespace TurnFocusMod
             _subscribed = true;
             Context?.RegisterCleanup(Unhook);
 
-            Log.Info("已启用回合置前：轮到自己回合、选择筹码、战斗出牌、攻击或防御、匹配成功、收到房间邀请，或开房后有人发准备消息时切换到前台。");
+            Log.Info("已启用回合置前：轮到自己回合、选择筹码、参与地图投票或筹码争夺、战斗出牌、攻击或防御、匹配成功、收到房间邀请，或开房后有人发准备消息时切换到前台。");
             if (!WindowFocus.IsAvailable)
                 Log.Warn("窗口置前通道不可用：" + (WindowFocus.UnavailableReason ?? "原因未知"));
             else if (!_soundEnabled)

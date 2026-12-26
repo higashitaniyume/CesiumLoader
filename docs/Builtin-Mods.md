@@ -14,7 +14,7 @@ CesiumLoader 发布包默认随附以下 29 个内置模组（唯一清单见 [`
 | [`ForkDirectionMod`](../mods/ForkDirectionMod/README.md) | PVE 岔路三个相邻地块按顺序显示红 A、黄 B、蓝 C 与地块 ID |
 | [`PveWaveForecastMod`](../mods/PveWaveForecastMod/README.md) | 在 PVE 地图上按回合显示任务波次的刷新内容与地块预告 |
 | `HideHudMod` | 长按反引号键（Tab 上方）隐藏战斗 HUD，可改为按一下切换；手牌、怪物信息、头像与其他 HUD 可分别开关 |
-| [`TurnFocusMod`](../mods/TurnFocusMod/README.md) | 轮到自己回合、选择筹码、战斗出牌、攻击或防御、匹配成功，或开房后有人发准备消息时把游戏窗口切到前台，可选播放提示音 |
+| [`TurnFocusMod`](../mods/TurnFocusMod/README.md) | 轮到自己回合、选择筹码、参与地图投票或筹码争夺、战斗出牌、攻击或防御、匹配成功、收到房间邀请，或开房后有人发准备消息时把游戏窗口切到前台，可选播放提示音 |
 | [`QuickChatPlusMod`](../mods/QuickChatPlusMod/README.md) | 战斗内快捷短语面板补入房间等待、结算与其他模式的既有短语，可按类别与模式开关 |
 | [`ChatDurationMod`](../mods/ChatDurationMod/README.md) | 战斗中的快捷消息与表情按真实时间停留（默认 15 秒），不受变速影响 |
 | [`HomeBottomBarMod`](../mods/HomeBottomBarMod/README.md) | 主页底栏隐藏公告，设置左移一位，最右侧增加退出按钮 |

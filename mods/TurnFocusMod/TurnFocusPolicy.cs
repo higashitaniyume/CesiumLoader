@@ -15,6 +15,8 @@ namespace TurnFocusMod
         internal const int ActionBattleUseCard = 5035;
         internal const int ActionBattleAttackDice = 5037;
         internal const int ActionBattleDefend = 5039;
+        internal const int ActionAssistVote = 5309;
+        internal const int ActionRelicContend = 5413;
 
         /// <summary>冷却时间配置纠正: 负数/超大值都收进 [0, 60] 秒。</summary>
         internal static int ClampCooldownSeconds(int seconds)
@@ -33,10 +35,30 @@ namespace TurnFocusMod
                 case ActionBattleUseCard:
                 case ActionBattleAttackDice:
                 case ActionBattleDefend:
+                case ActionAssistVote:
+                case ActionRelicContend:
                     return true;
                 default:
                     return false;
             }
+        }
+
+        /// <summary>
+        /// 是否需要解码 payload 以区分"投票询问"与"答案回播/空候选"。
+        /// 5309(VoteC2S) 与 5413(RelicContendC2S) 均为请求与应答共用消息类，
+        /// 仅在 Info.Sn == 0 且候选列表非空时客户端才会打开投票窗口。
+        /// </summary>
+        internal static bool RequiresVoteOfferPayload(int actionId)
+        {
+            return actionId == ActionAssistVote || actionId == ActionRelicContend;
+        }
+
+        /// <summary>
+        /// 判定投票动作 payload 是否为有效的投票询问（而非应答回播或空候选）。
+        /// </summary>
+        internal static bool IsVoteOffer(long answerSn, int optionCount)
+        {
+            return answerSn == 0 && optionCount > 0;
         }
 
         /// <summary>日志里显示的动作名。</summary>
@@ -49,6 +71,8 @@ namespace TurnFocusMod
                 case ActionBattleUseCard: return "战斗出牌";
                 case ActionBattleAttackDice: return "攻击骰";
                 case ActionBattleDefend: return "防御选择";
+                case ActionAssistVote: return "参与投票";
+                case ActionRelicContend: return "筹码争夺投票";
                 default: return "操作";
             }
         }
@@ -138,6 +162,69 @@ namespace TurnFocusMod
             if (replayOrWatcher) return false;
             if (!channelAvailable) return false;
             return CooldownElapsed(nowTicks, lastRequestTicks, cooldownSeconds);
+        }
+
+        /// <summary>
+        /// 按对局作用域去重服务器重复广播的动作 Sn（固定环形缓冲区，无动态扩容，兼容 HybridCLR）。
+        /// </summary>
+        internal sealed class ActionSnDeduplicator
+        {
+            internal const int DefaultCapacity = 64;
+
+            private readonly long[] _ring;
+            private object _scope;
+            private int _count;
+            private int _next;
+
+            internal ActionSnDeduplicator(int capacity = DefaultCapacity)
+            {
+                _ring = new long[capacity > 0 ? capacity : DefaultCapacity];
+            }
+
+            internal void Reset()
+            {
+                _scope = null;
+                ClearRing();
+            }
+
+            internal bool Contains(object scope, long sn)
+            {
+                if (sn <= 0) return false;
+                if (!ReferenceEquals(_scope, scope)) return false;
+
+                for (int i = 0; i < _count; i++)
+                {
+                    if (_ring[i] == sn) return true;
+                }
+                return false;
+            }
+
+            internal void Record(object scope, long sn)
+            {
+                if (!ReferenceEquals(_scope, scope))
+                {
+                    _scope = scope;
+                    ClearRing();
+                }
+
+                if (sn <= 0) return;
+
+                for (int i = 0; i < _count; i++)
+                {
+                    if (_ring[i] == sn) return;
+                }
+
+                _ring[_next] = sn;
+                _next = (_next + 1) % _ring.Length;
+                if (_count < _ring.Length) _count++;
+            }
+
+            private void ClearRing()
+            {
+                for (int i = 0; i < _ring.Length; i++) _ring[i] = 0;
+                _count = 0;
+                _next = 0;
+            }
         }
     }
 }
