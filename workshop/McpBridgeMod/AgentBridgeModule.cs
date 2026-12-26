@@ -918,9 +918,68 @@ namespace McpBridgeMod
             catch { return "unknown"; }
         }
 
+        private static int _cachedPid = -1;
+
         private static int CurrentProcessId()
         {
-            try { return System.Diagnostics.Process.GetCurrentProcess().Id; } catch { return 0; }
+            if (_cachedPid >= 0) return _cachedPid;
+            int pid = TryParsePidFromEnv();
+            if (pid <= 0) pid = TryReadPidViaReflection();
+            _cachedPid = pid > 0 ? pid : 0;
+            return _cachedPid;
+        }
+
+        private static int TryParsePidFromEnv()
+        {
+            try
+            {
+                string direct = Environment.GetEnvironmentVariable("CESIUM_PID");
+                if (int.TryParse(direct, out int directPid) && directPid > 0) return directPid;
+
+                // 原生加载器会在启动时写入 CESIUM_SHELL_PIPE=\\.\pipe\cesium-shell-<pid>
+                string pipe = Environment.GetEnvironmentVariable("CESIUM_SHELL_PIPE");
+                if (!string.IsNullOrEmpty(pipe))
+                {
+                    int dash = pipe.LastIndexOf('-');
+                    if (dash >= 0 && dash + 1 < pipe.Length
+                        && int.TryParse(pipe.Substring(dash + 1), out int pipePid) && pipePid > 0)
+                        return pipePid;
+                }
+
+                // 兜底从 CESIUM_LOG_FILE（cesium-loader-<date>-<time>-<pid>.log）解析 PID
+                string logFile = Environment.GetEnvironmentVariable("CESIUM_LOG_FILE");
+                if (!string.IsNullOrEmpty(logFile))
+                {
+                    string stem = Path.GetFileNameWithoutExtension(logFile);
+                    if (!string.IsNullOrEmpty(stem))
+                    {
+                        int dash = stem.LastIndexOf('-');
+                        if (dash >= 0 && dash + 1 < stem.Length
+                            && int.TryParse(stem.Substring(dash + 1), out int logPid) && logPid > 0)
+                            return logPid;
+                    }
+                }
+            }
+            catch { }
+            return 0;
+        }
+
+        private static int TryReadPidViaReflection()
+        {
+            try
+            {
+                // System.Diagnostics.Process 在国际服已被 AOT 裁剪，禁止静态直接引用；
+                // 仅在环境变量缺失（如本地离线测试）时通过反射尽力读取。
+                var procType = CesiumLoader.SDK.Runtime.RuntimeAssemblyService.FindType("System.Diagnostics.Process")
+                    ?? Type.GetType("System.Diagnostics.Process, System");
+                var getCurrent = procType?.GetMethod("GetCurrentProcess", System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static);
+                var current = getCurrent?.Invoke(null, null);
+                var idProp = procType?.GetProperty("Id", System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance);
+                if (current != null && idProp != null && idProp.GetValue(current, null) is int id && id > 0)
+                    return id;
+            }
+            catch { }
+            return 0;
         }
 
         private void Maintain(long now)
