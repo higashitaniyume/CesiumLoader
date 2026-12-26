@@ -24,8 +24,8 @@ namespace CombatOddsMod
         public const float BottomInset = 8f;
         public const float HorizontalMargin = 8f;
 
-        /// <summary>离线队友昵称压暗色（保留清晰可读性，同时与在线亮白名字拉开层次）。</summary>
-        public static readonly HudRgba OfflineNameColor = new HudRgba(0x9A, 0x9A, 0x9A, 0xFF);
+        /// <summary>离线队友昵称黑白灰度色（配合 GTextField.grayed 保持黑白风格且在黑底条上清晰可读）。</summary>
+        public static readonly HudRgba OfflineNameColor = new HudRgba(0xA8, 0xA8, 0xA8, 0xFF);
 
         /// <summary>「离线」小条配色：沉稳深暗红原生底 + 暖白高亮文字。</summary>
         public static readonly SideBadgePalette OfflineBadgePalette = new SideBadgePalette(

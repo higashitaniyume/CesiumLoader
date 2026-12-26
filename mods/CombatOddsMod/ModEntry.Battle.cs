@@ -512,6 +512,109 @@ namespace CombatOddsMod
             Publish(sb.ToString());
         }
 
+        /// <summary>
+        /// 为防御选择界面（<c>UIFightWindow.step == 5</c>）的双按钮上方提示计算实时防御/闪避分析。
+        /// 与 <see cref="RenderBattle"/> 保持完全一致的 Buff、筹码、骰面与基础防御口径。
+        /// </summary>
+        internal static bool TryEvaluateSelfDefenseChoice(
+            bool dodgeAvailable,
+            out CombatMath.DefendChoiceAnalysis defend,
+            out CombatMath.DodgeChoiceAnalysis dodge,
+            out bool defendBetter,
+            out bool dodgeBetter)
+        {
+            defend = default;
+            dodge = default;
+            defendBetter = false;
+            dodgeBetter = false;
+
+            if (!SimpleSingletonProvider<GameLogicManager>.hasInstance) return false;
+            var fight = SimpleSingletonProvider<GameLogicManager>.inst?.fight;
+            var live = fight?.battleFightData;
+            if (fight == null || !fight.fightStatus || live == null || live.isEnd) return false;
+
+            var atk = live.attackerInfo;
+            var def = live.defenderInfo;
+            if (atk == null || def == null || !Players.IsSelf(def.PlayerId)) return false;
+
+            int hp = HpOf(def.PlayerId);
+            if (hp <= 0) return false;
+
+            int attackerHeroId = HeroIdOf(atk);
+            int defenderHeroId = HeroIdOf(def);
+            bool attackerIsMonster = IsMonster(atk.PlayerId);
+            bool defenderIsMonster = IsMonster(def.PlayerId);
+            var atkBuffs = TargetBuffsOf(atk.PlayerId);
+            var defBuffs = TargetBuffsOf(def.PlayerId);
+            bool atkHasMosesPveFlaw = ContainsBuff(atkBuffs, CombatMath.MosesPveFlawBuffId);
+            bool monsterMarkedVsMoses = BattleRollState.IsMonsterWithMosesMarkAttackingMoses(
+                attackerIsMonster, defenderHeroId, atkHasMosesPveFlaw);
+
+            int trackedAtkPoint = GameEvents.AttackerPoint;
+            int snapshotAtkPoint = SafeInt(() => atk.Point);
+            int atkPoint;
+            if (BattleRollState.IsAttackerRollSynced(trackedAtkPoint, snapshotAtkPoint))
+                atkPoint = trackedAtkPoint;
+            else if (snapshotAtkPoint > 0)
+                atkPoint = snapshotAtkPoint;
+            else if (monsterMarkedVsMoses)
+                atkPoint = 0;
+            else
+                return false;
+
+            int finalAtk = SafeInt(() => atk.Atk);
+            int initDef = SafeInt(() => def.InitDef);
+            CardPointHelper.TryNarrowPlayedRange(def, false, out int minDef, out int maxDef);
+
+            var badj = BuffAdjOf(def.PlayerId, CombatMath.DamageContext.NormalBattle, 0, defenderIsMonster, attackerHeroId);
+            int seaxExtra = SeaxEntryMarkExtra(def.PlayerId, attackerHeroId, defenderIsMonster, badj.Immune, live.battleId, badj);
+            var atkAdj = CombatMath.EvaluateAttackerBuffs(atkBuffs, _attackerBuffTable, CombatMath.DamageContext.NormalBattle);
+            int dmgAdjust = badj.Delta + seaxExtra + atkAdj.Delta;
+            bool targetImmune = badj.Immune;
+            int dmgCap = badj.MaxDamagePerHit;
+
+            bool thorny = CombatMath.HasThornyIgnoreDefense(atkBuffs);
+            bool defHasMosesPveFlaw = ContainsBuff(defBuffs, CombatMath.MosesPveFlawBuffId);
+            bool defHasMosesPvpFlaw = ContainsBuff(defBuffs, CombatMath.MosesPvpFlawBuffId);
+            bool mosesVsMarkedMonster = BattleRollState.IsMosesAttackingMonsterWithMosesMark(
+                attackerHeroId, defenderIsMonster, defHasMosesPveFlaw);
+            bool defHasSoup = !defenderIsMonster && HasRelicOrBuff(def.PlayerId, CombatMath.PsychedelicSoupRelicId, CombatMath.PsychedelicSoupBuffId, defBuffs);
+            int defEnergy = !defenderIsMonster ? EnergyOf(def.PlayerId) : 0;
+            bool defHasAirbag = !defenderIsMonster && defEnergy >= CombatMath.AirbagEnergyCost &&
+                HasRelicOrBuff(def.PlayerId, CombatMath.AirbagRelicId, CombatMath.AirbagBuffId, defBuffs);
+
+            int baseFaces = JudgeFaces();
+            int? defKnownDie = mosesVsMarkedMonster ? 0 : (int?)null;
+            int defDieFaces = defHasMosesPvpFlaw ? Math.Min(baseFaces, 3) : baseFaces;
+            int[] defDieOutcomes = CombatMath.ResolveJudgeDieOutcomes(
+                baseFaces, false, isAttacking: false, defHasSoup, defKnownDie, defHasMosesPvpFlaw ? 3 : 0);
+            int[] defDodgeDieOutcomes = defHasSoup
+                ? CombatMath.ResolveJudgeDieOutcomes(baseFaces, false, isAttacking: false, true, null, 0)
+                : null;
+
+            int defCardMin = thorny ? 0 : minDef;
+            int defCardMax = thorny ? 0 : maxDef;
+            defend = CombatMath.EvaluateDefendChoice(
+                finalAtk, hp, defCardMin, defCardMax,
+                defDieFaces, 1, dmgAdjust, targetImmune, dmgCap, defDieOutcomes, defHasAirbag);
+
+            int mosesStacks = ReadMosesDodgeInfo(def, out _);
+            int dodgeMinPoint = mosesStacks > 0 ? mosesStacks + 1 : 0;
+            int defenderDodgeBonus = CardPointHelper.EffectiveDodgeBonus(def);
+            int effInitDef = thorny ? 0 : initDef;
+            int dodgeFailDmg = _cfg != null && _cfg.DodgeKeepsBaseDefense
+                ? Math.Max(1, finalAtk - effInitDef)
+                : Math.Max(1, finalAtk);
+
+            dodge = CombatMath.EvaluateDodgeChoice(
+                dodgeAvailable, finalAtk, hp, atkPoint, baseFaces,
+                dodgeFailDmg, dmgAdjust, targetImmune, dmgCap,
+                dodgeMinPoint, defenderDodgeBonus, defDodgeDieOutcomes, defHasAirbag);
+
+            CombatMath.CompareDefenseChoices(defend, dodge, out defendBetter, out dodgeBetter);
+            return true;
+        }
+
         // ============================== 显示 ==============================
 
         private static void Publish(string text)

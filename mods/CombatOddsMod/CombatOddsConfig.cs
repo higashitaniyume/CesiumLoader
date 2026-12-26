@@ -26,6 +26,12 @@ namespace CombatOddsMod
         public int HandOddsFontSize = 24;
         public int HandOddsOffsetX = 0;
         public int HandOddsOffsetY = 0;
+        /// <summary>防御选择阶段在「防御」「闪避」按钮正上方显示游戏原生风格的概率、预计受伤与不死骰点提示（默认关闭）。</summary>
+        public bool ShowDefenseChoiceButtons = false;
+        /// <summary>防御/闪避按钮上方提示卡片字号（12–40，默认 20）。</summary>
+        public int DefenseChoiceFontSize = 20;
+        /// <summary>防御/闪避按钮上方提示卡片垂直微调（像素，负值上移、正值下移）。</summary>
+        public int DefenseChoiceOffsetY = 0;
         /// <summary>覆盖层字号缩放(1.0=默认已放大版; 想更大调 1.2~1.5, 想更小调 0.8)。</summary>
         public double OverlayFontScale = 1.0;
         /// <summary>覆盖层锚点: "left-center"(默认, 靠左竖直居中) / "top-left" / "top-center" / "top-right" / "right-center"。</summary>
@@ -87,7 +93,7 @@ namespace CombatOddsMod
         public double MonsterCdOffsetY = 0;
         /// <summary>在棋盘怪物信息条旁与战斗面板显示击败该怪物可获得的星币数（含小偷/大盗 Buff 额外星币）。</summary>
         public bool ShowMonsterKillGold = true;
-        /// <summary>玩家掉线时将左侧头像显示为黑白、压暗名字并在头像下缘显示「离线」标记，重连后自动恢复（支持对局、回放与观战）。</summary>
+        /// <summary>玩家掉线时将左侧昵称显示为黑白并在头像下缘显示「离线」标记，重连后自动恢复（支持对局、回放与观战）。</summary>
         public bool ShowOfflineTeammate = true;
     }
 }

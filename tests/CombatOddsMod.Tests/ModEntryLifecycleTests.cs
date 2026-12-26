@@ -52,7 +52,7 @@ namespace CombatOddsMod
         private static CombatOddsConfig _cfg;
         private static LifecycleContext _ctx;
         private static LifecycleOwner _overlay, _fightSync, _hudBonus, _skillCooldown, _monsterCooldown,
-            _monsterKillGold, _handCount, _offlineTeammate, _megasDamage, _zhaoPursuit, _playerAttrOverlay, _handOdds;
+            _monsterKillGold, _handCount, _offlineTeammate, _megasDamage, _zhaoPursuit, _playerAttrOverlay, _handOdds, _defenseChoice;
         private static object _lastBattle;
         private static long _abyssBattleId, _foxBattleId;
         private static int _abyssBaselineLayers, _foxBaselineLayers;
@@ -87,6 +87,7 @@ namespace CombatOddsMod
             _zhaoPursuit = new LifecycleOwner();
             _playerAttrOverlay = new LifecycleOwner();
             _handOdds = new LifecycleOwner();
+            _defenseChoice = new LifecycleOwner();
             _atkBound = true;
             _lastBattle = new object();
             _abyssBattleId = 1; _abyssBaselineLayers = 2;
@@ -97,7 +98,7 @@ namespace CombatOddsMod
             _lastAshDiagnostic[1] = "test";
             _lastDamagePruneTime = 1f;
             return new[] { _overlay, _fightSync, _hudBonus, _skillCooldown, _monsterCooldown,
-                _monsterKillGold, _handCount, _offlineTeammate, _megasDamage, _zhaoPursuit, _playerAttrOverlay, _handOdds };
+                _monsterKillGold, _handCount, _offlineTeammate, _megasDamage, _zhaoPursuit, _playerAttrOverlay, _handOdds, _defenseChoice };
         }
 
         private static void UnbindAtk() => _atkBound = false;
@@ -114,7 +115,7 @@ namespace CombatOddsMod
         internal static void EndLifecycleTest() => Cleanup();
         internal static bool LifecycleReferencesCleared => _ctx == null && _overlay == null && _fightSync == null && _hudBonus == null &&
             _skillCooldown == null && _monsterCooldown == null && _monsterKillGold == null && _handCount == null && _offlineTeammate == null && _megasDamage == null &&
-            _zhaoPursuit == null && _playerAttrOverlay == null && _handOdds == null && _lastBattle == null &&
+            _zhaoPursuit == null && _playerAttrOverlay == null && _handOdds == null && _defenseChoice == null && _lastBattle == null &&
             _abyssBattleId == -1 && _abyssBaselineLayers == -1 && _foxBattleId == -1 && _foxBaselineLayers == -1 &&
             _hud == null && _lastOverlayText == null && _lastLogged == null && _lastAtkBonusLog == null &&
             !_challengePreviewActive && _challengePreviewKey == null &&

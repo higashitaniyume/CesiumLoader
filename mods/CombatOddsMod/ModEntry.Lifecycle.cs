@@ -43,6 +43,7 @@ namespace CombatOddsMod
             try { _handCount?.Dispose(); } catch { }
             try { _offlineTeammate?.Dispose(); } catch { }
             try { _handOdds?.Dispose(); } catch { }
+            try { _defenseChoice?.Dispose(); } catch { }
             try { _megasDamage?.Dispose(); } catch { }
             try { _zhaoPursuit?.Dispose(); } catch { }
             try { _playerAttrOverlay?.Dispose(); } catch { }
@@ -55,6 +56,7 @@ namespace CombatOddsMod
             _handCount = null;
             _offlineTeammate = null;
             _handOdds = null;
+            _defenseChoice = null;
             _megasDamage = null;
             _zhaoPursuit = null;
             _playerAttrOverlay = null;

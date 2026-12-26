@@ -74,6 +74,21 @@ namespace CombatOddsMod
                 "手牌機率相對卡牌上方預設位置的垂直偏移，正數向下。",
                 "Vertical offset from the default position above each card (positive moves down).",
                 "各カード上方の既定位置からの垂直オフセット（正で下へ）。"));
+            changed |= config.Describe("ShowDefenseChoiceButtons", D(
+                "防御选择阶段在「防御」「闪避」两个按钮正上方显示原生风格的概率、预计受伤与不死骰点提示（默认关闭）。",
+                "防禦選擇階段在「防禦」「閃避」兩個按鈕正上方顯示原生風格的機率、預計受傷與不死骰點提示（預設關閉）。",
+                "Show native-styled probability, expected damage, and safe dice roll hints above the Defend and Dodge buttons during the defense choice step (off by default).",
+                "防御／回避選択画面で「防御」「回避」ボタンの真上にネイティブ風の確率・被ダメージ・生存ダイス目を表示します（既定オフ）。"));
+            changed |= config.Describe("DefenseChoiceFontSize", D(
+                "防御/闪避按钮上方提示卡片的字号，范围 12–40，默认 20。",
+                "防禦/閃避按鈕上方提示卡片的字級，範圍 12–40，預設 20。",
+                "Font size for the Defend/Dodge button hints (12–40, default 20).",
+                "防御／回避ボタン上方のヒントカードの文字サイズ（12～40、既定 20）。"));
+            changed |= config.Describe("DefenseChoiceOffsetY", D(
+                "防御/闪避按钮上方提示卡片的垂直微调（像素，负数上移、正数下移）。",
+                "防禦/閃避按鈕上方提示卡片的垂直微調（像素，負數上移、正數下移）。",
+                "Vertical offset for the Defend/Dodge button hints in pixels (negative moves up, positive moves down).",
+                "防御／回避ボタン上方のヒントカードの垂直オフセット（ピクセル、負で上へ、正で下へ）。"));
             changed |= config.Describe("OverlayFontScale", D(
                 "覆盖层字号缩放，1.0 为默认，建议 0.8–1.5。",
                 "覆蓋層字級縮放，1.0 為預設，建議 0.8–1.5。",
@@ -225,10 +240,10 @@ namespace CombatOddsMod
                 "Show the Star Coins earned from defeating each monster on its board bar and in the battle panel (including Thief/Bandit bonus coins).",
                 "盤面のモンスター情報バーと戦闘パネルに撃破時の獲得スターコイン数を表示します（泥棒／大泥棒のバフ追加分も含む）。"));
             changed |= config.Describe("ShowOfflineTeammate", D(
-                "玩家掉线时将左侧头像显示为黑白、压暗名字并在头像下缘显示「离线」标记，重连后自动恢复（支持对局、回放与观战）。",
-                "玩家斷線時將左側頭像顯示為黑白、壓暗名字並在頭像下緣顯示「離線」標記，重連後自動恢復（支援對局、回放與觀戰）。",
-                "When a player disconnects, show their side portrait in grayscale, dim their name, and display an OFFLINE badge at the bottom of the portrait; restores automatically on reconnect (works in live matches, replays, and spectator mode).",
-                "プレイヤーが切断した時、左側アイコンをモノクロ化して名前を暗くし、アイコン下端に「オフライン」バッジを表示します（再接続で自動復帰、対局・リプレイ・観戦に対応）。"));
+                "玩家掉线时将左侧昵称显示为黑白并在头像下缘显示「离线」标记，重连后自动恢复（支持对局、回放与观战）。",
+                "玩家斷線時將左側暱稱顯示為黑白並在頭像下緣顯示「離線」標記，重連後自動恢復（支援對局、回放與觀戰）。",
+                "When a player disconnects, show their name in grayscale and display an OFFLINE badge at the bottom of their portrait while keeping the avatar in color; restores automatically on reconnect (works in live matches, replays, and spectator mode).",
+                "プレイヤーが切断した時、左側の名前をモノクロ化してアイコン下端に「オフライン」バッジを表示します（アイコン自体はカラーのまま、再接続で自動復帰、対局・リプレイ・観戦に対応）。"));
             return changed;
         }
 

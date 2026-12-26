@@ -89,6 +89,15 @@ namespace CombatOddsMod.Tests
         }
 
         [Fact]
+        public void OfflineNameColor_IsNeutralMonochromeGrayscale()
+        {
+            var c = OfflineTeammateRules.OfflineNameColor;
+            Assert.Equal(c.R, c.G);
+            Assert.Equal(c.G, c.B);
+            Assert.True(c.R >= 0x80 && c.R <= 0xD0);
+        }
+
+        [Fact]
         public void ComputeBadgeLayout_ClampsWidthOnNarrowHead()
         {
             var layout = OfflineTeammateRules.ComputeBadgeLayout(

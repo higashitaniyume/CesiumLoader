@@ -38,12 +38,12 @@ namespace CombatOddsMod
         private static readonly Color32 StandardFillTint = new Color32(0xD6, 0xA4, 0x44, 0xFF);
         private static readonly Color32 StandardFallbackBg = new Color32(0x4A, 0x36, 0x14, 0xEE);
         private static readonly Color32 StandardFallbackBorder = new Color32(0xE8, 0xB8, 0x4A, 0xFF);
-        private static readonly Color32 StandardTextColor = new Color32(0xFF, 0xEB, 0x94, 0xFF);
+        private static readonly Color32 StandardTextColor = new Color32(0xFF, 0xFF, 0xFF, 0xFF);
 
         private static readonly Color32 BonusFillTint = new Color32(0xFF, 0xC6, 0x24, 0xFF);
         private static readonly Color32 BonusFallbackBg = new Color32(0x5E, 0x3C, 0x0C, 0xF2);
         private static readonly Color32 BonusFallbackBorder = new Color32(0xFF, 0xD8, 0x4A, 0xFF);
-        private static readonly Color32 BonusTextColor = new Color32(0xFF, 0xF8, 0xB0, 0xFF);
+        private static readonly Color32 BonusTextColor = new Color32(0xFF, 0xFF, 0xFF, 0xFF);
 
         private sealed class Badge
         {
@@ -475,15 +475,18 @@ namespace CombatOddsMod
                 fmt.font = src.font;
                 fmt.italic = src.italic;
                 fmt.letterSpacing = src.letterSpacing;
-                fmt.shadowColor = src.shadowColor;
-                fmt.shadowOffset = src.shadowOffset;
-                fmt.faceDilate = src.faceDilate;
-                fmt.underlaySoftness = src.underlaySoftness;
             }
+            bool isTmp = PlayerSideHudStyle.IsTmpFont(fmt.font);
             fmt.size = fontSize;
-            fmt.bold = true;
-            fmt.outline = 2.5f;
-            fmt.outlineColor = Color.black;
+            fmt.color = Color.white;
+            fmt.bold = !isTmp;
+            fmt.faceDilate = 0f;
+            fmt.outline = PlayerSideHudStyle.TextOutlineWidth;
+            fmt.outlineColor = Color.clear;
+            fmt.outlineSoftness = 0f;
+            fmt.underlaySoftness = 0f;
+            fmt.shadowColor = Color.clear;
+            fmt.shadowOffset = Vector2.zero;
             return fmt;
         }
 

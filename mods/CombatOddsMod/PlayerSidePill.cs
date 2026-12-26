@@ -383,15 +383,18 @@ namespace CombatOddsMod
                 format.italic = src.italic;
                 format.lineSpacing = src.lineSpacing;
                 format.letterSpacing = src.letterSpacing;
-                format.shadowColor = src.shadowColor;
-                format.shadowOffset = src.shadowOffset;
-                format.faceDilate = src.faceDilate;
-                format.underlaySoftness = src.underlaySoftness;
             }
+            bool isTmp = PlayerSideHudStyle.IsTmpFont(format.font);
             format.size = fontSize;
-            format.bold = true;
-            format.outline = 2.5f;
-            format.outlineColor = Color.black;
+            format.color = Color.white;
+            format.bold = !isTmp;
+            format.faceDilate = 0f;
+            format.outline = PlayerSideHudStyle.TextOutlineWidth;
+            format.outlineColor = Color.clear;
+            format.outlineSoftness = 0f;
+            format.underlaySoftness = 0f;
+            format.shadowColor = Color.clear;
+            format.shadowOffset = Vector2.zero;
             return format;
         }
 

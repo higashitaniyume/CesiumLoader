@@ -75,6 +75,7 @@ namespace CombatOddsMod
         private static MegasBombardmentOverlay _megasDamage;
         private static ZhaoPursuitOverlay _zhaoPursuit;
         private static PlayerAttrOverlay _playerAttrOverlay;
+        private static DefenseChoiceOverlay _defenseChoice;
         private static object _atkPropBound;        // 已挂监听的 ATK 属性(用于换绑/解绑)
         private static Action<int> _atkListener;    // 保活引用, 便于 RemoveListener
         private static string _lastAtkBonusLog;     // 诊断日志去重(只在加成文本变化时打一行)
@@ -118,6 +119,9 @@ namespace CombatOddsMod
                         configChanged |= c.SetDefault("HandOddsFontSize", d.HandOddsFontSize);
                         configChanged |= c.SetDefault("HandOddsOffsetX", d.HandOddsOffsetX);
                         configChanged |= c.SetDefault("HandOddsOffsetY", d.HandOddsOffsetY);
+                        configChanged |= c.SetDefault("ShowDefenseChoiceButtons", d.ShowDefenseChoiceButtons);
+                        configChanged |= c.SetDefault("DefenseChoiceFontSize", d.DefenseChoiceFontSize);
+                        configChanged |= c.SetDefault("DefenseChoiceOffsetY", d.DefenseChoiceOffsetY);
                     }
                     _cfg.Enabled               = c.GetBool("Enabled", d.Enabled);
                     _cfg.ShowForOthers         = c.GetBool("ShowForOthers", d.ShowForOthers);
@@ -132,6 +136,9 @@ namespace CombatOddsMod
                     _cfg.HandOddsFontSize      = Math.Max(8, Math.Min(96, c.GetInt("HandOddsFontSize", d.HandOddsFontSize)));
                     _cfg.HandOddsOffsetX       = c.GetInt("HandOddsOffsetX", d.HandOddsOffsetX);
                     _cfg.HandOddsOffsetY       = c.GetInt("HandOddsOffsetY", d.HandOddsOffsetY);
+                    _cfg.ShowDefenseChoiceButtons = c.GetBool("ShowDefenseChoiceButtons", d.ShowDefenseChoiceButtons);
+                    _cfg.DefenseChoiceFontSize    = Math.Max(12, Math.Min(40, c.GetInt("DefenseChoiceFontSize", d.DefenseChoiceFontSize)));
+                    _cfg.DefenseChoiceOffsetY     = c.GetInt("DefenseChoiceOffsetY", d.DefenseChoiceOffsetY);
                     _cfg.OverlayFontScale      = c.GetDouble("OverlayFontScale", d.OverlayFontScale);
                     _cfg.OverlayAnchor         = c.GetString("OverlayAnchor", d.OverlayAnchor);
                     _cfg.OverlayOffsetX        = c.GetDouble("OverlayOffsetX", d.OverlayOffsetX);
@@ -289,6 +296,11 @@ namespace CombatOddsMod
             {
                 RefreshHudAtkBonus();
             }
+            if (_defenseChoice != null)
+            {
+                _defenseChoice.SetEnabled(_cfg.ShowDefenseChoiceButtons);
+                _defenseChoice.SetStyle(_cfg.DefenseChoiceFontSize, _cfg.DefenseChoiceOffsetY, _cfg.ColorHighlight);
+            }
             SdkLog.Info("CombatOdds", "配置已热重载");
         }
 
@@ -340,6 +352,16 @@ namespace CombatOddsMod
             }
             catch (Exception e) { SdkLog.Warn("CombatOdds", "手牌概率初始化失败: " + e.Message); }
 
+            // 防御选择阶段（step==5）在「防御」「闪避」双按钮正上方显示概率、受伤与不死骰点提示。
+            try
+            {
+                _defenseChoice = new DefenseChoiceOverlay();
+                _defenseChoice.SetEnabled(_cfg.ShowDefenseChoiceButtons);
+                _defenseChoice.SetStyle(_cfg.DefenseChoiceFontSize, _cfg.DefenseChoiceOffsetY, _cfg.ColorHighlight);
+                _defenseChoice.Start();
+            }
+            catch (Exception e) { SdkLog.Warn("CombatOdds", "防御选择按钮提示初始化失败: " + e.Message); }
+
             try
             {
                 _skillCooldown = new SkillCooldownOverlay();
@@ -380,7 +402,7 @@ namespace CombatOddsMod
             }
             catch (Exception e) { SdkLog.Warn("CombatOdds", "手牌计数覆盖层初始化失败: " + e.Message); }
 
-            // 左侧 HUD 队友掉线提示(头像黑白 + 头像下缘「离线」小条 + 名字压暗, 重连自动恢复)。
+            // 左侧 HUD 队友掉线提示(名字黑白 + 头像下缘「离线」小条, 保持头像彩色, 重连自动恢复)。
             try
             {
                 _offlineTeammate = new OfflineTeammateOverlay();

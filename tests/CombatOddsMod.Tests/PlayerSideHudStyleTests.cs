@@ -30,9 +30,9 @@ namespace CombatOddsMod.Tests
             var almost = PlayerSideHudStyle.GetCooldownPalette(CooldownVisualState.AlmostReady);
             var cooling = PlayerSideHudStyle.GetCooldownPalette(CooldownVisualState.Cooling);
 
-            // 技能已就绪为绿色主导
+            // 技能已就绪为绿色主导（底色与图标）
             Assert.True(ready.FillTint.G > ready.FillTint.R);
-            Assert.True(ready.TextColor.G > ready.TextColor.R);
+            Assert.True(ready.IconTint.G > ready.IconTint.R);
 
             // 剩 1 回合为琥珀金（红绿高、蓝低）
             Assert.True(almost.FillTint.R > almost.FillTint.B);
@@ -54,7 +54,8 @@ namespace CombatOddsMod.Tests
             var empty = PlayerSideHudStyle.GetHandCountPalette(0);
 
             Assert.NotEqual(normal.FillTint, empty.FillTint);
-            Assert.NotEqual(normal.TextColor, empty.TextColor);
+            Assert.Equal(PlayerSideHudStyle.TextColorWhite, normal.TextColor);
+            Assert.Equal(PlayerSideHudStyle.TextColorWhite, empty.TextColor);
         }
 
         [Fact]
@@ -84,6 +85,29 @@ namespace CombatOddsMod.Tests
         {
             var hand = PlayerSideHudStyle.ComputeHandLayout(136f, -6f, hasVisibleCd: false, cdRightX: 0f, text: "6");
             Assert.Equal(136f, hand.Left, 1);
+        }
+
+        [Fact]
+        public void PillTextStyle_UsesPureWhiteWithoutOutline()
+        {
+            var white = new HudRgba(0xFF, 0xFF, 0xFF, 0xFF);
+            Assert.Equal(white, PlayerSideHudStyle.TextColorWhite);
+            Assert.Equal(0f, PlayerSideHudStyle.TextOutlineWidth, 3);
+            Assert.True(PlayerSideHudStyle.IsTmpFont("SHOWG_TMP"));
+            Assert.False(PlayerSideHudStyle.IsTmpFont("SIMHEI"));
+
+            var palettes = new[]
+            {
+                PlayerSideHudStyle.GetCooldownPalette(CooldownVisualState.Ready),
+                PlayerSideHudStyle.GetCooldownPalette(CooldownVisualState.AlmostReady),
+                PlayerSideHudStyle.GetCooldownPalette(CooldownVisualState.Cooling),
+                PlayerSideHudStyle.GetHandCountPalette(5),
+                PlayerSideHudStyle.GetHandCountPalette(0),
+            };
+            foreach (var p in palettes)
+            {
+                Assert.Equal(white, p.TextColor);
+            }
         }
 
         [Fact]

@@ -105,6 +105,16 @@ namespace CombatOddsMod
         public const float RowTopY = -6f;
         public const float PillGapX = 6f;
 
+        /// <summary>HUD 侧边胶囊（手牌数量 / 技能 CD）与怪物击杀星币胶囊统一使用纯白无描边字体。</summary>
+        public static readonly HudRgba TextColorWhite = new HudRgba(0xFF, 0xFF, 0xFF, 0xFF);
+        public const float TextOutlineWidth = 0f;
+
+        public static bool IsTmpFont(string fontName)
+        {
+            return !string.IsNullOrEmpty(fontName)
+                && fontName.IndexOf("_TMP", StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+
         public static CooldownVisualState ClassifyCooldown(int remaining)
         {
             if (remaining <= 0) return CooldownVisualState.Ready;
@@ -117,31 +127,31 @@ namespace CombatOddsMod
             switch (state)
             {
                 case CooldownVisualState.Ready:
-                    // 技能已就绪：饱满翡翠绿底 + 亮薄荷绿图标与数字（呼应游戏详情面板的 #7FFD37）
+                    // 技能已就绪：翡翠绿底 + 纯白无描边数字
                     return new SideBadgePalette(
                         fillTint: new HudRgba(0x46, 0xFF, 0x7A, 0xFF),
                         fallbackBg: new HudRgba(0x19, 0x52, 0x2C, 0xEE),
                         fallbackBorder: new HudRgba(0x52, 0xEB, 0x7E, 0xFF),
                         iconTint: new HudRgba(0x8A, 0xFF, 0xA8, 0xFF),
-                        textColor: new HudRgba(0x84, 0xFF, 0x62, 0xFF));
+                        textColor: TextColorWhite);
 
                 case CooldownVisualState.AlmostReady:
-                    // 剩余 1 回合：琥珀金提示，与“已就绪绿”一眼区分
+                    // 剩余 1 回合：琥珀金底 + 纯白无描边数字
                     return new SideBadgePalette(
                         fillTint: new HudRgba(0xFF, 0xB8, 0x38, 0xFF),
                         fallbackBg: new HudRgba(0x54, 0x3C, 0x14, 0xEE),
                         fallbackBorder: new HudRgba(0xFF, 0xC6, 0x4A, 0xFF),
                         iconTint: new HudRgba(0xFF, 0xE2, 0x70, 0xFF),
-                        textColor: new HudRgba(0xFF, 0xE5, 0x6E, 0xFF));
+                        textColor: TextColorWhite);
 
                 default:
-                    // 冷却中（>= 2 回合）：柔和珊瑚红暗底，清晰表示技能未好
+                    // 冷却中（>= 2 回合）：珊瑚红底 + 纯白无描边数字
                     return new SideBadgePalette(
                         fillTint: new HudRgba(0xE8, 0x60, 0x5C, 0xFF),
                         fallbackBg: new HudRgba(0x4E, 0x20, 0x22, 0xEE),
                         fallbackBorder: new HudRgba(0xEE, 0x6C, 0x66, 0xFF),
                         iconTint: new HudRgba(0xFF, 0xB8, 0xB2, 0xFF),
-                        textColor: new HudRgba(0xFF, 0xD6, 0xD0, 0xFF));
+                        textColor: TextColorWhite);
             }
         }
 
@@ -149,22 +159,22 @@ namespace CombatOddsMod
         {
             if (count <= 0)
             {
-                // 空手牌：暖橙珊瑚提醒
+                // 空手牌：暖橙珊瑚底 + 纯白无描边数字
                 return new SideBadgePalette(
                     fillTint: new HudRgba(0xEA, 0x86, 0x64, 0xFF),
                     fallbackBg: new HudRgba(0x4D, 0x2B, 0x1F, 0xEE),
                     fallbackBorder: new HudRgba(0xF2, 0x8E, 0x62, 0xFF),
                     iconTint: new HudRgba(0xFF, 0xFF, 0xFF, 0xFF),
-                    textColor: new HudRgba(0xFF, 0xB4, 0x88, 0xFF));
+                    textColor: TextColorWhite);
             }
 
-            // 正常手牌：保留游戏原生灰底质感，微偏冷蓝更耐看，数字纯白高亮
+            // 正常手牌：保留游戏原生灰底质感 + 纯白无描边数字
             return new SideBadgePalette(
                 fillTint: new HudRgba(0xCC, 0xE2, 0xFF, 0xFF),
                 fallbackBg: new HudRgba(0x23, 0x2C, 0x3A, 0xEE),
                 fallbackBorder: new HudRgba(0x5E, 0xB8, 0xF5, 0xFF),
                 iconTint: new HudRgba(0xFF, 0xFF, 0xFF, 0xFF),
-                textColor: new HudRgba(0xFF, 0xFF, 0xFF, 0xFF));
+                textColor: TextColorWhite);
         }
 
         public static float ResolveStartX(float headRightEdge)

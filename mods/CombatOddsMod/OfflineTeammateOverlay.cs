@@ -9,11 +9,10 @@ using UnityEngine;
 namespace CombatOddsMod
 {
     /// <summary>
-    /// 左上角玩家头像的掉线状态视觉增强（覆盖实时对局、回放与观战，与游戏原版断线图标同口径）：
-    ///   1) 通过 com_Head.loader_Icon.grayed 将头像去色变黑白（不碰父级 com_Head.grayed，
-    ///      与游戏原版倒地变灰完全正交，不会被 RefreshLife() 覆写，重连后自动回到原版倒地/正常态）；
+    /// 左上角玩家卡片的掉线状态视觉增强（覆盖实时对局、回放与观战，与游戏原版断线图标同口径）：
+    ///   1) 保持角色头像彩色原样，不修改头像去色状态（避免与游戏原版倒地黑白混淆）；
     ///   2) 在头像底部边缘居中叠加一条同款漫画黑描边「离线」小条（多语言自适应，收在头像框内，零遮挡）；
-    ///   3) 将昵称 txt_PlayerName 略微压暗为灰，重连/停用/离局时精准还原原始颜色与状态。
+    ///   3) 将昵称 txt_PlayerName 设为黑白灰度显示（grayed + 灰度色），重连/停用/离局时精准还原原始状态。
     /// </summary>
     internal sealed class OfflineTeammateOverlay
     {
@@ -283,7 +282,6 @@ namespace CombatOddsMod
         private sealed class SlotState
         {
             public UI.UICom_PlayerInfo Info;
-            public GLoader HeadLoader;
             public GTextField NameField;
             public OfflineBadge Badge;
             public long PlayerId;
@@ -291,9 +289,10 @@ namespace CombatOddsMod
             public bool HasSavedNameStyle;
             public Color SavedNameColor;
             public float SavedNameAlpha = 1f;
+            public bool SavedNameGrayed;
         }
 
-        private const float OfflineNameAlphaScale = 0.62f;
+        private const float OfflineNameAlphaScale = 0.78f;
 
         private readonly SlotState[] _slots = new SlotState[4];
         private readonly UI.UIBattleInfo_Button_PlayerInfo[] _slotBuffer = new UI.UIBattleInfo_Button_PlayerInfo[4];
@@ -359,16 +358,9 @@ namespace CombatOddsMod
             {
                 try
                 {
-                    if (state.HeadLoader != null && !state.HeadLoader.isDisposed)
-                    {
-                        state.HeadLoader.grayed = false;
-                    }
-                }
-                catch { }
-                try
-                {
                     if (state.NameField != null && !state.NameField.isDisposed && state.HasSavedNameStyle)
                     {
+                        state.NameField.grayed = state.SavedNameGrayed;
                         state.NameField.color = state.SavedNameColor;
                         state.NameField.alpha = state.SavedNameAlpha;
                     }
@@ -473,13 +465,11 @@ namespace CombatOddsMod
                 return;
             }
 
-            GLoader headLoader = info.com_Head != null ? info.com_Head.loader_Icon : null;
             GTextField nameField = info.txt_PlayerName;
             long playerId = roomPlayer.Id;
 
             var state = _slots[index];
             if (state != null && (!ReferenceEquals(state.Info, info)
-                || !ReferenceEquals(state.HeadLoader, headLoader)
                 || !ReferenceEquals(state.NameField, nameField)
                 || state.PlayerId != playerId))
             {
@@ -510,7 +500,6 @@ namespace CombatOddsMod
                 state = new SlotState
                 {
                     Info = info,
-                    HeadLoader = headLoader,
                     NameField = nameField,
                     PlayerId = playerId
                 };
@@ -519,34 +508,33 @@ namespace CombatOddsMod
 
             bool justWentOffline = !state.AppliedOffline;
 
-            // 1) 头像去色黑白：只改子节点 loader_Icon.grayed，与游戏倒地 com_Head.grayed 完全独立
-            if (headLoader != null && !headLoader.isDisposed && !headLoader.grayed)
-            {
-                headLoader.grayed = true;
-            }
-
-            // 2) 名字压暗灰：同时调 color 与 alpha（兼容带 UBB 颜色标签的彩色昵称），首次进入时缓存原样式以便精确还原
+            // 1) 昵称黑白灰度：grayed=true 确保带 UBB 彩色标签的昵称也统一去色，配合灰度色与略压暗的透明度，首次进入时缓存原样式以便精确还原（不修改头像色彩）
             if (nameField != null && !nameField.isDisposed)
             {
                 if (!state.HasSavedNameStyle)
                 {
                     state.SavedNameColor = nameField.color;
                     state.SavedNameAlpha = nameField.alpha;
+                    state.SavedNameGrayed = nameField.grayed;
                     state.HasSavedNameStyle = true;
+                }
+                if (!nameField.grayed)
+                {
+                    nameField.grayed = true;
                 }
                 Color dimmed = ToColor(OfflineTeammateRules.OfflineNameColor);
                 if (!ColorsEqual(nameField.color, dimmed))
                 {
                     nameField.color = dimmed;
                 }
-                float dimmedAlpha = Math.Max(0.35f, state.SavedNameAlpha * OfflineNameAlphaScale);
+                float dimmedAlpha = Math.Max(0.45f, state.SavedNameAlpha * OfflineNameAlphaScale);
                 if (Math.Abs(nameField.alpha - dimmedAlpha) > 0.01f)
                 {
                     nameField.alpha = dimmedAlpha;
                 }
             }
 
-            // 3) 头像下缘漫画描边「离线」小条
+            // 2) 头像下缘漫画描边「离线」小条
             if (state.Badge == null || state.Badge.IsDisposed || state.Badge.Host.parent != info)
             {
                 if (state.Badge != null) state.Badge.Dispose();
