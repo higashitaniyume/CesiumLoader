@@ -2,6 +2,19 @@
 
 欢迎您使用 **CesiumLoader** 模组加载器，衷心感谢您的信任与支持！如果您在游戏或模组加载过程中遇到任何异常、兼容问题或有改进建议，非常欢迎前往 [GitHub Issues](https://github.com/higashitaniyume/CesiumLoader/issues) 反馈，也可以加入企鹅三群 **1071939984**（主群）、一群 **1078464597**（[点击加群](https://qm.qq.com/cgi-bin/qm/qr?k=tYrqev4U2Xr2PPAA4EkILA0NKmP3zgeU&jump_from=webapi&authKey=jHiIqsg0jEV53dBtQ9V3qXohKKHwLDGmfWprcrg7gueM9pU9iz+ST/QHR6d1j3wa)）、二群 **1132381330**（[点击加群](https://qm.qq.com/cgi-bin/qm/qr?k=hdNymhlWG6hpneJRaz_KQBWwhDUoDsTN&jump_from=webapi&authKey=Z0K81bVlJ0c0wN4pO2EKOmudeBnc+AC3aR1UiYY3UXObTHdfvrnJIxfE+KxDyfZX)）或 [Discord 频道](https://discord.gg/SZaYSwGX94) 与我们联系交流，我们会认真倾听并尽力协助处理。
 
+## [4.8.0] - 2026-12-27
+
+### SDK 与运行时
+
+- **战斗防御选择事件与阶段观测**：`GameEvents` 新增 `BattleChoice`（命令 `5040`，`Action<long, int, bool, bool>`）事件，以及 `DefenderHasChosen`、`DefenderPoint`、`DefenderDodged` 状态属性，与现有攻方掷骰信息共同覆盖战斗攻防全阶段；`BattlePhaseTracker` 与离线模拟器 `GameEventSimulator` 同步支持 `BattleChoiceS2C` 帧观测。
+
+### 内置模组
+
+- `ContentPatcherMod`（`1.4.0`）：
+  - `CharacterAnim:` 规则新增战斗阶段触发覆写（`TriggerPhase`：`AttackerRolled`、`DefenderChosen`、`DefenderDefend`、`DefenderDodge`；支持 `BattleRole`、`HoldAfter`、`MinDice`、`MaxDice`），可在攻击方掷骰后或防御方选择防御/闪避后立即播放自定义动作，播完或原版离开对应待机动作时自动交还原版动作状态机。
+  - `Video:` 规则的 `FullScreen: true` 扩展支持 `VFight_*` 战斗演出（兼容 2D `UIFightWindow` 与 3D 战斗全屏/自定义视频槽位并保持原始显示层级）。
+  - `Video:` 规则的 `Variants` 新增可选战斗骰点条件过滤（`MinDice`、`MaxDice` 与 `DiceSource`：`Attacker` / `Defender`），支持按骰子点数分流匹配不同的战斗 `.usm` 与配套语音，未命中条件时自动回退至通用无条件变体或默认文件。
+
 ## [4.7.0] - 2026-12-27
 
 ### CLI（`apcsm`）
