@@ -2,6 +2,16 @@
 
 欢迎您使用 **CesiumLoader** 模组加载器，衷心感谢您的信任与支持！如果您在游戏或模组加载过程中遇到任何异常、兼容问题或有改进建议，非常欢迎前往 [GitHub Issues](https://github.com/higashitaniyume/CesiumLoader/issues) 反馈，也可以加入企鹅三群 **1071939984**（主群）、一群 **1078464597**（[点击加群](https://qm.qq.com/cgi-bin/qm/qr?k=tYrqev4U2Xr2PPAA4EkILA0NKmP3zgeU&jump_from=webapi&authKey=jHiIqsg0jEV53dBtQ9V3qXohKKHwLDGmfWprcrg7gueM9pU9iz+ST/QHR6d1j3wa)）、二群 **1132381330**（[点击加群](https://qm.qq.com/cgi-bin/qm/qr?k=hdNymhlWG6hpneJRaz_KQBWwhDUoDsTN&jump_from=webapi&authKey=Z0K81bVlJ0c0wN4pO2EKOmudeBnc+AC3aR1UiYY3UXObTHdfvrnJIxfE+KxDyfZX)）或 [Discord 频道](https://discord.gg/SZaYSwGX94) 与我们联系交流，我们会认真倾听并尽力协助处理。
 
+## [4.7.0] - 2026-12-27
+
+### CLI（`apcsm`）
+
+- **Forge 创意工坊命令行闭环**：新增 `apcsm auth`、`apcsm publish`、`apcsm submissions` 与 `apcsm works` 子命令组，覆盖登录认证、一键构建投稿、审核进度查询与已上架作品管理：
+  - `apcsm auth login|status|logout`：支持浏览器设备码确认签发 PAT（`--scope read|publish|full`）以及 CI/脚本 `--with-token` 非交互登录，Windows 下通过 DPAPI 加密保存凭据。
+  - `apcsm publish`：支持模组项目一键构建 → 静态预检 → 打包 → 上传并送审，同时支持直接提交 `.zip` / `.dll` / `--url` 与 `--resource` 资源包（内容包/模型包）增量上传及封面/预览图上传。
+  - `apcsm submissions list|view|withdraw`：查看投稿审核状态、审核意见或撤回待审投稿。
+  - `apcsm works list|info|edit|yank|cover|sync-docs`：管理已上架作品文案、版本更新日志、下架指定版本、更新封面与同步文档。
+
 ## [4.6.8] - 2026-12-27
 
 ### 内置模组
