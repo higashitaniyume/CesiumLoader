@@ -25,6 +25,14 @@ namespace CesiumLoader.ContentPatcher
         public int Height { get; set; }
     }
 
+    public sealed class VideoVariantEntry
+    {
+        public string Video { get; set; } = "";
+        public string Voice { get; set; } = "";
+        public float Volume { get; set; }
+        public float Weight { get; set; } = 1f;
+    }
+
     public sealed class ContentPatchEntry
     {
         public string LogName { get; set; } = "";
@@ -32,13 +40,17 @@ namespace CesiumLoader.ContentPatcher
         public string Action { get; set; } = "";
         /// <summary>
         /// Texture:&lt;Key&gt; | Card:&lt;Id&gt; | CardFull:&lt;Id&gt; | Video:&lt;Key&gt; | CardVideo:&lt;Id&gt; |
-        /// CardVideoFull:&lt;Id&gt; | Audio:&lt;IdOrName&gt; | Data:&lt;Table[/Id]&gt; | CharacterAnim:&lt;Hero[:Skin]/Action&gt;
+        /// CardVideoFull:&lt;Id&gt; | Audio:&lt;IdOrName&gt; | Data:&lt;Table[/Id]&gt; |
+        /// CharacterAnim:&lt;Hero[:Skin]/Action&gt; | BornLand:&lt;Hero[:Skin]|LandTex&gt;
         /// </summary>
         public string Target { get; set; } = "";
         public string FromFile { get; set; } = "";
 
         // Center and cover the viewport with a 16:9 skill cut-in.
         public bool FullScreen { get; set; }
+
+        // Paired video + voice variants (takes precedence over RandomVideos/RandomVoices when valid).
+        public List<VideoVariantEntry> Variants { get; set; }
 
         // Video and voice are selected independently, with FromFile as fallback.
         public List<string> RandomVideos { get; set; }
@@ -87,6 +99,7 @@ namespace CesiumLoader.ContentPatcher
 
         // 视频卡面参数
         public bool FullCard { get; set; }
+        public bool SelfOnly { get; set; }
     }
 
     public sealed class ContentPatcherSettings
@@ -96,6 +109,7 @@ namespace CesiumLoader.ContentPatcher
         public Dictionary<string, Dictionary<string, string>> PackOptions { get; set; } = new Dictionary<string, Dictionary<string, string>>(StringComparer.OrdinalIgnoreCase);
         public bool FixCharacterFlicker { get; set; } = true;
         public bool EnableUsmCardVideos { get; set; } = true;
+        public bool CardVideoSelfOnly { get; set; } = false;
         public bool PrewarmCharacterAnims { get; set; } = true;
         public bool CompressCharacterAtlases { get; set; } = false;
         public bool DebugLogging { get; set; } = false;

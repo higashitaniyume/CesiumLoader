@@ -162,6 +162,9 @@ namespace ContentPatcherMod
         private readonly List<ActionClip> _prewarmClips = new List<ActionClip>();
         private bool _loadedTextureSynchronouslyThisFrame;
         private bool _hasEnteredBattle;
+        private bool _awaitingInitialMapActors;
+        private long _awaitingMapActorsDeadlineTicks;
+        private const long InitialMapCaptureBurstTicks = TimeSpan.TicksPerSecond * 15;
 
         private bool _fixFlicker = true;
         private bool _prewarmAnims = true;
@@ -234,6 +237,12 @@ namespace ContentPatcherMod
                 HookBeforeRenderSafe();
             }
 
+            if (IsInBattleScene())
+            {
+                _hasEnteredBattle = true;
+                BeginInitialMapActorBurst();
+            }
+
             _log.Info($"CharacterAnimApplier 就绪: {_bundles.Count} 套角色动作包 ({clipCount} 个动作，分帧预热={_prewarmAnims}，DXT5压缩={_compressAtlases}，防闪烁={_fixFlicker})");
         }
 
@@ -250,13 +259,22 @@ namespace ContentPatcherMod
             if (inBattle)
             {
                 _hasEnteredBattle = true;
+                BeginInitialMapActorBurst();
             }
             else if (CharacterAnimLogic.ShouldReleaseGraphicsOnSceneChange(unloaded, inBattle: false, _hasEnteredBattle, _actors.Count))
             {
                 // 仅在结束对局退回大厅/登录界面后释放动作显存，选人加载页 -> 进地图期间保留预热贴图实现零卡顿进图
                 ReleaseLoadedGraphics();
                 _hasEnteredBattle = false;
+                _awaitingInitialMapActors = false;
             }
+        }
+
+        private void BeginInitialMapActorBurst()
+        {
+            _awaitingInitialMapActors = true;
+            _awaitingMapActorsDeadlineTicks = DateTime.UtcNow.Ticks + InitialMapCaptureBurstTicks;
+            _nextMapDiscoverTicks = 0;
         }
 
         public void StepFrame()
@@ -268,7 +286,16 @@ namespace ContentPatcherMod
             SyncBattleDirectorActors();
 
             long nowTicks = DateTime.UtcNow.Ticks;
-            if (nowTicks >= _nextMapDiscoverTicks)
+            if (_awaitingInitialMapActors)
+            {
+                bool allCaptured = SyncMapActors();
+                if (allCaptured || nowTicks >= _awaitingMapActorsDeadlineTicks)
+                {
+                    _awaitingInitialMapActors = false;
+                    _nextMapDiscoverTicks = nowTicks + TimeSpan.TicksPerMillisecond * 400;
+                }
+            }
+            else if (nowTicks >= _nextMapDiscoverTicks)
             {
                 _nextMapDiscoverTicks = nowTicks + TimeSpan.TicksPerMillisecond * 400;
                 SyncMapActors();
@@ -278,9 +305,17 @@ namespace ContentPatcherMod
             if (nowTicks >= _nextUiDiscoverTicks)
             {
                 bool inBattle = IsInBattleScene();
-                if (inBattle) _hasEnteredBattle = true;
+                if (inBattle && !_hasEnteredBattle)
+                {
+                    _hasEnteredBattle = true;
+                    BeginInitialMapActorBurst();
+                }
                 _nextUiDiscoverTicks = nowTicks + TimeSpan.TicksPerMillisecond * (inBattle ? 500 : 200);
                 SyncDirectUiPanels();
+                if (inBattle && _awaitingInitialMapActors)
+                {
+                    SyncCharacterAssetUiActors();
+                }
                 if (!inBattle)
                 {
                     SyncLobbyExternalUiActors();
@@ -298,7 +333,15 @@ namespace ContentPatcherMod
 
         private void OnBeforeRender()
         {
-            if (_bundles.Count == 0 || !_fixFlicker || _actors.Count == 0) return;
+            if (_bundles.Count == 0 || !_fixFlicker) return;
+            // 进局首帧若有尚未就位的自定义棋盘小人，在 GPU 渲染前立刻捕获并应用首帧，消除开局第 1 帧闪原皮
+            if (_awaitingInitialMapActors)
+            {
+                bool allCaptured = SyncMapActors();
+                if (allCaptured || DateTime.UtcNow.Ticks >= _awaitingMapActorsDeadlineTicks)
+                    _awaitingInitialMapActors = false;
+            }
+            if (_actors.Count == 0) return;
             // 在 GPU 渲染前最后一微秒再强刷一次，防止游戏晚于 PostLateUpdate 的组件覆写回原皮
             ApplyAllActors(advanceClock: false);
         }
@@ -306,7 +349,7 @@ namespace ContentPatcherMod
         private void ApplyAllActors(bool advanceClock)
         {
             if (_actors.Count == 0) return;
-            float now = advanceClock ? GetUnityTimeSafe() : 0f;
+            float now = advanceClock ? GetUnityTimeSafe() : -1f;
 
             for (int i = _actors.Count - 1; i >= 0; i--)
             {
@@ -324,12 +367,13 @@ namespace ContentPatcherMod
                 if (!ReferenceEquals(current, a.Applied))
                     a.Original = current;
 
-                if (!advanceClock)
+                if (!advanceClock && a.Applied != null)
                 {
-                    if (_fixFlicker && a.Applied != null && !ReferenceEquals(current, a.Applied))
+                    if (_fixFlicker && !ReferenceEquals(current, a.Applied))
                         SetRendererSpriteSafe(a.Renderer, a.Applied);
                     continue;
                 }
+                if (now < 0f) now = GetUnityTimeSafe();
 
                 // 同一原版 Sprite 对象帧间复用解析结果，避免每帧 ECall 读 Sprite.name 分配字符串
                 string action;
@@ -465,34 +509,49 @@ namespace ContentPatcherMod
             RegisterOrUpdateActor(id, battle, renderer, bundle, isBattleActor: true, isUiActor: false, prewarmBundle: true);
         }
 
-        private void SyncMapActors()
+        private bool SyncMapActors()
         {
             try
             {
-                if (!SimpleSingletonProvider<GameLogicManager>.hasInstance) return;
+                if (!SimpleSingletonProvider<GameLogicManager>.hasInstance) return false;
                 var battleLogic = SimpleSingletonProvider<GameLogicManager>.inst?.battle;
                 var players = battleLogic?.PlayerDatas;
-                if (players == null || players.Count == 0) return;
+                if (players == null || players.Count == 0) return false;
 
                 _hasEnteredBattle = true;
+                bool allMatchedCaptured = true;
                 for (int i = 0; i < players.Count; i++)
                 {
                     var pd = players[i];
-                    var comp = pd?.CharacterInst?.characterAnimator;
                     var player = pd?.player;
-                    if (!IsUnityObjectAlive(comp) || player?.Hero == null || player.standingPainting == null) continue;
+                    if (player?.Hero == null || player.standingPainting == null) continue;
 
                     var bundle = FindBundle(player.Hero.HeroId, player.standingPainting.ItemID);
                     if (bundle == null) continue;
 
+                    var comp = pd.CharacterInst?.characterAnimator;
+                    if (!IsUnityObjectAlive(comp))
+                    {
+                        allMatchedCaptured = false;
+                        continue;
+                    }
+
                     var renderer = GetSpriteRendererSafe(comp);
-                    if (!IsUnityObjectAlive(renderer)) continue;
+                    if (!IsUnityObjectAlive(renderer))
+                    {
+                        allMatchedCaptured = false;
+                        continue;
+                    }
 
                     int id = GetInstanceIdSafe(renderer);
                     RegisterOrUpdateActor(id, comp, renderer, bundle, isBattleActor: false, isUiActor: false, prewarmBundle: true);
                 }
+                return allMatchedCaptured;
             }
-            catch { }
+            catch
+            {
+                return false;
+            }
         }
 
         /// <summary>
@@ -1705,6 +1764,7 @@ namespace ContentPatcherMod
         {
             _disposed = true;
             _hasEnteredBattle = false;
+            _awaitingInitialMapActors = false;
             if (_beforeRenderHooked)
             {
                 UnhookBeforeRenderSafe();

@@ -34,6 +34,7 @@ namespace ContentPatcherMod
         {
             public string UsmPath;
             public bool FullCard;
+            public bool SelfOnly;
             public string TrackingKey;
         }
 
@@ -59,7 +60,7 @@ namespace ContentPatcherMod
             _log = log;
         }
 
-        public void Install(IList<PlannedPatch> plan, bool enableUsmCardVideos)
+        public void Install(IList<PlannedPatch> plan, bool enableUsmCardVideos, bool cardVideoSelfOnly = false)
         {
             Dispose();
 
@@ -91,6 +92,7 @@ namespace ContentPatcherMod
                           p.Target.StartsWith("CardVideoFull:", StringComparison.OrdinalIgnoreCase)))
                 {
                     bool full = p.Target.StartsWith("CardVideoFull:", StringComparison.OrdinalIgnoreCase) || p.Entry.FullCard;
+                    bool selfOnly = cardVideoSelfOnly || (p.Entry != null && p.Entry.SelfOnly);
                     string rawId = p.Target.Substring(p.Target.IndexOf(':') + 1).Trim();
                     string physical = p.Pack.Source.TryGetPhysicalPath(p.FromFile);
                     if (string.IsNullOrEmpty(rawId) || string.IsNullOrEmpty(physical)) continue;
@@ -100,13 +102,17 @@ namespace ContentPatcherMod
                     {
                         UsmPath = physical,
                         FullCard = full,
+                        SelfOnly = selfOnly,
                         TrackingKey = "CP_USM:" + p.Pack.Manifest.Id + ":" + assetKey
                     };
                     _cardVideoOverrides[assetKey] = binding;
                     _cardVideoOverrides[rawId] = binding;
-                    // 同时保护对应的原生视频 Key（若该 ID 本来有动态版）
-                    _videoKeyOverrides[assetKey] = new VideoKeyBinding { Choices = new VideoChoices(physical), VoiceVolume = 1.0f };
-                    _fullscreen.Remove(assetKey);
+                    // 仅非 SelfOnly 时同步保护原生动态卡面视频 Key，避免全局覆盖其他玩家打出的原生动态卡
+                    if (!selfOnly)
+                    {
+                        _videoKeyOverrides[assetKey] = new VideoKeyBinding { Choices = new VideoChoices(physical), VoiceVolume = 1.0f };
+                        _fullscreen.Remove(assetKey);
+                    }
                 }
             }
 
@@ -143,14 +149,15 @@ namespace ContentPatcherMod
             }
             if (_videoKeyOverrides.TryGetValue(ctx.Key, out VideoKeyBinding binding))
             {
-                ctx.OverrideUsmPath = binding.Choices.PickVideo(_rng);
-                string voice = binding.Choices.PickVoice(_rng);
-                if (voice != null)
+                var selection = binding.Choices.Pick(_rng);
+                ctx.OverrideUsmPath = selection.VideoPath;
+                if (selection.VoicePath != null)
                 {
                     try
                     {
-                        object clip = GetOrLoadVoiceClip(voice);
-                        if (clip != null) AudioService.PlayVoice(clip, binding.VoiceVolume);
+                        object clip = GetOrLoadVoiceClip(selection.VoicePath);
+                        float volume = selection.VolumeOverride > 0f ? selection.VolumeOverride : binding.VoiceVolume;
+                        if (clip != null) AudioService.PlayVoice(clip, volume);
                     }
                     catch (Exception ex) { _log.Warn($"随机语音播放失败 ({ctx.Key}): {ex.Message}"); }
                 }
@@ -173,10 +180,18 @@ namespace ContentPatcherMod
         private void OnCardRendered(CardRenderContext ctx)
         {
             if (ctx == null || ctx.UiComCard == null) return;
-            if (ctx.UiComCard is UICom_Card card && _trackedCardSet.Add(card))
+            var card = ctx.UiComCard as UICom_Card;
+            if (card != null && _trackedCardSet.Add(card))
                 _trackedCards.Add(card);
             if (TryFindCardBinding(ctx, out var binding))
+            {
+                if (binding.SelfOnly && (card == null || !IsSelfHandCard(card)))
+                {
+                    AssetGateway.ClearCustomUsmFromCard(ctx.UiComCard);
+                    return;
+                }
                 AssetGateway.ApplyCustomUsmToCard(ctx.UiComCard, binding.UsmPath, binding.FullCard, binding.TrackingKey);
+            }
         }
 
         private void OnHandChanged(long pid, IReadOnlyList<CardInfo> cards)
@@ -291,7 +306,8 @@ namespace ContentPatcherMod
                 string key = card.frontState?.selectedIndex == 2 ? card.loader_FullCard?.url : card.loader_FrontCard?.url;
                 if (string.IsNullOrEmpty(key)) key = card.loader_FrontCard?.url ?? card.loader_FullCard?.url;
 
-                if (!string.IsNullOrEmpty(key) && _cardVideoOverrides.TryGetValue(key, out var binding))
+                if (!string.IsNullOrEmpty(key) && _cardVideoOverrides.TryGetValue(key, out var binding)
+                    && (!binding.SelfOnly || IsSelfHandCard(card)))
                 {
                     activePathsOut?.Add(binding.UsmPath);
                     AssetGateway.ApplyCustomUsmToCard(card, binding.UsmPath, binding.FullCard, binding.TrackingKey);
@@ -301,6 +317,18 @@ namespace ContentPatcherMod
                     AssetGateway.ClearCustomUsmFromCard(card);
                 }
             }
+        }
+
+        private static bool IsSelfHandCard(UICom_Card card)
+        {
+            if (card == null || card.isDisposed) return false;
+            FairyGUI.GObject cursor = card.parent;
+            for (int depth = 0; depth < 4 && cursor != null; depth++)
+            {
+                if (cursor is UIHandCard_Button_Card) return true;
+                cursor = cursor.parent;
+            }
+            return false;
         }
 
         private bool TryFindCardBinding(CardRenderContext ctx, out CardVideoBinding binding)
@@ -325,6 +353,15 @@ namespace ContentPatcherMod
             {
                 GameEvents.HandChanged -= OnHandChanged;
                 _subscribedHand = false;
+            }
+            for (int i = 0; i < _trackedCards.Count; i++)
+            {
+                try
+                {
+                    var c = _trackedCards[i];
+                    if (c != null && !c.isDisposed) AssetGateway.ClearCustomUsmFromCard(c);
+                }
+                catch { }
             }
             _trackedCards.Clear();
             _trackedCardSet.Clear();

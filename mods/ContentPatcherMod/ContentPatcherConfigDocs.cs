@@ -30,6 +30,12 @@ namespace ContentPatcherMod
                 "Allow content packs to replace static cards with native .usm video cards.",
                 "静的カードをネイティブの .usm 動画カードに置き換える機能を有効にします。"));
 
+            changed |= config.Describe("CardVideoSelfOnly", D(
+                "仅对自己的手牌应用内容包动态卡面，其他玩家打出的牌、商店与图鉴保持原版显示。",
+                "僅對自己的手牌套用內容包動態卡面，其他玩家打出的牌、商店與圖鑑保持原版顯示。",
+                "Apply custom dynamic card videos only to your own hand cards, keeping other players' played cards and previews vanilla.",
+                "カスタム動的カードを自分の手札にのみ適用し、他プレイヤーのカードやショップ表示は元のままにします。"));
+
             changed |= config.Describe("PrewarmCharacterAnims", D(
                 "启用角色动作后台异步读盘与分帧预热：在选人/加载界面与进图初期按优先级每帧最多上传 1 页图集，消除动作首次播放时的瞬间卡顿。",
                 "啟用角色動作背景非同步讀盤與分幀預熱：在選角/載入介面與進圖初期按優先順序每幀最多上傳 1 頁圖集，消除動作首次播放時的瞬間卡頓。",

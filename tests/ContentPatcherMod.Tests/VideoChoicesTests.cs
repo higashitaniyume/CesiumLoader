@@ -103,5 +103,122 @@ namespace ContentPatcherMod.Tests
             }
             finally { Directory.Delete(dir, true); }
         }
+
+        [Fact]
+        public void PairedVariantsKeepVideoAndVoiceMatchedAndRespectWeightsAndVolume()
+        {
+            string dir = Directory.CreateTempSubdirectory().FullName;
+            try
+            {
+                using var src = new DirectoryContentPackSource(dir);
+                foreach (var file in new[] { "a.usm", "b.usm", "a.wav", "b.mp3" })
+                    File.WriteAllText(Path.Combine(dir, file), "");
+
+                var doc = CesiumJson.Deserialize<ContentPatchDocument>("""
+                {"Changes":[{"Action":"Load","Target":"Video:VSkill_Hero101","FromFile":"a.usm","Volume":0.8,
+                 "Variants":[
+                   {"Video":"a.usm","Voice":"a.wav","Volume":0.6,"Weight":3},
+                   {"Video":"b.usm","Voice":"b.mp3","Weight":1}
+                 ]}]}
+                """);
+                var pack = new LoadedContentPack { Source = src, Document = doc, Manifest = new ContentPackManifest { Id = "paired" } };
+                var warnings = new List<string>();
+                var plan = ContentPackPlanner.BuildPlan(new[] { pack }, new ContentTokenContext(), null, warnings);
+
+                Assert.Empty(warnings);
+                var choices = plan[0].Choices;
+                Assert.NotNull(choices);
+                Assert.True(choices.HasVariants);
+
+                var rng = new Random(42);
+                int countA = 0;
+                int countB = 0;
+                for (int i = 0; i < 400; i++)
+                {
+                    var sel = choices.Pick(rng);
+                    string v = Path.GetFileName(sel.VideoPath);
+                    string s = Path.GetFileName(sel.VoicePath);
+                    if (v == "a.usm")
+                    {
+                        Assert.Equal("a.wav", s);
+                        Assert.Equal(0.6f, sel.VolumeOverride, 3);
+                        countA++;
+                    }
+                    else
+                    {
+                        Assert.Equal("b.usm", v);
+                        Assert.Equal("b.mp3", s);
+                        Assert.Equal(0f, sel.VolumeOverride, 3);
+                        countB++;
+                    }
+                }
+                Assert.True(countA > countB * 2, $"Expected weighted A > 2*B, got A={countA}, B={countB}");
+                Assert.True(countB > 40, $"Expected B to be picked, got B={countB}");
+            }
+            finally { Directory.Delete(dir, true); }
+        }
+
+        [Fact]
+        public void PairedVariantsSupportFromFileFallbackAndGracefulInvalidWarnings()
+        {
+            string dir = Directory.CreateTempSubdirectory().FullName;
+            try
+            {
+                using var src = new DirectoryContentPackSource(dir);
+                foreach (var file in new[] { "base.usm", "line1.wav" })
+                    File.WriteAllText(Path.Combine(dir, file), "");
+
+                var doc = CesiumJson.Deserialize<ContentPatchDocument>("""
+                {"Changes":[
+                  {"Action":"Load","Target":"Video:VSkill_Fallback","FromFile":"base.usm",
+                   "Variants":[
+                     {"Voice":"line1.wav"},
+                     {"Video":"missing.usm","Voice":"line1.wav"},
+                     {"Video":"base.usm","Voice":"bad.ogg"}
+                   ]},
+                  {"Action":"Load","Target":"Video:VSkill_AllBadVariants","FromFile":"base.usm",
+                   "Variants":[{"Video":"missing.usm"}],
+                   "RandomVoices":["line1.wav"]}
+                ]}
+                """);
+                var pack = new LoadedContentPack { Source = src, Document = doc, Manifest = new ContentPackManifest { Id = "p" } };
+                var warnings = new List<string>();
+                var plan = ContentPackPlanner.BuildPlan(new[] { pack }, new ContentTokenContext(), null, warnings);
+
+                var rng = new Random(7);
+                var c0 = plan[0].Choices;
+                Assert.NotNull(c0);
+                Assert.True(c0.HasVariants);
+                bool sawWithVoice = false;
+                bool sawWithoutVoice = false;
+                for (int i = 0; i < 40; i++)
+                {
+                    var sel = c0.Pick(rng);
+                    Assert.Equal("base.usm", Path.GetFileName(sel.VideoPath));
+                    if (sel.VoicePath != null)
+                    {
+                        Assert.Equal("line1.wav", Path.GetFileName(sel.VoicePath));
+                        sawWithVoice = true;
+                    }
+                    else
+                    {
+                        sawWithoutVoice = true;
+                    }
+                }
+                Assert.True(sawWithVoice && sawWithoutVoice);
+
+                // All variants invalid -> gracefully falls back to FromFile + RandomVoices
+                var c1 = plan[1].Choices;
+                Assert.NotNull(c1);
+                Assert.False(c1.HasVariants);
+                var sel1 = c1.Pick(rng);
+                Assert.Equal("base.usm", Path.GetFileName(sel1.VideoPath));
+                Assert.Equal("line1.wav", Path.GetFileName(sel1.VoicePath));
+
+                Assert.Contains(warnings, w => w.Contains("missing.usm"));
+                Assert.Contains(warnings, w => w.Contains("bad.ogg"));
+            }
+            finally { Directory.Delete(dir, true); }
+        }
     }
 }
