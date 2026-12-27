@@ -15,6 +15,8 @@ namespace CesiumLoader.ContentPatcher
         DefenderDefend = 3,
         /// <summary>守方选择闪避（BattleChoiceS2C, Dodge=true）。</summary>
         DefenderDodge = 4,
+        /// <summary>战斗顶层闪图（Foreground: true）结束/开始淡出时触发（用于衔接收刀等收尾动作）。</summary>
+        ForegroundVideoEnded = 5,
     }
 
     /// <summary>CharacterAnim 战斗阶段覆写限定的阵营角色。</summary>
@@ -32,17 +34,20 @@ namespace CesiumLoader.ContentPatcher
         public BattleAnimRole Role { get; }
         public int? MinDice { get; }
         public int? MaxDice { get; }
+        public string TriggerVideoKey { get; }
 
         public BattleAnimTriggerSpec(
             BattleAnimTriggerPhase phase,
             BattleAnimRole role,
             int? minDice = null,
-            int? maxDice = null)
+            int? maxDice = null,
+            string triggerVideoKey = "")
         {
             Phase = phase;
             Role = role;
             MinDice = minDice;
             MaxDice = maxDice;
+            TriggerVideoKey = (triggerVideoKey ?? "").Trim();
         }
     }
 
@@ -80,6 +85,14 @@ namespace CesiumLoader.ContentPatcher
                 phase = BattleAnimTriggerPhase.DefenderDodge;
                 return true;
             }
+            if (string.Equals(token, "ForegroundVideoEnded", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(token, "VideoEnded", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(token, "AfterForegroundVideo", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(token, "AfterVideo", StringComparison.OrdinalIgnoreCase))
+            {
+                phase = BattleAnimTriggerPhase.ForegroundVideoEnded;
+                return true;
+            }
             return false;
         }
 
@@ -110,7 +123,7 @@ namespace CesiumLoader.ContentPatcher
         public static BattleAnimRole ResolveEffectiveRole(BattleAnimRole configured, BattleAnimTriggerPhase phase)
         {
             if (configured != BattleAnimRole.Auto) return configured;
-            return phase == BattleAnimTriggerPhase.AttackerRolled
+            return (phase == BattleAnimTriggerPhase.AttackerRolled || phase == BattleAnimTriggerPhase.ForegroundVideoEnded)
                 ? BattleAnimRole.Attacker
                 : BattleAnimRole.Defender;
         }
@@ -137,7 +150,14 @@ namespace CesiumLoader.ContentPatcher
                 && vanillaAction.StartsWith("Fight-move", StringComparison.OrdinalIgnoreCase);
         }
 
-        /// <summary>原版战斗小人是否已进入终态动作（阵亡/胜利），任何阶段覆写都应立刻让出控制权。</summary>
+        /// <summary>原版战斗小人是否处于阵亡动作。</summary>
+        public static bool IsBattleDeadAction(string vanillaAction)
+        {
+            return !string.IsNullOrEmpty(vanillaAction)
+                && vanillaAction.StartsWith("Fight-dead", StringComparison.OrdinalIgnoreCase);
+        }
+
+        /// <summary>原版战斗小人是否已进入终态动作（阵亡/胜利），常规阶段覆写应立刻让出控制权。</summary>
         public static bool IsBattleTerminalAction(string vanillaAction)
         {
             return !string.IsNullOrEmpty(vanillaAction)
@@ -147,14 +167,15 @@ namespace CesiumLoader.ContentPatcher
 
         /// <summary>
         /// 判定单条阶段覆写规则是否命中本次战斗事件，并返回特异度分数（越高越优先）：
-        /// 精确阶段 (+10) > 通配 DefenderChosen (+5)；带骰点条件 (+2) > 无骰点条件 (+0)。
+        /// 精确阶段 (+10) > 通配 DefenderChosen (+5)；指定视频 Key (+4) > 通配视频 (+0)；带骰点条件 (+2) > 无骰点条件 (+0)。
         /// </summary>
         public static bool MatchesTrigger(
             BattleAnimTriggerSpec spec,
             BattleAnimTriggerPhase incomingPhase,
             BattleAnimRole actorRole,
             int dice,
-            out int specificity)
+            out int specificity,
+            string triggerVideoKey = null)
         {
             specificity = 0;
             if (spec.Phase == BattleAnimTriggerPhase.None || incomingPhase == BattleAnimTriggerPhase.None)
@@ -179,6 +200,16 @@ namespace CesiumLoader.ContentPatcher
                 return false;
             }
 
+            if (!string.IsNullOrEmpty(spec.TriggerVideoKey))
+            {
+                if (string.IsNullOrEmpty(triggerVideoKey)
+                    || !string.Equals(spec.TriggerVideoKey, triggerVideoKey.Trim(), StringComparison.OrdinalIgnoreCase))
+                {
+                    return false;
+                }
+                specificity += 4;
+            }
+
             if (spec.MinDice.HasValue || spec.MaxDice.HasValue)
             {
                 if (dice < 0) return false;
@@ -196,7 +227,8 @@ namespace CesiumLoader.ContentPatcher
             Func<T, BattleAnimTriggerSpec> getSpec,
             BattleAnimTriggerPhase incomingPhase,
             BattleAnimRole actorRole,
-            int dice) where T : class
+            int dice,
+            string triggerVideoKey = null) where T : class
         {
             if (rules == null || rules.Count == 0 || getSpec == null) return null;
 
@@ -206,7 +238,7 @@ namespace CesiumLoader.ContentPatcher
             {
                 var rule = rules[i];
                 if (rule == null) continue;
-                if (!MatchesTrigger(getSpec(rule), incomingPhase, actorRole, dice, out int spec))
+                if (!MatchesTrigger(getSpec(rule), incomingPhase, actorRole, dice, out int spec, triggerVideoKey))
                     continue;
                 if (spec >= bestSpecificity)
                 {
@@ -260,30 +292,93 @@ namespace CesiumLoader.ContentPatcher
             float fps,
             double elapsedSec)
         {
+            return ShouldEndPhaseOverride(
+                isBattleActor,
+                vanillaAction,
+                BattleAnimTriggerPhase.AttackerRolled,
+                clipLoop,
+                holdAfter,
+                completeBeforeYield,
+                frameCount,
+                fps,
+                elapsedSec);
+        }
+
+        /// <summary>
+        /// 判定当前正在播放的阶段覆写是否应结束并交回原版动作状态机：
+        /// - 默认（completeBeforeYield=false）：离开 Fight-idle-* 立刻让出；非循环且非 HoldAfter 播完即让出。
+        /// - completeBeforeYield=true（或 ForegroundVideoEnded 闪图后收刀动作，天然在攻击/收招期间播完一遍）：
+        ///   - 常规阶段遇到终态（Fight-dead* / Fight-win*）立刻让出；ForegroundVideoEnded 未播完时仅阵亡（Fight-dead*）打断，
+        ///     让胜利时的收刀动作完整播完后再衔接 Fight-win；
+        ///   - 循环动作（Loop=true）：允许跨过 Fight-idle* 与 Fight-move*，切入出招/受击/闪避等动作时让出；
+        ///   - 非循环动作（Loop=false）：未播满一遍前不被 Fight-move* / Fight-attack* 掐断，播完一遍后：
+        ///     - HoldAfter=false 立刻让出；
+        ///     - HoldAfter=true 在允许的保持态（常规为 Fight-idle* / Fight-move*，ForegroundVideoEnded 为 Fight-idle*）保持尾帧。
+        /// </summary>
+        public static bool ShouldEndPhaseOverride(
+            bool isBattleActor,
+            string vanillaAction,
+            BattleAnimTriggerPhase phase,
+            bool clipLoop,
+            bool holdAfter,
+            bool completeBeforeYield,
+            int frameCount,
+            float fps,
+            double elapsedSec)
+        {
             if (!isBattleActor) return true;
             if (frameCount <= 0) return true;
 
             double safeFps = fps > 0f ? fps : 30.0;
             double totalSec = frameCount / safeFps;
 
-            if (!completeBeforeYield)
+            bool isPostVideo = phase == BattleAnimTriggerPhase.ForegroundVideoEnded;
+            bool effectiveComplete = completeBeforeYield || isPostVideo;
+
+            if (!effectiveComplete)
             {
                 if (!IsBattleIdleAction(vanillaAction)) return true;
                 if (clipLoop || holdAfter) return false;
                 return elapsedSec >= totalSec;
             }
 
-            if (IsBattleTerminalAction(vanillaAction)) return true;
+            if (isPostVideo)
+            {
+                if (IsBattleDeadAction(vanillaAction)) return true;
+            }
+            else if (IsBattleTerminalAction(vanillaAction))
+            {
+                return true;
+            }
 
-            bool inIdleOrMove = IsBattleIdleAction(vanillaAction) || IsBattleMoveAction(vanillaAction);
+            bool inHoldWindow = isPostVideo
+                ? IsBattleIdleAction(vanillaAction)
+                : (IsBattleIdleAction(vanillaAction) || IsBattleMoveAction(vanillaAction));
+
             if (clipLoop)
-                return !inIdleOrMove;
+                return !inHoldWindow;
 
             bool finished = elapsedSec >= totalSec;
             if (!finished)
                 return false;
 
-            return holdAfter ? !inIdleOrMove : true;
+            return holdAfter ? !inHoldWindow : true;
+        }
+
+        /// <summary>判断一条 CompleteBeforeYield 阶段覆写动作是否尚未完成首遍播放（用于顶层战斗闪图等待拔刀起手播完）。</summary>
+        public static bool IsIncompleteBlockingPhaseOverride(
+            BattleAnimTriggerPhase phase,
+            bool clipLoop,
+            bool completeBeforeYield,
+            int frameCount,
+            float fps,
+            double elapsedSec)
+        {
+            if (!completeBeforeYield || clipLoop) return false;
+            if (phase == BattleAnimTriggerPhase.None || phase == BattleAnimTriggerPhase.ForegroundVideoEnded) return false;
+            if (frameCount <= 0) return false;
+            double safeFps = fps > 0f ? fps : 30.0;
+            return elapsedSec < (frameCount / safeFps);
         }
     }
 }

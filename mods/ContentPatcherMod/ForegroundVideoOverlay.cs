@@ -20,16 +20,17 @@ namespace ContentPatcherMod
     ///    完全脱离 PlayBGVideoBehaviour.OnBehaviourPause / SyncWithTimeline / BattleEffect.DestroyBattleElement，
     ///    确保自定义 .usm 从第 0 帧完整播到自然结束（status == PlayEnd），绝不被较短的原版 Timeline 截断；
     /// 2) 渲染在 FairyGUI StageCamera 上（高于 PKMainCamera 3D 小人与粒子特效），支持双流透明 .usm 与自定义 SortingOrder；
-    /// 3) 仅在解码桥 isMaterialAvailable 就绪且进入 Playing 态后显示 GGraph，消除首帧黑/白闪烁；
-    /// 4) 切场、再次触发或卸载时立即释放所有自建 GameObject / Material / GGraph，零泄漏。
+    /// 3) 仅在解码桥 isMaterialAvailable 就绪且进入 Playing 态后显示 GGraph，支持首尾缩放淡入淡出（默认 50ms / 100ms，真实墙钟计时）；
+    /// 4) 进入淡出尾声或播放结束时触发 OnVideoCompleted(videoKey) 回调，供 CharacterAnimApplier 立即衔接收刀等收尾动作；
+    /// 5) 切场、再次触发或卸载时立即释放所有自建 GameObject / Material / GGraph，零泄漏。
     /// </summary>
     internal sealed class ForegroundVideoOverlay : IDisposable
     {
         public const int DefaultSortingOrder = 1000;
         private const long MaxPendingStartTicks = TimeSpan.TicksPerSecond * 6;
         private const long MaxPlaybackDurationTicks = TimeSpan.TicksPerSecond * 60;
-
         private const float DefaultVideoAspect = 16f / 9f;
+
         private static bool _criResolved;
         private static Type _criControllerForGGraphType;
         private static Type _criFileControllerType;
@@ -41,11 +42,20 @@ namespace ContentPatcherMod
         private static FieldInfo _criMovieMaterialField;
         private static PropertyInfo _criPlayerStatusProp;
         private static PropertyInfo _criPlayerMovieInfoProp;
+        private static PropertyInfo _criPlayerFrameInfoProp;
         private static MethodInfo _criPlayerSetSpeedMethod;
         private static FieldInfo _movieInfoDispWidthField;
         private static FieldInfo _movieInfoDispHeightField;
         private static PropertyInfo _movieInfoDispWidthProp;
         private static PropertyInfo _movieInfoDispHeightProp;
+        private static FieldInfo _movieInfoTotalFramesField;
+        private static PropertyInfo _movieInfoTotalFramesProp;
+        private static FieldInfo _movieInfoFrameRateNField;
+        private static PropertyInfo _movieInfoFrameRateNProp;
+        private static FieldInfo _movieInfoFrameRateDField;
+        private static PropertyInfo _movieInfoFrameRateDProp;
+        private static FieldInfo _frameInfoFrameNoField;
+        private static PropertyInfo _frameInfoFrameNoProp;
 
         private readonly ModLogger _log;
 
@@ -57,21 +67,43 @@ namespace ContentPatcherMod
 
         private GGraph _graph;
         private Material _graphOwnedMaterial;
+        private string _activeVideoKey = "";
         private bool _respectBattleSpeed;
+        private int _fadeInMs;
+        private int _fadeOutMs;
+        private float _fadeInScale;
+        private float _fadeOutScale;
         private float _appliedSpeed = -1f;
         private bool _sawPlaying;
         private bool _isActive;
+        private bool _inFadeOut;
+        private bool _notifiedCompleted;
         private long _startedUtcTicks;
+        private long _firstVisibleUtcTicks;
+        private long _fadeOutStartUtcTicks;
         private float _lastRootW;
         private float _lastRootH;
         private float _lastAspect;
+
+        public Action<string> OnVideoCompleted;
+
+        public bool IsActive => _isActive;
+        public string ActiveVideoKey => _activeVideoKey;
 
         public ForegroundVideoOverlay(ModLogger log)
         {
             _log = log;
         }
 
-        public bool Play(string usmPath, int sortingOrder, bool respectBattleSpeed)
+        public bool Play(
+            string videoKey,
+            string usmPath,
+            int sortingOrder,
+            bool respectBattleSpeed,
+            int fadeInMs = ForegroundVideoTransition.DefaultFadeInMs,
+            int fadeOutMs = ForegroundVideoTransition.DefaultFadeOutMs,
+            float fadeInScale = ForegroundVideoTransition.DefaultFadeInScale,
+            float fadeOutScale = ForegroundVideoTransition.DefaultFadeOutScale)
         {
             StopAndCleanup();
             if (string.IsNullOrEmpty(usmPath)) return false;
@@ -119,6 +151,11 @@ namespace ContentPatcherMod
                 float rw = root.width > 1f ? root.width : 1920f;
                 float rh = root.height > 1f ? root.height : 1080f;
 
+                int clampedInMs = fadeInMs < 0 ? 0 : fadeInMs;
+                int clampedOutMs = fadeOutMs < 0 ? 0 : fadeOutMs;
+                float clampedInScale = fadeInScale > 0.1f && !float.IsNaN(fadeInScale) ? fadeInScale : 1f;
+                float clampedOutScale = fadeOutScale > 0.1f && !float.IsNaN(fadeOutScale) ? fadeOutScale : 1f;
+
                 var graph = new GGraph
                 {
                     touchable = false,
@@ -127,6 +164,10 @@ namespace ContentPatcherMod
                 };
                 graph.DrawRect(rw, rh, 0, Color.clear, Color.white);
                 graph.color = Color.white;
+                graph.SetPivot(0.5f, 0.5f, false);
+                graph.alpha = clampedInMs > 0 ? 0f : 1f;
+                float initScale = clampedInMs > 0 ? clampedInScale : 1f;
+                graph.SetScale(initScale, initScale);
                 root.AddChild(graph);
 
                 _decoderHost = host;
@@ -136,11 +177,20 @@ namespace ContentPatcherMod
                 _cachedPlayer = null;
                 _graph = graph;
                 _graphOwnedMaterial = null;
+                _activeVideoKey = videoKey ?? "";
                 _respectBattleSpeed = respectBattleSpeed;
+                _fadeInMs = clampedInMs;
+                _fadeOutMs = clampedOutMs;
+                _fadeInScale = clampedInScale;
+                _fadeOutScale = clampedOutScale;
                 _appliedSpeed = -1f;
                 _sawPlaying = false;
                 _isActive = true;
+                _inFadeOut = false;
+                _notifiedCompleted = false;
                 _startedUtcTicks = DateTime.UtcNow.Ticks;
+                _firstVisibleUtcTicks = 0;
+                _fadeOutStartUtcTicks = 0;
                 _lastRootW = 0f;
                 _lastRootH = 0f;
                 _lastAspect = 0f;
@@ -169,9 +219,11 @@ namespace ContentPatcherMod
                     return;
                 }
 
-                long elapsedTicks = DateTime.UtcNow.Ticks - _startedUtcTicks;
+                long nowTicks = DateTime.UtcNow.Ticks;
+                long elapsedTicks = nowTicks - _startedUtcTicks;
                 if (elapsedTicks > MaxPlaybackDurationTicks)
                 {
+                    NotifyCompletedOnce();
                     StopAndCleanup();
                     return;
                 }
@@ -182,16 +234,58 @@ namespace ContentPatcherMod
                     _cachedPlayer = _criControllerPlayerProp?.GetValue(_controller, null);
 
                 int status = ReadPlayerStatus(_cachedPlayer);
-                if (status == 6 || status == 7) // PlayEnd / Error
+
+                if (_inFadeOut)
                 {
+                    if (status == 5)
+                    {
+                        Material liveMat = GetReadyBridgeMaterial();
+                        if (liveMat != null && IsUnityObjectAlive(_graphOwnedMaterial))
+                            CopyMatchingPropertiesSafe(_graphOwnedMaterial, liveMat);
+                    }
+
+                    double fadeOutElapsedMs = (nowTicks - _fadeOutStartUtcTicks) / (double)TimeSpan.TicksPerMillisecond;
+                    bool done = ForegroundVideoTransition.ComputeFadeOut(
+                        fadeOutElapsedMs,
+                        _fadeOutMs,
+                        _fadeOutScale,
+                        out float fadeAlpha,
+                        out float fadeScale);
+                    _graph.alpha = fadeAlpha;
+                    _graph.SetScale(fadeScale, fadeScale);
+
+                    if (done)
+                        StopAndCleanup();
+                    return;
+                }
+
+                if (status == 6) // PlayEnd
+                {
+                    NotifyCompletedOnce();
+                    if (_fadeOutMs > 0 && _firstVisibleUtcTicks > 0 && IsUnityObjectAlive(_graphOwnedMaterial))
+                    {
+                        _inFadeOut = true;
+                        _fadeOutStartUtcTicks = nowTicks;
+                        return;
+                    }
                     StopAndCleanup();
                     return;
                 }
+
+                if (status == 7) // Error
+                {
+                    if (_sawPlaying) NotifyCompletedOnce();
+                    StopAndCleanup();
+                    return;
+                }
+
                 if (_sawPlaying && (status == 0 || status == 8)) // Stop / StopProcessing
                 {
+                    NotifyCompletedOnce();
                     StopAndCleanup();
                     return;
                 }
+
                 if (!_sawPlaying && elapsedTicks > MaxPendingStartTicks)
                 {
                     StopAndCleanup();
@@ -228,8 +322,30 @@ namespace ContentPatcherMod
 
                     UpdateGraphCoverLayout(root);
                     SetRendererEnabledSafe(meshRenderer, true);
+
+                    if (_firstVisibleUtcTicks == 0)
+                        _firstVisibleUtcTicks = nowTicks;
+
+                    double visibleMs = (nowTicks - _firstVisibleUtcTicks) / (double)TimeSpan.TicksPerMillisecond;
+                    ForegroundVideoTransition.ComputeFadeIn(visibleMs, _fadeInMs, _fadeInScale, out float inAlpha, out float inScale);
+                    _graph.alpha = inAlpha;
+                    _graph.SetScale(inScale, inScale);
+
                     if (!_graph.visible)
                         _graph.visible = true;
+
+                    // 剩余时长落入 FadeOutMs 窗口时提前启动平滑淡出并触发收刀动作，避免硬切
+                    if (_fadeOutMs > 0 && visibleMs >= _fadeInMs)
+                    {
+                        float effSpeed = _appliedSpeed > 0.05f ? _appliedSpeed : 1f;
+                        double remainingMs = ReadRemainingMs(_cachedPlayer, effSpeed);
+                        if (remainingMs >= 0.0 && remainingMs <= _fadeOutMs)
+                        {
+                            _inFadeOut = true;
+                            _fadeOutStartUtcTicks = nowTicks;
+                            NotifyCompletedOnce();
+                        }
+                    }
                 }
             }
             catch (Exception ex)
@@ -239,12 +355,26 @@ namespace ContentPatcherMod
             }
         }
 
+        private void NotifyCompletedOnce()
+        {
+            if (_notifiedCompleted) return;
+            _notifiedCompleted = true;
+            string key = _activeVideoKey;
+            try { OnVideoCompleted?.Invoke(key); }
+            catch { }
+        }
+
         public void StopAndCleanup()
         {
             _isActive = false;
             _sawPlaying = false;
+            _inFadeOut = false;
+            _notifiedCompleted = false;
+            _activeVideoKey = "";
             _cachedPlayer = null;
             _appliedSpeed = -1f;
+            _firstVisibleUtcTicks = 0;
+            _fadeOutStartUtcTicks = 0;
             _lastRootW = 0f;
             _lastRootH = 0f;
             _lastAspect = 0f;
@@ -349,11 +479,6 @@ namespace ContentPatcherMod
             return IsUnityObjectAlive(mat) ? mat : null;
         }
 
-        /// <summary>
-        /// 若原版 VFight_* 来自 PlayVideoBehaviour (UIFightWindow.loader_FightShow)，
-        /// CriMovieManager.Play 在 Start 前会把 loader_FightShow.visible 置 true；
-        /// 被 Foreground 接管后原播放器未绑定资产（status=0），顺手将其隐藏以免在透明覆写视频下方露空块。
-        /// </summary>
         private static void SuppressEmptyVanillaFightShowGraph()
         {
             try
@@ -407,7 +532,9 @@ namespace ContentPatcherMod
                 {
                     _criPlayerStatusProp = playerType.GetProperty("status", BindingFlags.Public | BindingFlags.Instance);
                     _criPlayerMovieInfoProp = playerType.GetProperty("movieInfo", BindingFlags.Public | BindingFlags.Instance);
+                    _criPlayerFrameInfoProp = playerType.GetProperty("frameInfo", BindingFlags.Public | BindingFlags.Instance);
                     _criPlayerSetSpeedMethod = playerType.GetMethod("SetSpeed", new[] { typeof(float) });
+
                     Type infoType = _criPlayerMovieInfoProp?.PropertyType;
                     if (infoType != null)
                     {
@@ -415,6 +542,19 @@ namespace ContentPatcherMod
                         _movieInfoDispHeightField = infoType.GetField("dispHeight", BindingFlags.Public | BindingFlags.Instance);
                         _movieInfoDispWidthProp = infoType.GetProperty("dispWidth", BindingFlags.Public | BindingFlags.Instance);
                         _movieInfoDispHeightProp = infoType.GetProperty("dispHeight", BindingFlags.Public | BindingFlags.Instance);
+                        _movieInfoTotalFramesField = infoType.GetField("totalFrames", BindingFlags.Public | BindingFlags.Instance);
+                        _movieInfoTotalFramesProp = infoType.GetProperty("totalFrames", BindingFlags.Public | BindingFlags.Instance);
+                        _movieInfoFrameRateNField = infoType.GetField("framerateN", BindingFlags.Public | BindingFlags.Instance);
+                        _movieInfoFrameRateNProp = infoType.GetProperty("framerateN", BindingFlags.Public | BindingFlags.Instance);
+                        _movieInfoFrameRateDField = infoType.GetField("framerateD", BindingFlags.Public | BindingFlags.Instance);
+                        _movieInfoFrameRateDProp = infoType.GetProperty("framerateD", BindingFlags.Public | BindingFlags.Instance);
+                    }
+
+                    Type frameInfoType = _criPlayerFrameInfoProp?.PropertyType;
+                    if (frameInfoType != null)
+                    {
+                        _frameInfoFrameNoField = frameInfoType.GetField("frameNo", BindingFlags.Public | BindingFlags.Instance);
+                        _frameInfoFrameNoProp = frameInfoType.GetProperty("frameNo", BindingFlags.Public | BindingFlags.Instance);
                     }
                 }
             }
@@ -430,6 +570,30 @@ namespace ContentPatcherMod
                 return val != null ? Convert.ToInt32(val) : 0;
             }
             catch { return 0; }
+        }
+
+        private static double ReadRemainingMs(object player, float speed)
+        {
+            if (player == null || _criPlayerMovieInfoProp == null || _criPlayerFrameInfoProp == null) return -1.0;
+            try
+            {
+                object info = _criPlayerMovieInfoProp.GetValue(player, null);
+                object frameInfo = _criPlayerFrameInfoProp.GetValue(player, null);
+                if (info == null || frameInfo == null) return -1.0;
+
+                object totalObj = _movieInfoTotalFramesField != null ? _movieInfoTotalFramesField.GetValue(info) : _movieInfoTotalFramesProp?.GetValue(info, null);
+                object fnObj = _movieInfoFrameRateNField != null ? _movieInfoFrameRateNField.GetValue(info) : _movieInfoFrameRateNProp?.GetValue(info, null);
+                object fdObj = _movieInfoFrameRateDField != null ? _movieInfoFrameRateDField.GetValue(info) : _movieInfoFrameRateDProp?.GetValue(info, null);
+                object curObj = _frameInfoFrameNoField != null ? _frameInfoFrameNoField.GetValue(frameInfo) : _frameInfoFrameNoProp?.GetValue(frameInfo, null);
+                if (totalObj == null || fnObj == null || fdObj == null || curObj == null) return -1.0;
+
+                uint totalFrames = Convert.ToUInt32(totalObj);
+                uint fn = Convert.ToUInt32(fnObj);
+                uint fd = Convert.ToUInt32(fdObj);
+                int frameNo = Convert.ToInt32(curObj);
+                return ForegroundVideoTransition.EstimateRemainingMs(frameNo, totalFrames, fn, fd, speed);
+            }
+            catch { return -1.0; }
         }
 
         private static float ReadVideoAspect(object player)

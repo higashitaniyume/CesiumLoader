@@ -61,8 +61,53 @@ namespace CesiumLoader.ContentPatcher
         /// <summary>Video:VFight_* 开启 Foreground 时的 FairyGUI SortingOrder（留空默认 1000）。</summary>
         public int? SortingOrder { get; set; }
 
-        /// <summary>Video:VFight_* 开启 Foreground 时是否同步战斗倍速 BattleConfig.RoleAnimatorSpeed（默认 true）。</summary>
-        public bool RespectBattleSpeed { get; set; } = true;
+        /// <summary>
+        /// 是否同步战斗倍速 / 变速（Video:VFight_* 默认 true；Video:VSkill_* 默认 false 以免受 SpeedHackMod 强行加速；
+        /// CharacterAnim 亦支持将其设为 false 以改用真实墙钟 1x 播放）。
+        /// </summary>
+        public bool? RespectBattleSpeed { get; set; }
+
+        /// <summary>
+        /// 是否跟随游戏时间缩放与变速（CharacterAnim 默认 true，设为 false 改用真实墙钟 1x；
+        /// Video:VSkill_* 默认 false，免受 SpeedHackMod 强行加速与 maxFrameDrop=Ten 丢帧；其它 Video 默认 true）。
+        /// </summary>
+        public bool? RespectTimeScale { get; set; }
+
+        /// <summary>是否改用真实未缩放墙钟（true 等价于 RespectTimeScale: false / RespectBattleSpeed: false）。</summary>
+        public bool? UseUnscaledTime { get; set; }
+
+        /// <summary>Video:VFight_* 开启 Foreground 时是否等待未播完的 CompleteBeforeYield 阶段动作结束再弹闪图（默认 true）。</summary>
+        public bool WaitForPhaseAnim { get; set; } = true;
+
+        /// <summary>Video:VFight_* 开启 WaitForPhaseAnim 时的最大等待兜底时长（秒，默认 4.0）。</summary>
+        public float? MaxWaitSec { get; set; }
+
+        /// <summary>Video:VFight_* 开启 Foreground 时是否限制单次攻击内最多播放一次顶层闪图（跨不同 VFight_* Key 亦不重入）。</summary>
+        public bool? OncePerAttack { get; set; }
+
+        /// <summary>Video:VFight_* 开启 Foreground 时是否防止单次攻击内重复触发掐断当前闪图（默认 true）。</summary>
+        public bool DedupePerAttack { get; set; } = true;
+
+        /// <summary>Video:VFight_* 开启 Foreground 时的首帧淡入时长（秒，如 0.05；与 FadeInMs 二选一，默认 0.05s / 50ms）。</summary>
+        public float? FadeInSec { get; set; }
+
+        /// <summary>Video:VFight_* 开启 Foreground 时的尾帧淡出时长（秒，如 0.10；与 FadeOutMs 二选一，默认 0.10s / 100ms）。</summary>
+        public float? FadeOutSec { get; set; }
+
+        /// <summary>Video:VFight_* 开启 Foreground 时的首帧淡入时长（毫秒，默认 50，设 0 关闭）。</summary>
+        public int? FadeInMs { get; set; }
+
+        /// <summary>Video:VFight_* 开启 Foreground 时的尾帧淡出时长（毫秒，默认 100，设 0 关闭）。</summary>
+        public int? FadeOutMs { get; set; }
+
+        /// <summary>Video:VFight_* 开启 Foreground 时淡入初始缩放倍率（默认 1.06，设 1.0 关闭缩放）。</summary>
+        public float? FadeInScale { get; set; }
+
+        /// <summary>Video:VFight_* 开启 Foreground 时淡出结束缩放倍率（默认 1.04，设 1.0 关闭缩放）。</summary>
+        public float? FadeOutScale { get; set; }
+
+        /// <summary>Video:VSkill_* 等受保护视频的可选 CRI maxFrameDrop 上限（如 0=None / 2=Two；留空保持原版 2 以免被升至 Ten）。</summary>
+        public int? MaxFrameDrop { get; set; }
 
         /// <summary>VfxTexture: 设为 true 时使用共享 1x1 透明贴图/精灵直接隐藏目标特效（可省略 FromFile）。</summary>
         public bool Hide { get; set; }
@@ -117,8 +162,10 @@ namespace CesiumLoader.ContentPatcher
         public float PixelsPerUnit { get; set; } = 100f;
         public float Scale { get; set; } = 1f;
         public bool UseOriginalSpriteLayout { get; set; } = true;
-        /// <summary>可选战斗阶段触发：AttackerRolled | DefenderChosen | DefenderDefend | DefenderDodge。</summary>
+        /// <summary>可选战斗阶段触发：AttackerRolled | DefenderChosen | DefenderDefend | DefenderDodge | ForegroundVideoEnded。</summary>
         public string TriggerPhase { get; set; } = "";
+        /// <summary>可选视频 Key 过滤（配合 TriggerPhase: ForegroundVideoEnded 使用，留空匹配任意顶层战斗闪图）。</summary>
+        public string TriggerVideoKey { get; set; } = "";
         /// <summary>可选战斗阵营限定：Attacker | Defender（留空按 TriggerPhase 自动推导）。</summary>
         public string BattleRole { get; set; } = "";
         /// <summary>非循环阶段覆写动作播完后是否停留尾帧，直到原版离开 Fight-idle-*（默认 false，播完即交回原版）。</summary>

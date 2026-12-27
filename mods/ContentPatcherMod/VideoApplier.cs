@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Runtime.CompilerServices;
 using CesiumLoader.ContentPatcher;
 using CesiumLoader.SDK.Assets;
 using CesiumLoader.SDK.Audio;
@@ -9,6 +10,7 @@ using CesiumLoader.SDK.Logging;
 using GameLogic;
 using party.model;
 using UI;
+using UnityEngine;
 
 namespace ContentPatcherMod
 {
@@ -31,6 +33,27 @@ namespace ContentPatcherMod
             public bool Foreground;
             public int SortingOrder;
             public bool RespectBattleSpeed;
+            public bool RespectTimeScale;
+            public bool WaitForPhaseAnim;
+            public long MaxWaitTicks;
+            public bool OncePerAttack;
+            public bool DedupePerAttack;
+            public int FadeInMs;
+            public int FadeOutMs;
+            public float FadeInScale;
+            public float FadeOutScale;
+            public int? MaxFrameDrop;
+        }
+
+        private sealed class PendingForegroundPlay
+        {
+            public string VideoKey;
+            public string UsmPath;
+            public string VoicePath;
+            public float VoiceVolume;
+            public VideoKeyBinding Binding;
+            public long QueuedUtcTicks;
+            public int AttackEpoch;
         }
 
         private sealed class CardVideoBinding
@@ -43,9 +66,11 @@ namespace ContentPatcherMod
 
         private readonly SkillVideoLayout _skillLayout = new SkillVideoLayout();
         private readonly ForegroundVideoOverlay _foregroundOverlay;
+        private readonly ForegroundVideoGuard _fgGuard = new ForegroundVideoGuard();
         private readonly SelfCardOwnershipTracker _selfCardOwnership = new SelfCardOwnershipTracker();
         private readonly HashSet<string> _fullscreen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        private readonly Random _rng = new Random();
+        private readonly List<string> _protectedVideoKeys = new List<string>();
+        private readonly System.Random _rng = new System.Random();
         private readonly Dictionary<string, VideoKeyBinding> _videoKeyOverrides = new Dictionary<string, VideoKeyBinding>(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, object> _voiceClipCache = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, CardVideoBinding> _cardVideoOverrides = new Dictionary<string, CardVideoBinding>(StringComparer.OrdinalIgnoreCase);
@@ -60,14 +85,20 @@ namespace ContentPatcherMod
         private bool _subscribedCardPlays;
         private bool _subscribedBattleDice;
         private bool _hasDiceVariants;
+        private bool _hasForegroundVideos;
         private bool _hasSelfOnlyCards;
+        private PendingForegroundPlay _pendingForeground;
         private long _nextDiscoverTicks;
         private long _nextIdleCheckTicks;
+
+        public Func<bool> HasBlockingPhaseAnim;
+        public Action<string> OnForegroundVideoEnded;
 
         public VideoApplier(ModLogger log)
         {
             _log = log;
             _foregroundOverlay = new ForegroundVideoOverlay(log);
+            _foregroundOverlay.OnVideoCompleted = HandleForegroundVideoCompleted;
         }
 
         public void Install(IList<PlannedPatch> plan, bool enableUsmCardVideos, bool cardVideoSelfOnly = false)
@@ -92,22 +123,59 @@ namespace ContentPatcherMod
                         if (string.IsNullOrEmpty(physical)) continue;
                         choices = new VideoChoices(physical);
                     }
+                    bool isSkillKey = key.StartsWith("VSkill_", StringComparison.OrdinalIgnoreCase);
                     float voiceVolume = p.Entry != null && p.Entry.Volume > 0f ? p.Entry.Volume : 1.0f;
                     bool foreground = p.Entry != null && p.Entry.Foreground;
                     int sortingOrder = p.Entry != null && p.Entry.SortingOrder.HasValue
                         ? p.Entry.SortingOrder.Value
                         : ForegroundVideoOverlay.DefaultSortingOrder;
-                    bool respectBattleSpeed = p.Entry == null || p.Entry.RespectBattleSpeed;
+                    // 自定义 VSkill_* 默认免受 SpeedHackMod 加速与 maxFrameDrop=Ten 丢帧（可显式设 RespectBattleSpeed / RespectTimeScale: true 放开）
+                    bool respectSpeed = ForegroundVideoTransition.ResolveRespectTimeScale(
+                        p.Entry?.UseUnscaledTime,
+                        p.Entry?.RespectTimeScale,
+                        p.Entry?.RespectBattleSpeed,
+                        defaultValue: !isSkillKey);
+                    bool waitForPhaseAnim = p.Entry == null || p.Entry.WaitForPhaseAnim;
+                    double maxWaitSec = ForegroundVideoTransition.ResolveMaxWaitSec(p.Entry?.MaxWaitSec);
+                    bool oncePerAttack = p.Entry != null && p.Entry.OncePerAttack.HasValue && p.Entry.OncePerAttack.Value;
+                    bool dedupePerAttack = p.Entry == null || p.Entry.DedupePerAttack;
+                    int fadeInMs = ForegroundVideoTransition.ResolveFadeDurationMs(
+                        p.Entry?.FadeInMs,
+                        p.Entry?.FadeInSec,
+                        ForegroundVideoTransition.DefaultFadeInMs);
+                    int fadeOutMs = ForegroundVideoTransition.ResolveFadeDurationMs(
+                        p.Entry?.FadeOutMs,
+                        p.Entry?.FadeOutSec,
+                        ForegroundVideoTransition.DefaultFadeOutMs);
+                    float fadeInScale = p.Entry != null && p.Entry.FadeInScale.HasValue
+                        ? p.Entry.FadeInScale.Value
+                        : ForegroundVideoTransition.DefaultFadeInScale;
+                    float fadeOutScale = p.Entry != null && p.Entry.FadeOutScale.HasValue
+                        ? p.Entry.FadeOutScale.Value
+                        : ForegroundVideoTransition.DefaultFadeOutScale;
+                    int? maxFrameDrop = p.Entry?.MaxFrameDrop;
+
                     _videoKeyOverrides[key] = new VideoKeyBinding
                     {
                         Choices = choices,
                         VoiceVolume = voiceVolume,
                         Foreground = foreground,
                         SortingOrder = sortingOrder,
-                        RespectBattleSpeed = respectBattleSpeed
+                        RespectBattleSpeed = respectSpeed,
+                        RespectTimeScale = respectSpeed,
+                        WaitForPhaseAnim = waitForPhaseAnim,
+                        MaxWaitTicks = (long)(maxWaitSec * TimeSpan.TicksPerSecond),
+                        OncePerAttack = oncePerAttack,
+                        DedupePerAttack = dedupePerAttack,
+                        FadeInMs = fadeInMs,
+                        FadeOutMs = fadeOutMs,
+                        FadeInScale = fadeInScale,
+                        FadeOutScale = fadeOutScale,
+                        MaxFrameDrop = maxFrameDrop
                     };
                     if (choices.HasDiceConditions) _hasDiceVariants = true;
-                    if (p.Entry != null && (p.Entry.FullScreen || (foreground && key.StartsWith("VSkill_", StringComparison.OrdinalIgnoreCase))))
+                    if (foreground) _hasForegroundVideos = true;
+                    if (p.Entry != null && (p.Entry.FullScreen || (foreground && isSkillKey)))
                         _fullscreen.Add(key);
                     else
                         _fullscreen.Remove(key);
@@ -146,8 +214,16 @@ namespace ContentPatcherMod
 
             if (_videoKeyOverrides.Count > 0)
             {
+                foreach (var kv in _videoKeyOverrides)
+                {
+                    if (!kv.Value.RespectTimeScale)
+                    {
+                        AssetGateway.SetVideoSpeedProtected(kv.Key, true);
+                        _protectedVideoKeys.Add(kv.Key);
+                    }
+                }
                 _subVideo = AssetGateway.AddVideoInterceptor(OnVideoIntercept);
-                if (_hasDiceVariants)
+                if (_hasDiceVariants || _hasForegroundVideos)
                 {
                     GameEvents.BattleUpdate += OnBattleUpdateForDice;
                     GameEvents.BattleDice += OnBattleDiceForVariants;
@@ -201,23 +277,47 @@ namespace ContentPatcherMod
                     selection = binding.Choices.Pick(_rng);
                 }
 
-                if (selection.VoicePath != null)
-                {
-                    try
-                    {
-                        object clip = GetOrLoadVoiceClip(selection.VoicePath);
-                        float volume = selection.VolumeOverride > 0f ? selection.VolumeOverride : binding.VoiceVolume;
-                        if (clip != null) AudioService.PlayVoice(clip, volume);
-                    }
-                    catch (Exception ex) { _log.Warn($"随机语音播放失败 ({ctx.Key}): {ex.Message}"); }
-                }
+                float voiceVolume = selection.VolumeOverride > 0f ? selection.VolumeOverride : binding.VoiceVolume;
 
                 // 仅 VFight_* 允许脱离原版 3D 背景 Quad 走 FairyGUI 顶层独立完整播放；
                 // VSkill_* 的 SkillWindow 会 await 原播放器 OnVideoFinished 才关闭窗口，因此安全退化为原窗口 FullScreen。
                 if (binding.Foreground && isFight && !string.IsNullOrEmpty(selection.VideoPath))
                 {
+                    SyncForegroundBattleState();
+
+                    // 单次攻击防重入与防腰斩：当前已有顶层闪图排队/播放中或本轮攻击已播过时静默吞掉后续触发
+                    if (!_fgGuard.TryAcceptTrigger(
+                            ctx.Key,
+                            binding.DedupePerAttack,
+                            _foregroundOverlay.IsActive || _pendingForeground != null,
+                            binding.OncePerAttack))
+                    {
+                        ctx.OverrideUsmPath = null;
+                        ctx.Handled = true;
+                        return true;
+                    }
+
+                    // 若攻方正处于 CompleteBeforeYield 阶段起手动作（如投骰拔刀）且尚未播完，延后到起手结束同帧再弹闪图与配套语音
+                    if (binding.WaitForPhaseAnim && HasBlockingPhaseAnim != null && HasBlockingPhaseAnim())
+                    {
+                        try { _skillLayout.Reset(); } catch { }
+                        _pendingForeground = new PendingForegroundPlay
+                        {
+                            VideoKey = ctx.Key,
+                            UsmPath = selection.VideoPath,
+                            VoicePath = selection.VoicePath,
+                            VoiceVolume = voiceVolume,
+                            Binding = binding,
+                            QueuedUtcTicks = DateTime.UtcNow.Ticks,
+                            AttackEpoch = _fgGuard.AttackEpoch
+                        };
+                        ctx.OverrideUsmPath = null;
+                        ctx.Handled = true;
+                        return true;
+                    }
+
                     try { _skillLayout.Reset(); } catch { }
-                    if (_foregroundOverlay.Play(selection.VideoPath, binding.SortingOrder, binding.RespectBattleSpeed))
+                    if (LaunchForegroundNow(ctx.Key, selection.VideoPath, selection.VoicePath, voiceVolume, binding))
                     {
                         ctx.OverrideUsmPath = null;
                         ctx.Handled = true;
@@ -225,9 +325,19 @@ namespace ContentPatcherMod
                     }
                 }
 
+                PlayVoiceIfAny(ctx.Key, selection.VoicePath, voiceVolume);
+
                 if (isSkill || isFight)
                 {
-                    try { _skillLayout.Begin(_fullscreen.Contains(ctx.Key), isFight, ctx.CriPlayer); }
+                    try
+                    {
+                        _skillLayout.Begin(
+                            _fullscreen.Contains(ctx.Key),
+                            isFight,
+                            ctx.CriPlayer,
+                            lockSpeedToOne: !binding.RespectTimeScale,
+                            maxFrameDrop: binding.MaxFrameDrop);
+                    }
                     catch (Exception ex) { _log.Warn("Video fullscreen layout: " + ex.Message); }
                 }
 
@@ -245,8 +355,73 @@ namespace ContentPatcherMod
         }
 
         private static void OnBattleUpdateForDice(Battle battle) { }
-        private static void OnBattleDiceForVariants(long playerId, int point) { }
+
+        private void OnBattleDiceForVariants(long playerId, int point)
+        {
+            _fgGuard.BeginNewAttackEpoch();
+        }
+
         private static void OnBattleChoiceForVariants(long playerId, int point, bool dodge, bool existFightBack) { }
+
+        private void HandleForegroundVideoCompleted(string videoKey)
+        {
+            try { OnForegroundVideoEnded?.Invoke(videoKey); }
+            catch { }
+        }
+
+        private bool LaunchForegroundNow(string videoKey, string usmPath, string voicePath, float voiceVolume, VideoKeyBinding binding)
+        {
+            bool ok = _foregroundOverlay.Play(
+                videoKey,
+                usmPath,
+                binding.SortingOrder,
+                binding.RespectBattleSpeed,
+                binding.FadeInMs,
+                binding.FadeOutMs,
+                binding.FadeInScale,
+                binding.FadeOutScale);
+            if (ok)
+                PlayVoiceIfAny(videoKey, voicePath, voiceVolume);
+            return ok;
+        }
+
+        private void PlayVoiceIfAny(string videoKey, string voicePath, float volume)
+        {
+            if (string.IsNullOrEmpty(voicePath)) return;
+            try
+            {
+                object clip = GetOrLoadVoiceClip(voicePath);
+                if (clip != null) AudioService.PlayVoice(clip, volume);
+            }
+            catch (Exception ex) { _log.Warn($"随机语音播放失败 ({videoKey}): {ex.Message}"); }
+        }
+
+        private void SyncForegroundBattleState()
+        {
+            bool active = TryReadActiveBattleDirector(out long atkId, out long defId);
+            bool changed = _fgGuard.SyncBattleState(active, atkId, defId);
+            if (changed && !active)
+                _pendingForeground = null;
+        }
+
+        private static bool TryReadActiveBattleDirector(out long attackerId, out long defenderId)
+        {
+            attackerId = 0;
+            defenderId = 0;
+            try
+            {
+                var sceneCtrl = Core.Scene.BattleSceneController.inst;
+                if (!IsUnityObjectAlive(sceneCtrl)) return false;
+                var director = sceneCtrl.directorManager;
+                if (!IsUnityObjectAlive(director)) return false;
+                var go = GetGameObjectSafe(director);
+                if (!IsUnityObjectAlive(go) || !IsGameObjectActiveSafe(go)) return false;
+                attackerId = director.attackerId;
+                defenderId = director.defendeId;
+                return true;
+            }
+            catch { return false; }
+        }
 
         private static void ReadCurrentBattleDice(bool isFightVideo, out int attackerDice, out int defenderDice)
         {
@@ -343,6 +518,8 @@ namespace ContentPatcherMod
         {
             try { _skillLayout.Reset(); } catch { }
             try { _foregroundOverlay.StopAndCleanup(); } catch { }
+            _pendingForeground = null;
+            _fgGuard.Reset();
             _selfCardOwnership.Reset();
             _trackedCards.Clear();
             _trackedCardSet.Clear();
@@ -353,6 +530,28 @@ namespace ContentPatcherMod
         /// <summary>每帧轻量同步已发现卡牌；低频节流发现新卡牌与暂停空闲解码桥。</summary>
         public void StepFrame()
         {
+            if (_hasForegroundVideos)
+            {
+                SyncForegroundBattleState();
+                var pending = _pendingForeground;
+                if (pending != null)
+                {
+                    if (pending.AttackEpoch != _fgGuard.AttackEpoch)
+                    {
+                        _pendingForeground = null;
+                    }
+                    else
+                    {
+                        bool blocked = HasBlockingPhaseAnim != null && HasBlockingPhaseAnim();
+                        bool timedOut = (DateTime.UtcNow.Ticks - pending.QueuedUtcTicks) >= pending.Binding.MaxWaitTicks;
+                        if (!blocked || timedOut)
+                        {
+                            _pendingForeground = null;
+                            LaunchForegroundNow(pending.VideoKey, pending.UsmPath, pending.VoicePath, pending.VoiceVolume, pending.Binding);
+                        }
+                    }
+                }
+            }
             try { _foregroundOverlay.Update(); }
             catch (Exception ex)
             {
@@ -618,6 +817,11 @@ namespace ContentPatcherMod
         public void Dispose()
         {
             _fullscreen.Clear();
+            for (int i = 0; i < _protectedVideoKeys.Count; i++)
+                AssetGateway.SetVideoSpeedProtected(_protectedVideoKeys[i], false);
+            _protectedVideoKeys.Clear();
+            _pendingForeground = null;
+            _fgGuard.Reset();
             try { _skillLayout.Reset(); } catch { }
             try { _foregroundOverlay.StopAndCleanup(); } catch { }
             _selfCardOwnership.Reset();
@@ -644,6 +848,7 @@ namespace ContentPatcherMod
                 _subscribedBattleDice = false;
             }
             _hasDiceVariants = false;
+            _hasForegroundVideos = false;
             _hasSelfOnlyCards = false;
             for (int i = 0; i < _trackedCards.Count; i++)
             {
@@ -662,5 +867,33 @@ namespace ContentPatcherMod
             _cardVideoOverrides.Clear();
             AssetGateway.ReleaseAllCustomUsmBridges();
         }
+
+        private static bool IsUnityObjectAlive(UnityEngine.Object obj)
+        {
+            if (ReferenceEquals(obj, null)) return false;
+            try { return IsUnityObjectAliveRaw(obj); }
+            catch { return false; }
+        }
+
+        private static GameObject GetGameObjectSafe(Component c)
+        {
+            try { return GetGameObjectRaw(c); }
+            catch { return null; }
+        }
+
+        private static bool IsGameObjectActiveSafe(GameObject go)
+        {
+            try { return IsGameObjectActiveRaw(go); }
+            catch { return false; }
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static bool IsUnityObjectAliveRaw(UnityEngine.Object obj) => obj != null;
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static GameObject GetGameObjectRaw(Component c) => c.gameObject;
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static bool IsGameObjectActiveRaw(GameObject go) => go.activeInHierarchy;
     }
 }

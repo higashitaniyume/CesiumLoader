@@ -12,11 +12,11 @@ using UnityEngine.SceneManagement;
 
 [assembly: ModManifest(
     "Content Patcher",
-    "1.5.0",
+    "1.6.0",
     "CesiumLoader",
     "通用声明式资源补丁引擎：读取内容包目录，统一覆盖 2D 贴图/拼贴、3D 角色出生格与粒子特效贴图、配表文本、音效语音、人物动作图集与 .usm 视频",
     Permissions = ModPermission.ReadGameState | ModPermission.UI | ModPermission.ModifyGameState | ModPermission.FileWrite,
-    SdkVersion = "4.8.0",
+    SdkVersion = "4.10.0",
     Platforms = ModPlatform.Windows | ModPlatform.Android)]
 
 namespace ContentPatcherMod
@@ -24,7 +24,7 @@ namespace ContentPatcherMod
     public sealed class ModEntry : ModBase
     {
         public override string Name => "Content Patcher";
-        public override string Version => "1.5.0";
+        public override string Version => "1.6.0";
 
         private TextureApplier _textures;
         private BornLandApplier _bornLands;
@@ -81,6 +81,8 @@ namespace ContentPatcherMod
             _audio ??= new AudioApplier(Log);
             _video = new VideoApplier(Log);
             _anims = new CharacterAnimApplier(Log);
+            _video.HasBlockingPhaseAnim = () => _anims != null && _anims.HasActiveIncompletePhaseOverride();
+            _video.OnForegroundVideoEnded = key => _anims?.NotifyForegroundVideoEnded(key);
 
             if (Config != null)
             {

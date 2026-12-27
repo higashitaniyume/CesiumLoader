@@ -39,8 +39,10 @@ namespace ContentPatcherMod
             public string ActionName;
             public float Fps;
             public bool Loop;
+            public bool RespectTimeScale = true;
             public BattleAnimTriggerPhase TriggerPhase;
             public BattleAnimRole BattleRole;
+            public string TriggerVideoKey;
             public bool HoldAfter;
             public bool CompleteBeforeYield;
             public int? MinDice;
@@ -62,6 +64,7 @@ namespace ContentPatcherMod
             public long SourcePlayerId;
             public int Dice;
             public int BattleSerial;
+            public string TriggerVideoKey;
         }
 
         private sealed class PrewarmPageTask
@@ -109,10 +112,12 @@ namespace ContentPatcherMod
             public ActionClip PhaseOverrideClip;
             public double PhaseOverrideElapsedSec;
             public float PhaseOverrideLastTime;
+            public double PhaseOverrideLastWallSec;
             public Sprite Applied;
             public string CurrentAction = "";
             public double ElapsedSec;
             public float LastTime;
+            public double LastWallSec;
             public int LastOrigIndex = -1;
             public int LastControllerId;
         }
@@ -271,8 +276,14 @@ namespace ContentPatcherMod
                     ActionName = actionName,
                     Fps = p.Entry.Fps > 0f ? p.Entry.Fps : 30f,
                     Loop = p.Entry.Loop,
+                    RespectTimeScale = ForegroundVideoTransition.ResolveRespectTimeScale(
+                        p.Entry.UseUnscaledTime,
+                        p.Entry.RespectTimeScale,
+                        p.Entry.RespectBattleSpeed,
+                        defaultValue: true),
                     TriggerPhase = triggerPhase,
                     BattleRole = battleRole,
+                    TriggerVideoKey = (p.Entry.TriggerVideoKey ?? "").Trim(),
                     HoldAfter = p.Entry.HoldAfter,
                     CompleteBeforeYield = p.Entry.CompleteBeforeYield,
                     MinDice = p.Entry.MinDice,
@@ -441,6 +452,7 @@ namespace ContentPatcherMod
         {
             if (_actors.Count == 0) return;
             float now = advanceClock ? GetUnityTimeSafe() : -1f;
+            double wallNow = advanceClock ? GetWallSeconds() : -1.0;
 
             for (int i = _actors.Count - 1; i >= 0; i--)
             {
@@ -465,6 +477,7 @@ namespace ContentPatcherMod
                     continue;
                 }
                 if (now < 0f) now = GetUnityTimeSafe();
+                if (wallNow < 0.0) wallNow = GetWallSeconds();
 
                 // 同一原版 Sprite 对象帧间复用解析结果，避免每帧 ECall 读 Sprite.name 分配字符串
                 string action;
@@ -483,24 +496,40 @@ namespace ContentPatcherMod
                 }
 
                 // 战斗阶段覆写优先于普通待机动作：
-                // 原版切离 Fight-idle-*（如开始冲锋/攻击/受击/闪避/阵亡）或非循环且未设 HoldAfter 播完后，立刻交回原版动作状态机。
+                // RespectTimeScale=false 时使用真实墙钟单倍速推进，彻底避免 Time.time(Time.timeScale) x ReadActorRate 双重加速。
                 var phaseClip = a.PhaseOverrideClip;
                 if (phaseClip != null)
                 {
                     if (!phaseClip.Loaded)
                         LoadActionClip(phaseClip);
 
-                    float ovDt = now - a.PhaseOverrideLastTime;
-                    if (ovDt < 0f) ovDt = 0f;
-                    else if (ovDt > 0.5f) ovDt = 0.5f;
-                    if (ovDt > 0f)
-                        a.PhaseOverrideElapsedSec += ovDt * ReadActorRate(a);
-                    a.PhaseOverrideLastTime = now;
+                    if (advanceClock)
+                    {
+                        if (phaseClip.RespectTimeScale)
+                        {
+                            float ovDt = now - a.PhaseOverrideLastTime;
+                            if (ovDt < 0f) ovDt = 0f;
+                            else if (ovDt > 0.5f) ovDt = 0.5f;
+                            if (ovDt > 0f)
+                                a.PhaseOverrideElapsedSec += ovDt * ReadActorRate(a);
+                        }
+                        else
+                        {
+                            double ovDt = wallNow - a.PhaseOverrideLastWallSec;
+                            if (ovDt < 0.0) ovDt = 0.0;
+                            else if (ovDt > 0.5) ovDt = 0.5;
+                            if (ovDt > 0.0)
+                                a.PhaseOverrideElapsedSec += ovDt;
+                        }
+                        a.PhaseOverrideLastTime = now;
+                        a.PhaseOverrideLastWallSec = wallNow;
+                    }
 
                     int ovCount = phaseClip.Sprites?.Count ?? 0;
                     if (BattleAnimTriggerLogic.ShouldEndPhaseOverride(
                             a.IsBattleActor,
                             action,
+                            phaseClip.TriggerPhase,
                             phaseClip.Loop,
                             phaseClip.HoldAfter,
                             phaseClip.CompleteBeforeYield,
@@ -580,15 +609,28 @@ namespace ContentPatcherMod
                     a.CurrentAction = action;
                     a.ElapsedSec = 0;
                     a.LastTime = now;
+                    a.LastWallSec = wallNow;
                 }
-                else
+                else if (advanceClock)
                 {
-                    float dt = now - a.LastTime;
-                    if (dt < 0f) dt = 0f;
-                    else if (dt > 0.5f) dt = 0.5f;
-                    if (dt > 0f)
-                        a.ElapsedSec += dt * ReadActorRate(a);
+                    if (clip.RespectTimeScale)
+                    {
+                        float dt = now - a.LastTime;
+                        if (dt < 0f) dt = 0f;
+                        else if (dt > 0.5f) dt = 0.5f;
+                        if (dt > 0f)
+                            a.ElapsedSec += dt * ReadActorRate(a);
+                    }
+                    else
+                    {
+                        double dt = wallNow - a.LastWallSec;
+                        if (dt < 0.0) dt = 0.0;
+                        else if (dt > 0.5) dt = 0.5;
+                        if (dt > 0.0)
+                            a.ElapsedSec += dt;
+                    }
                     a.LastTime = now;
+                    a.LastWallSec = wallNow;
                 }
                 a.LastOrigIndex = origIdx;
 
@@ -701,7 +743,75 @@ namespace ContentPatcherMod
 
         private static BattleAnimTriggerSpec GetClipTriggerSpec(ActionClip clip)
         {
-            return new BattleAnimTriggerSpec(clip.TriggerPhase, clip.BattleRole, clip.MinDice, clip.MaxDice);
+            return new BattleAnimTriggerSpec(clip.TriggerPhase, clip.BattleRole, clip.MinDice, clip.MaxDice, clip.TriggerVideoKey);
+        }
+
+        /// <summary>当前战斗小人是否有尚未播完首遍的 CompleteBeforeYield 阶段覆写动作（供顶层战斗闪图等待拔刀起手播完）。</summary>
+        internal bool HasActiveIncompletePhaseOverride()
+        {
+            if (!_hasPhaseTriggers || _actors.Count == 0) return false;
+            for (int i = 0; i < _actors.Count; i++)
+            {
+                var a = _actors[i];
+                if (!a.IsBattleActor || a.PhaseOverrideClip == null) continue;
+                var clip = a.PhaseOverrideClip;
+                if (!clip.CompleteBeforeYield || clip.Loop) continue;
+                if (clip.TriggerPhase == BattleAnimTriggerPhase.None
+                    || clip.TriggerPhase == BattleAnimTriggerPhase.ForegroundVideoEnded)
+                    continue;
+
+                if (!clip.Loaded)
+                    LoadActionClip(clip);
+
+                int count = clip.Sprites?.Count ?? 0;
+                if (BattleAnimTriggerLogic.IsIncompleteBlockingPhaseOverride(
+                        clip.TriggerPhase,
+                        clip.Loop,
+                        clip.CompleteBeforeYield,
+                        count,
+                        clip.Fps,
+                        a.PhaseOverrideElapsedSec))
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        /// <summary>战斗顶层闪图（Foreground: true）结束/开始淡出时触发收刀等收尾阶段动作。</summary>
+        internal void NotifyForegroundVideoEnded(string videoKey)
+        {
+            if (!_hasPhaseTriggers) return;
+
+            int dice = GameEvents.AttackerPoint;
+            if (dice < 0)
+            {
+                try
+                {
+                    var fightData = SimpleSingletonProvider<GameLogicManager>.hasInstance
+                        ? SimpleSingletonProvider<GameLogicManager>.inst?.fight?.battleFightData
+                        : null;
+                    if (fightData?.attackerInfo != null && (fightData.attackerInfo.Point > 0 || fightData.isEnd))
+                        dice = fightData.attackerInfo.Point;
+                }
+                catch { }
+            }
+
+            lock (_battleTriggerLock)
+            {
+                _pendingTriggers.Enqueue(new PendingBattleTrigger
+                {
+                    Phase = BattleAnimTriggerPhase.ForegroundVideoEnded,
+                    SourcePlayerId = _activeAttackerId,
+                    Dice = dice,
+                    BattleSerial = _battleSerial,
+                    TriggerVideoKey = videoKey ?? ""
+                });
+            }
+
+            // 同帧立刻消费并切换第一帧，避免 100ms 淡出底层短暂闪回原版动作
+            ProcessPendingBattleTriggers();
+            ApplyAllActors(advanceClock: false);
         }
 
         private void OnBattleUpdate(Battle b)
@@ -804,6 +914,7 @@ namespace ContentPatcherMod
             if (batch == null || batch.Count == 0) return;
 
             float now = GetUnityTimeSafe();
+            double wallNow = GetWallSeconds();
             for (int t = 0; t < batch.Count; t++)
             {
                 var trig = batch[t];
@@ -822,12 +933,15 @@ namespace ContentPatcherMod
                         GetClipTriggerSpec,
                         trig.Phase,
                         a.CampRole,
-                        trig.Dice);
+                        trig.Dice,
+                        trig.TriggerVideoKey);
                     if (matched == null) continue;
 
                     a.PhaseOverrideClip = matched;
                     a.PhaseOverrideElapsedSec = 0;
                     a.PhaseOverrideLastTime = now;
+                    a.PhaseOverrideLastWallSec = wallNow;
+                    a.Applied = null;
                 }
             }
         }
@@ -1146,6 +1260,7 @@ namespace ContentPatcherMod
                     existing.ElapsedSec = 0;
                     existing.LastOrigIndex = -1;
                     existing.LastTime = GetUnityTimeSafe();
+                    existing.LastWallSec = GetWallSeconds();
                 }
                 return existing;
             }
@@ -1158,7 +1273,8 @@ namespace ContentPatcherMod
                 Bundle = bundle,
                 IsBattleActor = isBattleActor,
                 IsUiActor = isUiActor,
-                LastTime = GetUnityTimeSafe()
+                LastTime = GetUnityTimeSafe(),
+                LastWallSec = GetWallSeconds()
             };
             if (comp is CharacterAnimator)
             {
@@ -2219,6 +2335,8 @@ namespace ContentPatcherMod
             try { return TryGetRootPlayableRaw(graph, out root); }
             catch { return false; }
         }
+
+        private static double GetWallSeconds() => DateTime.UtcNow.Ticks / (double)TimeSpan.TicksPerSecond;
 
         private static float GetUnityTimeSafe()
         {

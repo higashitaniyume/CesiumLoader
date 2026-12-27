@@ -22,6 +22,9 @@ namespace ContentPatcherMod.Tests
         [InlineData("DefenderBlock", BattleAnimTriggerPhase.DefenderDefend)]
         [InlineData("DefenderDodge", BattleAnimTriggerPhase.DefenderDodge)]
         [InlineData("DefenderEvade", BattleAnimTriggerPhase.DefenderDodge)]
+        [InlineData("ForegroundVideoEnded", BattleAnimTriggerPhase.ForegroundVideoEnded)]
+        [InlineData("VideoEnded", BattleAnimTriggerPhase.ForegroundVideoEnded)]
+        [InlineData("AfterForegroundVideo", BattleAnimTriggerPhase.ForegroundVideoEnded)]
         public void TryParseTriggerPhase_RecognizesCanonicalNamesAndAliases(string raw, BattleAnimTriggerPhase expected)
         {
             Assert.True(BattleAnimTriggerLogic.TryParseTriggerPhase(raw, out var phase));
@@ -133,6 +136,33 @@ namespace ContentPatcherMod.Tests
             Assert.True(BattleAnimTriggerLogic.ShouldEndPhaseOverride(true, "Fight-dead", clipLoop: false, holdAfter: false, completeBeforeYield: true, frameCount: 30, fps: 30f, elapsedSec: 0.1));
             Assert.True(BattleAnimTriggerLogic.ShouldEndPhaseOverride(true, "Fight-win", clipLoop: false, holdAfter: false, completeBeforeYield: true, frameCount: 30, fps: 30f, elapsedSec: 0.1));
             Assert.True(BattleAnimTriggerLogic.ShouldEndPhaseOverride(false, "Fight-move", clipLoop: false, holdAfter: false, completeBeforeYield: true, frameCount: 30, fps: 30f, elapsedSec: 0.1));
+        }
+
+        [Fact]
+        public void ForegroundVideoEnded_MatchesOptionalVideoKeyAndPlaysSheathToCompletion()
+        {
+            var rules = new List<FakeRule>
+            {
+                new FakeRule { Name = "sheath_any", Spec = new BattleAnimTriggerSpec(BattleAnimTriggerPhase.ForegroundVideoEnded, BattleAnimRole.Auto) },
+                new FakeRule { Name = "sheath_heavy", Spec = new BattleAnimTriggerSpec(BattleAnimTriggerPhase.ForegroundVideoEnded, BattleAnimRole.Attacker, minDice: 4, triggerVideoKey: "VFight_307_00_02") }
+            };
+
+            Assert.Equal("sheath_heavy",
+                BattleAnimTriggerLogic.SelectPhaseTrigger(rules, r => r.Spec, BattleAnimTriggerPhase.ForegroundVideoEnded, BattleAnimRole.Attacker, 5, "VFight_307_00_02")?.Name);
+            Assert.Equal("sheath_any",
+                BattleAnimTriggerLogic.SelectPhaseTrigger(rules, r => r.Spec, BattleAnimTriggerPhase.ForegroundVideoEnded, BattleAnimRole.Attacker, 5, "VFight_307_00_01")?.Name);
+
+            // 闪图后收刀即使未显式写 CompleteBeforeYield，也不被 Fight-attack-* 或 Fight-win 中断，直到播满一遍
+            Assert.False(BattleAnimTriggerLogic.ShouldEndPhaseOverride(true, "Fight-attack-a", BattleAnimTriggerPhase.ForegroundVideoEnded, clipLoop: false, holdAfter: false, completeBeforeYield: false, frameCount: 24, fps: 30f, elapsedSec: 0.3));
+            Assert.False(BattleAnimTriggerLogic.ShouldEndPhaseOverride(true, "Fight-win", BattleAnimTriggerPhase.ForegroundVideoEnded, clipLoop: false, holdAfter: false, completeBeforeYield: false, frameCount: 24, fps: 30f, elapsedSec: 0.3));
+            Assert.True(BattleAnimTriggerLogic.ShouldEndPhaseOverride(true, "Fight-win", BattleAnimTriggerPhase.ForegroundVideoEnded, clipLoop: false, holdAfter: true, completeBeforeYield: false, frameCount: 24, fps: 30f, elapsedSec: 0.8));
+            Assert.True(BattleAnimTriggerLogic.ShouldEndPhaseOverride(true, "Fight-dead", BattleAnimTriggerPhase.ForegroundVideoEnded, clipLoop: false, holdAfter: false, completeBeforeYield: false, frameCount: 24, fps: 30f, elapsedSec: 0.1));
+
+            // 仅非循环的常规 CompleteBeforeYield 阶段覆写（如 AttackerRolled 拔刀）阻塞顶层闪图；ForegroundVideoEnded 与播完态不阻塞
+            Assert.True(BattleAnimTriggerLogic.IsIncompleteBlockingPhaseOverride(BattleAnimTriggerPhase.AttackerRolled, clipLoop: false, completeBeforeYield: true, frameCount: 30, fps: 30f, elapsedSec: 0.5));
+            Assert.False(BattleAnimTriggerLogic.IsIncompleteBlockingPhaseOverride(BattleAnimTriggerPhase.AttackerRolled, clipLoop: false, completeBeforeYield: true, frameCount: 30, fps: 30f, elapsedSec: 1.0));
+            Assert.False(BattleAnimTriggerLogic.IsIncompleteBlockingPhaseOverride(BattleAnimTriggerPhase.AttackerRolled, clipLoop: false, completeBeforeYield: false, frameCount: 30, fps: 30f, elapsedSec: 0.1));
+            Assert.False(BattleAnimTriggerLogic.IsIncompleteBlockingPhaseOverride(BattleAnimTriggerPhase.ForegroundVideoEnded, clipLoop: false, completeBeforeYield: true, frameCount: 30, fps: 30f, elapsedSec: 0.1));
         }
 
         [Fact]

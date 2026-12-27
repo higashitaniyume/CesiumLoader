@@ -28,6 +28,8 @@ namespace SpeedHackMod
         private readonly Dictionary<Type, UiClosure> _uiClosures = new Dictionary<Type, UiClosure>();
         private Type _bridgeType;
         private PropertyInfo _fightVideoRate;
+        private bool _videoProtectResolved;
+        private Func<string, bool> _sdkIsVideoProtected;
         private float _now;
         private readonly List<Source> _sources = new List<Source>();
         private readonly List<Change> _changes = new List<Change>();
@@ -47,6 +49,7 @@ namespace SpeedHackMod
         internal int SkippedAmbientVideos { get; private set; }
         internal Action<string> Report { get; set; }
         internal Action<object> RegisterUiRoot { get; set; }
+        internal Func<string, bool> IsVideoProtected { get; set; }
 
         private sealed class Source
         {
@@ -358,6 +361,16 @@ namespace SpeedHackMod
                 return;
             }
             object key = metadata.Key == null ? null : Read(metadata.Key, controller);
+            if (key is string protectedKey && CheckVideoProtected(protectedKey))
+            {
+                ReleaseOwnedVideo(owner);
+                if (_reportedAmbientKeys.Count < 128 && _reportedAmbientKeys.Add("protected:" + protectedKey))
+                {
+                    SkippedAmbientVideos++;
+                    Report?.Invoke("CRI 跳过受保护视频 " + protectedKey + "（模组保护），保持原速与原 maxFrameDrop");
+                }
+                return;
+            }
             uint audio = Convert.ToUInt32(Read(api.Audio, info));
             if (audio != 0)
             {
@@ -487,6 +500,34 @@ namespace SpeedHackMod
             if (key is string keyText && IsAmbientVideoKey(keyText))
                 return "背景循环键 " + keyText;
             return null;
+        }
+
+        private bool CheckVideoProtected(string key)
+        {
+            if (string.IsNullOrEmpty(key)) return false;
+            var custom = IsVideoProtected;
+            if (custom != null) return custom(key);
+
+            if (!_videoProtectResolved)
+            {
+                _videoProtectResolved = true;
+                try
+                {
+                    Type gateway = _findType?.Invoke("CesiumLoader.SDK.Assets.AssetGateway");
+                    MethodInfo method = gateway?.GetMethod(
+                        "IsVideoProtectedFromSpeedHack",
+                        BindingFlags.Public | BindingFlags.Static,
+                        null,
+                        new[] { typeof(string) },
+                        null);
+                    if (method != null)
+                        _sdkIsVideoProtected = (Func<string, bool>)Delegate.CreateDelegate(typeof(Func<string, bool>), method);
+                }
+                catch { }
+            }
+
+            try { return _sdkIsVideoProtected != null && _sdkIsVideoProtected(key); }
+            catch { return false; }
         }
 
         private static bool IsAmbientVideoKey(string key)

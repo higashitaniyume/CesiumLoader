@@ -459,6 +459,42 @@ public sealed partial class SpeedHackControllerTests
     }
 
     [Fact]
+    public void ProtectedSkillVideo_IsSkippedAndRestoredWhenControllerReused()
+    {
+        var protectedSkill = new FakeMovieController { CurrentVideoKey = "VSkill_Hero307" };
+        protectedSkill.player.statusChangeCallback = new UI.CriMovieManager.FullPlayCallback(onPlayFinished: () => { }).OnStatus;
+
+        var unprotectedSkill = new FakeMovieController { CurrentVideoKey = "VSkill_Hero101" };
+        unprotectedSkill.player.statusChangeCallback = new UI.CriMovieManager.FullPlayCallback(onPlayFinished: () => { }).OnStatus;
+
+        var bridge = new IndependentAnimationBridge(
+            n => n == "UI.CriManaMovieControllerForGGraph" ? typeof(FakeMovieController) : null,
+            _ => new object[] { protectedSkill, unprotectedSkill })
+        {
+            IsVideoProtected = k => string.Equals(k, "VSkill_Hero307", StringComparison.OrdinalIgnoreCase)
+        };
+
+        bridge.Tick(0, 2.5);
+
+        // 受保护 VSkill_* 保持原速 1x 与原 maxFrameDrop=Two
+        Assert.Equal(0, protectedSkill.player.Writes);
+        Assert.Equal(1f, protectedSkill.player.Speed);
+        Assert.Equal(FakeFrameDrop.Two, protectedSkill.maxFrameDrop);
+
+        // 未受保护 VSkill_* 照常走原版加速
+        Assert.Equal(2.5f, unprotectedSkill.player.Speed);
+        Assert.Equal(FakeFrameDrop.Ten, unprotectedSkill.maxFrameDrop);
+        Assert.Equal(1, bridge.ChangedVideos);
+
+        // 当曾被加速的控制器切到受保护 VSkill_* 时，自动释放并恢复 1x 与 maxFrameDrop=Two
+        unprotectedSkill.CurrentVideoKey = "VSkill_Hero307";
+        bridge.Tick(0.5f, 2.5);
+        Assert.Equal(1f, unprotectedSkill.player.Speed);
+        Assert.Equal(FakeFrameDrop.Two, unprotectedSkill.maxFrameDrop);
+        Assert.Equal(0, bridge.ChangedVideos);
+    }
+
+    [Fact]
     public void DisposedUiTransitions_ReleaseCapacityWhileAccelerationStaysEnabled()
     {
         var root = new FairyGUI.GRoot();

@@ -39,9 +39,12 @@ namespace ContentPatcherMod
             typeof(BattleCustomVideoQuad).GetField("_pkMainCamera", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
 
         private static bool _criReflectionResolved;
+        private static Type _criControllerForGGraphType;
         private static PropertyInfo _criControllerPlayerProp;
+        private static PropertyInfo _criControllerMaxFrameDropProp;
         private static PropertyInfo _criPlayerStatusProp;
         private static PropertyInfo _criPlayerMovieInfoProp;
+        private static MethodInfo _criPlayerSetSpeedMethod;
         private static FieldInfo _movieInfoDispWidthField;
         private static FieldInfo _movieInfoDispHeightField;
         private static PropertyInfo _movieInfoDispWidthProp;
@@ -50,6 +53,11 @@ namespace ContentPatcherMod
         // FairyGUI (UISkillWindow.loader_Character / UIFightWindow.loader_FightShow) 状态
         private GGraph _graph;
         private bool _targetIsFight;
+        private bool _applyFullscreen;
+        private bool _lockSpeedToOne;
+        private int? _maxFrameDropOverride;
+        private object _lockedPlayer;
+        private Component _lockedController;
         private bool _sawGraphVisible;
         private float _width, _height, _x, _y;
         private float _parentWidth, _parentHeight;
@@ -72,17 +80,27 @@ namespace ContentPatcherMod
 
         internal void Begin(bool fullscreen)
         {
-            Begin(fullscreen, isFight: false, criPlayer: null);
+            Begin(fullscreen, isFight: false, criPlayer: null, lockSpeedToOne: false, maxFrameDrop: null);
         }
 
         internal void Begin(bool fullscreen, bool isFight, object criPlayer)
         {
-            Reset();
-            if (!fullscreen) return;
+            Begin(fullscreen, isFight, criPlayer, lockSpeedToOne: false, maxFrameDrop: null);
+        }
 
-            if (isFight && criPlayer != null && TryAttachBattleQuad(criPlayer))
+        internal void Begin(bool fullscreen, bool isFight, object criPlayer, bool lockSpeedToOne, int? maxFrameDrop)
+        {
+            Reset();
+            if (!fullscreen && !lockSpeedToOne && !maxFrameDrop.HasValue) return;
+
+            _lockSpeedToOne = lockSpeedToOne;
+            _maxFrameDropOverride = maxFrameDrop;
+            _lockedPlayer = criPlayer;
+
+            if (isFight && criPlayer != null && fullscreen && TryAttachBattleQuad(criPlayer))
                 return;
 
+            _applyFullscreen = fullscreen;
             _targetIsFight = isFight;
             _sawGraphVisible = false;
             _pendingUntilUtcTicks = DateTime.UtcNow.Ticks + PendingWindowTicks;
@@ -95,6 +113,11 @@ namespace ContentPatcherMod
             ResetFairyGraph();
             ResetFullQuad();
             ResetCustomQuad();
+            _applyFullscreen = false;
+            _lockSpeedToOne = false;
+            _maxFrameDropOverride = null;
+            _lockedPlayer = null;
+            _lockedController = null;
             _targetIsFight = false;
         }
 
@@ -102,7 +125,7 @@ namespace ContentPatcherMod
         {
             var graph = _graph;
             _graph = null;
-            if (graph == null || graph.isDisposed) return;
+            if (graph == null || graph.isDisposed || !_applyFullscreen) return;
 
             float w = _width, h = _height, x = _x, y = _y;
             var parent = graph.parent;
@@ -294,6 +317,13 @@ namespace ContentPatcherMod
                 }
             }
 
+            if (_lockSpeedToOne || _maxFrameDropOverride.HasValue)
+            {
+                EnforceProtectedGraphPlayback(_graph);
+            }
+
+            if (!_applyFullscreen) return;
+
             var parent = _graph.parent;
             Vector2 start = root.TransformPoint(new Vector2(0, 0), parent);
             Vector2 end = root.TransformPoint(new Vector2(root.width, root.height), parent);
@@ -411,8 +441,10 @@ namespace ContentPatcherMod
             _criReflectionResolved = true;
             try
             {
+                _criControllerForGGraphType = typeof(CriManaMovieControllerForGGraph);
                 Type matBase = RuntimeAssemblyService.FindType("CriWare.CriManaMovieMaterialBase");
                 _criControllerPlayerProp = matBase?.GetProperty("player", BindingFlags.Public | BindingFlags.Instance | BindingFlags.FlattenHierarchy);
+                _criControllerMaxFrameDropProp = matBase?.GetProperty("maxFrameDrop", BindingFlags.Public | BindingFlags.Instance | BindingFlags.FlattenHierarchy);
 
                 Type playerType = RuntimeAssemblyService.FindType("CriWare.CriMana.Player")
                     ?? (controllerOrPlayer != null && controllerOrPlayer.GetType().Name == "Player" ? controllerOrPlayer.GetType() : null);
@@ -420,6 +452,7 @@ namespace ContentPatcherMod
                 {
                     _criPlayerStatusProp = playerType.GetProperty("status", BindingFlags.Public | BindingFlags.Instance);
                     _criPlayerMovieInfoProp = playerType.GetProperty("movieInfo", BindingFlags.Public | BindingFlags.Instance);
+                    _criPlayerSetSpeedMethod = playerType.GetMethod("SetSpeed", BindingFlags.Public | BindingFlags.Instance, null, new[] { typeof(float) }, null);
                     Type infoType = _criPlayerMovieInfoProp?.PropertyType;
                     if (infoType != null)
                     {
@@ -432,6 +465,62 @@ namespace ContentPatcherMod
             }
             catch { }
         }
+
+        private void EnforceProtectedGraphPlayback(GGraph graph)
+        {
+            try
+            {
+                EnsureCriReflection(_lockedPlayer);
+
+                if (!IsUnityObjectAlive(_lockedController) && _criControllerForGGraphType != null)
+                {
+                    var go = graph.shape?.gameObject;
+                    if (IsUnityObjectAlive(go))
+                        _lockedController = GetComponentByTypeSafe(go, _criControllerForGGraphType);
+                }
+
+                object player = _lockedPlayer;
+                if (player == null && IsUnityObjectAlive(_lockedController))
+                {
+                    player = ReadControllerPlayer(_lockedController);
+                    _lockedPlayer = player;
+                }
+
+                if (_lockSpeedToOne && player != null && _criPlayerSetSpeedMethod != null)
+                {
+                    int st = ReadPlayerStatus(player);
+                    if (st == 5 || st == 4 || st == 9) // Playing / Ready / ReadyForRendering
+                        _criPlayerSetSpeedMethod.Invoke(player, new object[] { 1f });
+                }
+
+                if (IsUnityObjectAlive(_lockedController) && _criControllerMaxFrameDropProp != null && _criControllerMaxFrameDropProp.CanWrite)
+                {
+                    object curVal = _criControllerMaxFrameDropProp.GetValue(_lockedController, null);
+                    int curInt = curVal != null ? Convert.ToInt32(curVal) : 2;
+                    int desiredInt = _maxFrameDropOverride.HasValue ? _maxFrameDropOverride.Value : 2;
+                    bool shouldClamp = _maxFrameDropOverride.HasValue
+                        ? (curInt != desiredInt)
+                        : (curInt > 2 || curInt < 0);
+                    if (shouldClamp)
+                    {
+                        Type enumType = _criControllerMaxFrameDropProp.PropertyType;
+                        object boxed = enumType.IsEnum ? Enum.ToObject(enumType, desiredInt) : (object)desiredInt;
+                        if (!enumType.IsEnum || Enum.IsDefined(enumType, boxed))
+                            _criControllerMaxFrameDropProp.SetValue(_lockedController, boxed, null);
+                    }
+                }
+            }
+            catch { }
+        }
+
+        private static Component GetComponentByTypeSafe(GameObject go, Type type)
+        {
+            try { return GetComponentByTypeRaw(go, type); }
+            catch { return null; }
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static Component GetComponentByTypeRaw(GameObject go, Type type) => go.GetComponent(type);
 
         private static object ReadControllerPlayer(object controller)
         {

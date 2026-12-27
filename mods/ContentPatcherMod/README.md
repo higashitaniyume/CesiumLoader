@@ -149,9 +149,13 @@ BGM_Map_Phase.Phase4=final.mp3
 - `RandomVideos` 仅接受 `.usm`，列表为空或无可用文件时回退到 `FromFile`。建议保留 `FromFile` 以兼容旧版。
 - 附加语音（`Variants[].Voice` / `RandomVoices`）通过独占 `Voice` 通道播放（Windows / Android 均会打断上一句自定义语音），联动游戏主音量与语音音量。游戏原有语音和视频内置音轨不会自动静音，如需屏蔽原语音，请为对应的 `Audio:` 事件单独配置空的 `FromFile`。
 - `FullScreen` 默认关闭，支持 `VSkill_*`（技能窗口 `loader_Character`）与 `VFight_*`（战斗视频 `loader_FightShow`、3D 背景/特效视频 `BattleFullScreenQuad` 与 `BattleCustomVideoQuad`）。开启后按视口居中铺满（保持原版前景/背景层级），离场、切场或播完后自动恢复原布局。
+- **自定义 `VSkill_*` 变速与丢帧保护**：通过 Content Patcher 替换的 `Video:VSkill_*` 默认 `RespectTimeScale: false`（亦可显式使用 `RespectBattleSpeed: false` / `UseUnscaledTime: true`），自动向 `SpeedHackMod` 豁免并由 `SkillVideoLayout` 双重守卫，避免在开启变速时被强行拉到 2x 与 `maxFrameDrop=Ten` 丢帧导致音画不同步；如需放开可显式设 `"RespectBattleSpeed": true`，如需指定 CRI 丢帧上限可配 `"MaxFrameDrop": 0`（`None`）/ `2`（`Two`）。
 - **战斗顶层完整播完（`Foreground: true`）**：对 `Video:VFight_*` 规则设置 `"Foreground": true` 时，将脱离原版 3D 背景 `BattleFullScreenQuad`，改由独立 FairyGUI 顶层全屏播放器完整播完一整个 `.usm`（不会被 3D 小人与前景粒子遮挡，也不会因原版 `PlayBGVideoClip` 时长较短而被中途截断，原生支持双流透明 `.usm` 与 `Variants` 骰点分流/配套语音）：
-  - 可选 `"SortingOrder"`（默认 `1000`，位于战斗界面与 3D 场景之上、系统弹窗之下）；
-  - 可选 `"RespectBattleSpeed"`（默认 `true`，同步战斗倍速；设 `false` 可强制 1x 原速播放）。
+  - `SortingOrder`（可选，默认 `1000`）：位于战斗界面与 3D 场景之上、系统弹窗之下；
+  - `RespectBattleSpeed` / `RespectTimeScale`（可选，默认 `true`）：同步战斗倍速；设 `false`（或 `UseUnscaledTime: true`）按 1x 原速播放；
+  - `WaitForPhaseAnim`（可选，默认 `true`）与 `MaxWaitSec`（可选，默认 `4.0`）：若攻方正播放未完成的 `CompleteBeforeYield` 阶段起手动作（如投骰拔刀），自动排队等到动作播完再弹出闪图与配套语音；
+  - `OncePerAttack`（可选，设 `true` 时单次攻击内跨不同 `VFight_*` Key 最多播放一次）与 `DedupePerAttack`（默认 `true`）：防止同一轮攻击内后续重复触发（如 `VFight_307_00_01` → `02`）掐断当前闪图或重叠播放语音；
+  - `FadeInSec` / `FadeOutSec`（或毫秒字段 `FadeInMs` / `FadeOutMs`，默认 `0.05s` / `0.10s`，设 `0` 关闭）与 `FadeInScale` / `FadeOutScale`（默认 `1.06` / `1.04`，设 `1.0` 关闭缩放）：按真实墙钟在首尾执行平滑缩放淡入淡出。
   - 对 `VSkill_*` 设置 `Foreground: true` 时自动按 `FullScreen: true` 处理，保持技能窗口正常结束。
 
 ---
@@ -215,7 +219,9 @@ BGM_Map_Phase.Phase4=final.mp3
     - `AttackerRolled`：攻方投出战斗骰子时触发（默认 `BattleRole` 为 `Attacker`；显式设为 `"Defender"` 时，可在敌方出骰瞬间让守方立刻切持刀格挡/戒备）；
     - `DefenderDefend`（别名 `DefenderGuard` / `DefenderBlock`）：守方选择防御时触发（默认 `Defender`）；
     - `DefenderDodge`（别名 `DefenderEvade`）：守方选择闪避时触发（默认 `Defender`）；
-    - `DefenderChosen`：守方选防御或闪避时通配触发（同阶段下精确规则优先于通配规则）。
+    - `DefenderChosen`：守方选防御或闪避时通配触发（同阶段下精确规则优先于通配规则）；
+    - `ForegroundVideoEnded`（别名 `VideoEnded` / `AfterForegroundVideo`）：战斗顶层闪图（`Foreground: true`）进入淡出尾声或播放结束瞬间触发（默认 `Attacker`，天然完整播完一遍不被 `Fight-attack-*` 或 `Fight-win` 打断，可配合 `"TriggerVideoKey": "VFight_307_00_01"` 精确绑定指定闪图以衔接收刀动作）。
+  - `RespectTimeScale`（默认 `true`，支持等价写法 `RespectBattleSpeed: false` 或 `UseUnscaledTime: true`）：设为 `false` 时改用真实墙钟（`DateTime.UtcNow`）按 1.0x 固定帧率推进，不受 `SpeedHackMod`（`Time.timeScale`）与战斗动画速率叠加影响，适用于常驻动作与阶段覆写动作。
   - `HoldAfter`（默认 `false`）：`Loop: false` 播完一遍后是否停留在尾帧直到原版切离待机状态。
   - `CompleteBeforeYield`（默认 `false`）：设为 `true` 时，非循环阶段覆写动作未播满一遍前不会被 `Fight-move` / `Fight-movestart` / `Fight-attack-*` 掐断（仅在退出战斗或进入终态 `Fight-dead*` / `Fight-win*` 时强制让出），播完一遍后若 `HoldAfter: false` 当帧无缝交回原版；若同时开启 `HoldAfter: true` 或 `Loop: true`，则持续覆盖 `Fight-idle*` 与 `Fight-move*` 直到进入实际出招/受击/闪避阶段。
   - 可选 `MinDice` / `MaxDice`（闭区间，含 `0` 点）：按本次触发骰点进一步分流动作；命中带骰点条件规则时优先于同阶段无条件规则。

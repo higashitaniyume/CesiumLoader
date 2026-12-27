@@ -54,6 +54,8 @@ namespace CesiumLoader.SDK.Assets
         private static volatile Func<AudioEventContext, bool>[] _audioInterceptorSnapshot = new Func<AudioEventContext, bool>[0];
         private static volatile Func<VideoAssetContext, bool>[] _videoInterceptorSnapshot = new Func<VideoAssetContext, bool>[0];
         private static volatile Action<CardRenderContext>[] _cardRenderInterceptorSnapshot = new Action<CardRenderContext>[0];
+        private static readonly Dictionary<string, int> _speedProtectedVideoRefs = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        private static volatile HashSet<string> _speedProtectedVideoSnapshot = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         [ThreadStatic] private static int _audioDispatchDepth;
         [ThreadStatic] private static bool _inTextureDispatch;
@@ -209,6 +211,44 @@ namespace CesiumLoader.SDK.Assets
                         _videoInterceptorSnapshot = _videoInterceptors.ToArray();
                 }
             });
+        }
+
+        /// <summary>注册或解除对指定视频 Key 的 SpeedHack 加速与高丢帧保护（支持多次注册引用计数）。</summary>
+        public static void SetVideoSpeedProtected(string videoKey, bool protect)
+        {
+            if (string.IsNullOrWhiteSpace(videoKey)) return;
+            string key = videoKey.Trim();
+            lock (_gate)
+            {
+                _speedProtectedVideoRefs.TryGetValue(key, out int count);
+                if (protect)
+                {
+                    _speedProtectedVideoRefs[key] = count + 1;
+                }
+                else
+                {
+                    if (count <= 1) _speedProtectedVideoRefs.Remove(key);
+                    else _speedProtectedVideoRefs[key] = count - 1;
+                }
+                _speedProtectedVideoSnapshot = new HashSet<string>(_speedProtectedVideoRefs.Keys, StringComparer.OrdinalIgnoreCase);
+            }
+        }
+
+        /// <summary>查询指定视频 Key 当前是否受模组保护（应免受 SpeedHackMod 强行加速及 maxFrameDrop=Ten 丢帧）。</summary>
+        public static bool IsVideoProtectedFromSpeedHack(string videoKey)
+        {
+            if (string.IsNullOrWhiteSpace(videoKey)) return false;
+            var snap = _speedProtectedVideoSnapshot;
+            return snap.Count > 0 && snap.Contains(videoKey.Trim());
+        }
+
+        internal static void ClearVideoSpeedProtectionsForTesting()
+        {
+            lock (_gate)
+            {
+                _speedProtectedVideoRefs.Clear();
+                _speedProtectedVideoSnapshot = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            }
         }
 
         /// <summary>注册卡牌渲染拦截器（用于将静态卡面切换为 .usm 视频或自定义布局）。</summary>
