@@ -2,6 +2,25 @@
 
 欢迎您使用 **CesiumLoader** 模组加载器，衷心感谢您的信任与支持！如果您在游戏或模组加载过程中遇到任何异常、兼容问题或有改进建议，非常欢迎前往 [GitHub Issues](https://github.com/higashitaniyume/CesiumLoader/issues) 反馈，也可以加入企鹅三群 **1071939984**（主群）、一群 **1078464597**（[点击加群](https://qm.qq.com/cgi-bin/qm/qr?k=tYrqev4U2Xr2PPAA4EkILA0NKmP3zgeU&jump_from=webapi&authKey=jHiIqsg0jEV53dBtQ9V3qXohKKHwLDGmfWprcrg7gueM9pU9iz+ST/QHR6d1j3wa)）、二群 **1132381330**（[点击加群](https://qm.qq.com/cgi-bin/qm/qr?k=hdNymhlWG6hpneJRaz_KQBWwhDUoDsTN&jump_from=webapi&authKey=Z0K81bVlJ0c0wN4pO2EKOmudeBnc+AC3aR1UiYY3UXObTHdfvrnJIxfE+KxDyfZX)）或 [Discord 频道](https://discord.gg/SZaYSwGX94) 与我们联系交流，我们会认真倾听并尽力协助处理。
 
+## [4.10.0] - 2026-12-28
+
+### SDK 与运行时
+
+- **视频变速保护注册表**：`AssetGateway` 新增 `SetVideoSpeedProtected(string videoKey, bool protect)`（引用计数）与 `IsVideoProtectedFromSpeedHack(string videoKey)`，供模组声明需免受外部变速加速与高丢帧上限影响的 `.usm` 视频 Key。
+
+### 内置模组
+
+- `ContentPatcherMod`（`1.6.0`）：
+  - `CharacterAnim:` 新增 `RespectTimeScale: false`（并兼容 `RespectBattleSpeed: false` / `UseUnscaledTime: true`），关闭后改用真实墙钟（`DateTime.UtcNow`）按 1.0x 固定帧率推进，彻底避免变速模式与战斗倍速叠加导致的双重加速（支持常驻动作与战斗阶段覆写动作）。
+  - `Video:VFight_*`（`Foreground: true`）新增多项战斗演出衔接与防重入能力：
+    - `WaitForPhaseAnim`（默认 `true`）与 `MaxWaitSec`（默认 `4.0`）：攻方正在播放未完成的 `CompleteBeforeYield` 阶段动作时，先屏蔽原版 3D Quad 并挂起顶层闪图与配套语音，待起手动作播完同帧再同步弹出；
+    - `OncePerAttack` 与 `DedupePerAttack`（默认 `true`）：同一轮攻击内已有顶层闪图排队或播放中时静默吞掉后续重复触发，不掐断当前视频也不重叠语音，开启 `OncePerAttack: true` 时跨不同 `VFight_*` Key 每次攻击最多播放一次；
+    - `FadeInSec` / `FadeOutSec`（或 `FadeInMs` / `FadeOutMs`，默认 `0.05s` / `0.10s`）与 `FadeInScale` / `FadeOutScale`（默认 `1.06` / `1.04`）：按真实墙钟在首尾执行中心缩放与透明度平滑过渡；
+    - `CharacterAnim:` 新增 `TriggerPhase: "ForegroundVideoEnded"`（别名 `VideoEnded` / `AfterForegroundVideo`，可选 `TriggerVideoKey`），在顶层闪图进入淡出尾声瞬间无缝衔接落地/收刀等收尾动作。
+  - 自定义 `Video:VSkill_*` 默认启用变速与丢帧保护（`RespectTimeScale` / `RespectBattleSpeed` 缺省为 `false`，支持可选 `MaxFrameDrop`），向 `SpeedHackMod` 自动豁免并由 `SkillVideoLayout` 双重守卫，避免大招被 2x 快进与 `maxFrameDrop=Ten` 丢帧导致音画不同步。
+- `SpeedHackMod`（`3.1.1`）：
+  - `IndependentAnimationBridge` 自动跳过经 `AssetGateway.IsVideoProtectedFromSpeedHack` 注册的受保护视频 Key，保留其原始播放速率与 `maxFrameDrop` 上限，并在控制器复用切换至受保护视频时即时恢复原速与原丢帧设置。
+
 ## [4.9.0] - 2026-12-27
 
 ### 内置模组
