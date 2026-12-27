@@ -67,6 +67,35 @@ apcsm list <mods_dir>
 apcsm verify <mods_dir>
 ```
 
+### 7. Forge 创意工坊登录、一键投稿与作品管理
+
+```powershell
+# 登录（仿 gh auth login：浏览器打开设备码确认页并签发 PAT，支持 --scope read|publish|full）
+apcsm auth login
+apcsm auth status
+apcsm auth logout
+
+# 脚本 / CI 通过标准输入或环境变量认证
+echo $env:FORGE_TOKEN | apcsm auth login --with-token
+
+# 一键构建 → 预检 → 打包 → 上传并送审（也支持 .zip / .dll / --url / --resource 资源包增量上传）
+apcsm publish MyMod --changelog "## 更新内容`n- 修复已知问题" --cover cover.png --yes
+apcsm publish MyPack-1.0.0.zip --resource --type content_pack --preview shot1.png --yes
+
+# 查看投稿进度 / 审核意见 / 撤回
+apcsm submissions list
+apcsm submissions view <submission-id>
+apcsm submissions withdraw <submission-id>
+
+# 管理已上架作品（文案、版本说明、下架、封面、文档同步）
+apcsm works list
+apcsm works info MyMod
+apcsm works edit MyMod --version 1.2.0 --changelog-file CHANGELOG.md
+apcsm works yank MyMod 1.1.0
+apcsm works cover MyMod cover.png
+apcsm works sync-docs MyMod --overwrite
+```
+
 ## 开源协议
 
 本项目基于 [AGPL-3.0](https://github.com/higashitaniyume/CesiumLoader/blob/master/LICENSE) 开源。

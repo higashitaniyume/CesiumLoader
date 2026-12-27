@@ -8,7 +8,7 @@ namespace Apcsm
 {
     internal static class Program
     {
-        private static int Main(string[] args)
+        private static Task<int> Main(string[] args)
         {
             string cmdName = GetCommandName();
             var root = new RootCommand("CesiumLoader 模组开发、预检、部署、调试与包分发 CLI (apcsm)");
@@ -25,7 +25,13 @@ namespace Apcsm
             root.Add(DeployLogsShellCommands.CreateList());
             root.Add(DeployLogsShellCommands.CreateVerify());
 
-            return root.Parse(args).Invoke();
+            // Forge Hiynet 市场集成（认证 / 投稿 / 追踪 / 作品管理）
+            root.Add(AuthCommands.Create());
+            root.Add(PublishCommand.Create(cmdName));
+            root.Add(SubmissionsCommands.Create());
+            root.Add(WorksCommands.Create());
+
+            return root.Parse(args).InvokeAsync();
         }
 
         private static string GetCommandName()
