@@ -2,6 +2,16 @@
 
 欢迎您使用 **CesiumLoader** 模组加载器，衷心感谢您的信任与支持！如果您在游戏或模组加载过程中遇到任何异常、兼容问题或有改进建议，非常欢迎前往 [GitHub Issues](https://github.com/higashitaniyume/CesiumLoader/issues) 反馈，也可以加入企鹅三群 **1071939984**（主群）、一群 **1078464597**（[点击加群](https://qm.qq.com/cgi-bin/qm/qr?k=tYrqev4U2Xr2PPAA4EkILA0NKmP3zgeU&jump_from=webapi&authKey=jHiIqsg0jEV53dBtQ9V3qXohKKHwLDGmfWprcrg7gueM9pU9iz+ST/QHR6d1j3wa)）、二群 **1132381330**（[点击加群](https://qm.qq.com/cgi-bin/qm/qr?k=hdNymhlWG6hpneJRaz_KQBWwhDUoDsTN&jump_from=webapi&authKey=Z0K81bVlJ0c0wN4pO2EKOmudeBnc+AC3aR1UiYY3UXObTHdfvrnJIxfE+KxDyfZX)）或 [Discord 频道](https://discord.gg/SZaYSwGX94) 与我们联系交流，我们会认真倾听并尽力协助处理。
 
+## [4.9.0] - 2026-12-27
+
+### 内置模组
+
+- `ContentPatcherMod`（`1.5.0`）：
+  - `CardVideo:` / `CardVideoFull:` 的 `SelfOnly: true`（及全局开关 `CardVideoSelfOnly`）扩展覆盖本地玩家自己打出的展示卡面，包括选目标确认大卡面、屏幕正中打牌结算大卡面与反制原卡、以及战斗结算面板中的我方战斗卡；他人出牌、商店与图鉴仍保持原版。
+  - 新增 `VfxTexture:<原贴图名>` 规则，支持替换 3D 粒子/Mesh/拖尾渲染器（按材质槽位通过 `MaterialPropertyBlock` 无损覆写，支持可选 `TextureProperty`）及战斗场景特效 `SpriteRenderer`（按原世界高度与锚点缓存替换精灵），同时支持透明贴图或 `"Hide": true` 免备图直接隐藏原特效，切场与卸载时自动还原并释放资源。
+  - `Video:VFight_*` 新增 `"Foreground": true` 顶层全屏播放模式（支持可选 `SortingOrder` 与 `RespectBattleSpeed`），脱离原版 3D 背景载体改为 FairyGUI 顶层独立完整播放，避免被角色小人/前景特效遮挡或因原版 Timeline 时长较短被截断，完整支持双流透明 `.usm` 与 `Variants` 骰点分流及配套语音。
+  - `CharacterAnim:` 战斗阶段触发（`TriggerPhase`）新增可选 `"CompleteBeforeYield": true`，允许非循环动作在 `Fight-move` / `Fight-movestart` / `Fight-attack-*` 期间完整播完一遍再无缝交回原版动作状态机（配合 `HoldAfter: true` 或 `Loop: true` 时覆盖整个待机与冲锋阶段，终态阵亡/胜利或退战时自动让出）。
+
 ## [4.8.0] - 2026-12-27
 
 ### SDK 与运行时
