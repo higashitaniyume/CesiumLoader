@@ -146,5 +146,46 @@ namespace CesiumLoader.SDK.Tests
                 GameEventSimulator.Reset();
             }
         }
+
+        [Fact]
+        public void BattleChoiceFrame_DispatchesEventAndTracksDefenderState()
+        {
+            GameEventSimulator.Reset();
+            var choices = new List<(long pid, int val, bool dodge, bool counter)>();
+            Action<long, int, bool, bool> onChoice = (pid, val, dodge, counter) => choices.Add((pid, val, dodge, counter));
+            GameEvents.BattleChoice += onChoice;
+            try
+            {
+                byte[] stream = ReplayFrameReader.EncodeFrames(new[]
+                {
+                    new ReplayFrame(GameCommands.Battle, new BattleS2C
+                    {
+                        Battle = new Battle
+                        {
+                            BattleId = 77,
+                            Attacker = new BattleRole { PlayerId = 101 },
+                            Defender = new BattleRole { PlayerId = 202 },
+                            IsEnd = false
+                        }
+                    }.ToByteArray()),
+                    new ReplayFrame(GameCommands.BattleThrowDice, new BattleThrowDiceS2C { PlayerId = 101, Val = 5 }.ToByteArray()),
+                    new ReplayFrame(GameCommands.BattleChoice, new BattleChoiceS2C { PlayerId = 202, Val = 4, Dodge = true, ExistFightBack = true }.ToByteArray()),
+                });
+
+                int count = GameEventSimulator.FeedReplay(stream);
+                Assert.Equal(3, count);
+                Assert.Equal(5, GameEvents.AttackerPoint);
+                Assert.True(GameEvents.DefenderHasChosen);
+                Assert.Equal(4, GameEvents.DefenderPoint);
+                Assert.True(GameEvents.DefenderDodged);
+                Assert.Single(choices);
+                Assert.Equal((202L, 4, true, true), choices[0]);
+            }
+            finally
+            {
+                GameEvents.BattleChoice -= onChoice;
+                GameEventSimulator.Reset();
+            }
+        }
     }
 }

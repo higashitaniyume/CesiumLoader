@@ -58,6 +58,7 @@ namespace CesiumLoader.SDK.Testing
         public static void Feed(UpdateHeroAttrS2C msg, int errId = 0) => GameEvents.DispatchHeroAttrForTesting(msg, errId);
         public static void Feed(BattleS2C msg, int errId = 0) => GameEvents.DispatchBattleForTesting(msg, errId);
         public static void Feed(BattleThrowDiceS2C msg, int errId = 0) => GameEvents.DispatchBattleDiceForTesting(msg, errId);
+        public static void Feed(BattleChoiceS2C msg, int errId = 0) => GameEvents.DispatchBattleChoiceForTesting(msg, errId);
         public static void Feed(MoveS2C msg, int errId = 0) => GameEvents.DispatchMoveForTesting(msg, errId);
         public static void Feed(PVEShopBuyS2C msg, int errId = 0) => GameEvents.DispatchPveShopBuyForTesting(msg, errId);
         public static void Feed(ShopBuyS2C msg, int errId = 0) => GameEvents.DispatchPvpShopBuyForTesting(msg, errId);
@@ -102,6 +103,8 @@ namespace CesiumLoader.SDK.Testing
                     Feed(MergePayload(new BattleUseCardS2C(), payload)); return true;
                 case GameCommands.BattleThrowDice:
                     Feed(MergePayload(new BattleThrowDiceS2C(), payload)); return true;
+                case GameCommands.BattleChoice:
+                    Feed(MergePayload(new BattleChoiceS2C(), payload)); return true;
                 case GameCommands.UseEffectCard:
                     Feed(MergePayload(new UseEffectCardS2C(), payload)); return true;
                 case GameCommands.ThrowDiceResult:

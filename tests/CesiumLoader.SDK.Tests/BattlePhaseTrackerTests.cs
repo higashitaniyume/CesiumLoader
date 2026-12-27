@@ -156,12 +156,42 @@ namespace CesiumLoader.SDK.Tests
         public void Reset_ClearsEverything()
         {
             var tracker = NewBattle(point: 3);
+            tracker.ObserveDefenderChoice(Defender, 4, dodge: true);
 
             tracker.Reset();
 
             Assert.Equal(BattlePhase.None, tracker.Phase);
             Assert.False(tracker.AttackerHasRolled);
             Assert.Equal(-1, tracker.AttackerPoint);
+            Assert.False(tracker.DefenderHasChosen);
+            Assert.Equal(-1, tracker.DefenderPoint);
+            Assert.False(tracker.DefenderDodged);
+        }
+
+        [Fact]
+        public void DefenderChoice_TracksDefendAndDodgeAndResetsOnNextBattle()
+        {
+            var tracker = NewBattle();
+            tracker.ObserveAttackerDice(Attacker, 5);
+
+            Assert.True(tracker.ObserveDefenderChoice(Defender, 0, dodge: false));
+            Assert.True(tracker.DefenderHasChosen);
+            Assert.Equal(0, tracker.DefenderPoint);
+            Assert.False(tracker.DefenderDodged);
+
+            // 非守方或无战斗时忽略
+            Assert.False(tracker.ObserveDefenderChoice(Attacker, 4, dodge: true));
+
+            // 战斗结束保留守方骰点
+            tracker.ObserveBattle(BattleId, Attacker, Defender, isEnd: true, attackerPoint: 5, defenderPoint: 0, defenderDodge: false);
+            Assert.Equal(BattlePhase.Ended, tracker.Phase);
+            Assert.Equal(0, tracker.DefenderPoint);
+
+            // 反击换边视为新战斗，重置守方状态
+            tracker.ObserveBattle(BattleId, Defender, Attacker, isEnd: false, attackerPoint: 0);
+            Assert.False(tracker.DefenderHasChosen);
+            Assert.Equal(-1, tracker.DefenderPoint);
+            Assert.False(tracker.DefenderDodged);
         }
     }
 }

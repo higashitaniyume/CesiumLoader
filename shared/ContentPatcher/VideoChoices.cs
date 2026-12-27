@@ -17,6 +17,12 @@ namespace CesiumLoader.ContentPatcher
         }
     }
 
+    internal enum VideoDiceSource
+    {
+        Attacker = 0,
+        Defender = 1
+    }
+
     internal sealed class VideoChoices
     {
         private sealed class ResolvedVariant
@@ -25,18 +31,24 @@ namespace CesiumLoader.ContentPatcher
             public string VoicePath;
             public float VolumeOverride;
             public double Weight;
+            public int? MinDice;
+            public int? MaxDice;
+            public VideoDiceSource DiceSource;
+            public bool HasDiceCondition => MinDice.HasValue || MaxDice.HasValue;
         }
 
         private readonly List<ResolvedVariant> _variants = new List<ResolvedVariant>();
         private readonly List<string> _videos = new List<string>();
         private readonly List<string> _voices = new List<string>();
-        private double _totalWeight;
+        private string _fallbackVideoPath;
 
         internal bool HasVariants => _variants.Count > 0;
+        internal bool HasDiceConditions { get; private set; }
 
         internal VideoChoices(string path)
         {
             _videos.Add(path);
+            _fallbackVideoPath = path;
         }
 
         private VideoChoices() { }
@@ -61,6 +73,7 @@ namespace CesiumLoader.ContentPatcher
             if (hasVariants)
             {
                 string fallbackVideo = TryResolveFallbackVideo(entry, source, ctx, resolvedFromFile, packLabel, warnings: null);
+                result._fallbackVideoPath = fallbackVideo;
                 ResolveVariants(entry.Variants, result, fallbackVideo, source, ctx, packLabel, warnings);
                 if (result._variants.Count > 0)
                     return result;
@@ -74,6 +87,7 @@ namespace CesiumLoader.ContentPatcher
                 string fallback = TryResolveFallbackVideo(entry, source, ctx, resolvedFromFile, packLabel, warnings);
                 if (string.IsNullOrEmpty(fallback)) return null;
                 result._videos.Add(fallback);
+                result._fallbackVideoPath = fallback;
             }
             return result;
         }
@@ -92,6 +106,32 @@ namespace CesiumLoader.ContentPatcher
             {
                 var v = variants[i];
                 if (v == null) continue;
+
+                if (v.MinDice.HasValue && v.MinDice.Value < 0)
+                {
+                    warnings?.Add($"[{packLabel}] Video 规则 Variants[{i}].MinDice 不能小于 0，已跳过: {v.MinDice.Value}");
+                    continue;
+                }
+                if (v.MaxDice.HasValue && v.MaxDice.Value < 0)
+                {
+                    warnings?.Add($"[{packLabel}] Video 规则 Variants[{i}].MaxDice 不能小于 0，已跳过: {v.MaxDice.Value}");
+                    continue;
+                }
+                if (v.MinDice.HasValue && v.MaxDice.HasValue && v.MinDice.Value > v.MaxDice.Value)
+                {
+                    warnings?.Add($"[{packLabel}] Video 规则 Variants[{i}] 的 MinDice({v.MinDice.Value}) 大于 MaxDice({v.MaxDice.Value})，已跳过");
+                    continue;
+                }
+
+                VideoDiceSource diceSource = VideoDiceSource.Attacker;
+                string rawSource = ContentConditionEvaluator.ResolveTokens(v.DiceSource ?? "", ctx).Trim();
+                if (rawSource.Length > 0)
+                {
+                    if (string.Equals(rawSource, "Defender", StringComparison.OrdinalIgnoreCase))
+                        diceSource = VideoDiceSource.Defender;
+                    else if (!string.Equals(rawSource, "Attacker", StringComparison.OrdinalIgnoreCase))
+                        warnings?.Add($"[{packLabel}] Video 规则 Variants[{i}].DiceSource 无法识别（已回退 Attacker）: {rawSource}");
+                }
 
                 string videoPath = null;
                 string rawVideo = ContentConditionEvaluator.ResolveTokens(v.Video ?? "", ctx).Trim();
@@ -138,14 +178,19 @@ namespace CesiumLoader.ContentPatcher
                 double weight = (!float.IsNaN(v.Weight) && !float.IsInfinity(v.Weight) && v.Weight > 0f) ? v.Weight : 1.0;
                 float vol = (!float.IsNaN(v.Volume) && !float.IsInfinity(v.Volume) && v.Volume > 0f) ? v.Volume : 0f;
 
-                output._variants.Add(new ResolvedVariant
+                var resolved = new ResolvedVariant
                 {
                     VideoPath = videoPath,
                     VoicePath = voicePath,
                     VolumeOverride = vol,
-                    Weight = weight
-                });
-                output._totalWeight += weight;
+                    Weight = weight,
+                    MinDice = v.MinDice,
+                    MaxDice = v.MaxDice,
+                    DiceSource = diceSource
+                };
+                if (resolved.HasDiceCondition)
+                    output.HasDiceConditions = true;
+                output._variants.Add(resolved);
             }
         }
 
@@ -226,36 +271,95 @@ namespace CesiumLoader.ContentPatcher
 
         internal VideoSelection Pick(Random rng)
         {
+            return Pick(rng, attackerDice: -1, defenderDice: -1);
+        }
+
+        internal VideoSelection Pick(Random rng, int attackerDice, int defenderDice = -1)
+        {
             if (_variants.Count > 0)
             {
-                ResolvedVariant chosen = PickVariant(rng);
+                if (HasDiceConditions)
+                {
+                    // 1) 优先从带骰点条件且命中当前骰点的变体按权重抽取
+                    var conditional = PickWeightedVariant(rng, attackerDice, defenderDice, mode: 0);
+                    if (conditional != null)
+                        return new VideoSelection(conditional.VideoPath, conditional.VoicePath, conditional.VolumeOverride);
+
+                    // 2) 未命中带条件变体时，回退到无骰点条件的通用变体
+                    var unconditional = PickWeightedVariant(rng, attackerDice, defenderDice, mode: 1);
+                    if (unconditional != null)
+                        return new VideoSelection(unconditional.VideoPath, unconditional.VoicePath, unconditional.VolumeOverride);
+
+                    // 3) 全部变体均带条件且未命中（如仅配了 1~2 与 4~6 但骰出 3）：回退到规则级 FromFile
+                    if (!string.IsNullOrEmpty(_fallbackVideoPath))
+                        return new VideoSelection(_fallbackVideoPath, null, 0f);
+                }
+
+                ResolvedVariant chosen = PickWeightedVariant(rng, attackerDice, defenderDice, mode: 2);
                 return new VideoSelection(chosen.VideoPath, chosen.VoicePath, chosen.VolumeOverride);
             }
             return new VideoSelection(PickVideo(rng), PickVoice(rng), 0f);
         }
 
-        private ResolvedVariant PickVariant(Random rng)
+        /// <summary>
+        /// mode 0 = 仅匹配带骰点条件且命中的变体；
+        /// mode 1 = 仅匹配无骰点条件的变体；
+        /// mode 2 = 全量变体。
+        /// </summary>
+        private ResolvedVariant PickWeightedVariant(Random rng, int attackerDice, int defenderDice, int mode)
         {
-            if (_variants.Count == 1) return _variants[0];
-            double roll = rng.NextDouble() * _totalWeight;
-            double acc = 0.0;
+            double totalWeight = 0.0;
+            int count = 0;
+            ResolvedVariant single = null;
+
             for (int i = 0; i < _variants.Count; i++)
             {
-                acc += _variants[i].Weight;
-                if (roll < acc) return _variants[i];
+                var v = _variants[i];
+                if (!MatchesVariantMode(v, attackerDice, defenderDice, mode)) continue;
+                totalWeight += v.Weight;
+                count++;
+                single = v;
             }
-            return _variants[_variants.Count - 1];
+
+            if (count == 0) return null;
+            if (count == 1) return single;
+
+            double roll = rng.NextDouble() * totalWeight;
+            double acc = 0.0;
+            ResolvedVariant last = single;
+            for (int i = 0; i < _variants.Count; i++)
+            {
+                var v = _variants[i];
+                if (!MatchesVariantMode(v, attackerDice, defenderDice, mode)) continue;
+                last = v;
+                acc += v.Weight;
+                if (roll < acc) return v;
+            }
+            return last;
+        }
+
+        private static bool MatchesVariantMode(ResolvedVariant v, int attackerDice, int defenderDice, int mode)
+        {
+            if (mode == 2) return true;
+            if (mode == 1) return !v.HasDiceCondition;
+            if (!v.HasDiceCondition) return false;
+
+            int dice = v.DiceSource == VideoDiceSource.Defender ? defenderDice : attackerDice;
+            if (dice < 0) return false;
+            if (v.MinDice.HasValue && dice < v.MinDice.Value) return false;
+            if (v.MaxDice.HasValue && dice > v.MaxDice.Value) return false;
+            return true;
         }
 
         internal string PickVideo(Random rng)
         {
-            if (_variants.Count > 0) return PickVariant(rng).VideoPath;
+            if (_variants.Count > 0) return Pick(rng).VideoPath;
             return _videos.Count == 1 ? _videos[0] : _videos[rng.Next(_videos.Count)];
         }
 
         internal string PickVoice(Random rng)
         {
-            if (_variants.Count > 0) return PickVariant(rng).VoicePath;
+            if (_variants.Count > 0) return Pick(rng).VoicePath;
             return _voices.Count == 0 ? null : _voices[rng.Next(_voices.Count)];
         }
     }

@@ -103,28 +103,33 @@ BGM_Map_Phase.Phase4=final.mp3
 
 ---
 
-## 视频变体、随机播放与技能全屏
+## 视频变体、按骰点分流与技能/战斗全屏
 
 ### 推荐：画面与语音成对变体（`Variants`）
 
-当同一技能有两套或更多演出，且希望**画面与对应台词成对播放**（避免串台）时，使用 `Variants`：
+当同一技能或战斗攻击有两套及以上演出，且希望**画面与对应台词成对播放**（或按战斗骰点分流轻斩/重斩）时，使用 `Variants`：
 
 ```json
 {
   "Action": "Load",
-  "Target": "Video:VSkill_Hero101",
-  "FromFile": "videos/a.usm",
+  "Target": "Video:VFight_114_02",
+  "FromFile": "videos/normal.usm",
   "FullScreen": true,
   "Volume": 1.0,
   "Variants": [
-    { "Video": "videos/a.usm", "Voice": "audio/line_a.wav", "Weight": 2 },
-    { "Video": "videos/b.usm", "Voice": "audio/line_b.mp3", "Volume": 0.85, "Weight": 1 }
+    { "Video": "videos/light.usm", "Voice": "audio/light.wav", "MaxDice": 2, "Weight": 1 },
+    { "Video": "videos/heavy_a.usm", "Voice": "audio/heavy_a.wav", "MinDice": 4, "Weight": 2 },
+    { "Video": "videos/heavy_b.usm", "Voice": "audio/heavy_b.mp3", "MinDice": 4, "Volume": 0.85, "Weight": 1 }
   ]
 }
 ```
 
-- `Variants` 中每一项的 `Video` 接受 `.usm`（省略时回退到规则的 `FromFile`）；`Voice` 可选，接受 `.wav` / `.mp3`；`Weight` 可选（默认 `1`，按权重抽取）；`Volume` 可选（大于 `0` 时覆盖规则级 `Volume`）。
-- 存在至少一条有效 `Variants` 时优先按 `Variants` 成对抽取；若全部条目无效，自动回退到 `RandomVideos` / `RandomVoices` / `FromFile`。
+- `Variants` 每项支持：
+  - `Video`（`.usm`，省略时回退规则级 `FromFile`）、`Voice`（可选，`.wav` / `.mp3`）、`Weight`（可选，默认 `1`）、`Volume`（可选，大于 `0` 时覆盖规则级 `Volume`）；
+  - `MinDice` / `MaxDice`（可选，闭区间，支持含 `0` 点在内的战斗骰点）：仅在处于战斗中且点数落在区间内时命中；
+  - `DiceSource`（可选，`"Attacker"` [默认] 或 `"Defender"`）：指定按攻方骰点还是守方骰点分流。
+- 抽取优先级：优先从**带骰点条件且命中**的变体按 `Weight` 抽取；若未命中（例如仅配置了 `1~2` 与 `4~6` 但骰出 `3`，或处于大厅预览/非战斗状态），依次回退到无骰点条件的变体 → 规则级 `FromFile`。
+- 若全部 `Variants` 条目均无效，自动回退到 `RandomVideos` / `RandomVoices` / `FromFile`。
 
 ### 独立随机播放（`RandomVideos` / `RandomVoices`）
 
@@ -143,7 +148,7 @@ BGM_Map_Phase.Phase4=final.mp3
 
 - `RandomVideos` 仅接受 `.usm`，列表为空或无可用文件时回退到 `FromFile`。建议保留 `FromFile` 以兼容旧版。
 - 附加语音（`Variants[].Voice` / `RandomVoices`）通过独占 `Voice` 通道播放（Windows / Android 均会打断上一句自定义语音），联动游戏主音量与语音音量。游戏原有语音和视频内置音轨不会自动静音，如需屏蔽原语音，请为对应的 `Audio:` 事件单独配置空的 `FromFile`。
-- `FullScreen` 默认关闭，仅对 `VSkill_` 技能窗口生效。开启后按 16∶9 居中铺满，其他屏幕比例会裁切边缘。窗口离场、切场或切换技能后按当前窗口尺寸恢复原布局。
+- `FullScreen` 默认关闭，支持 `VSkill_*`（技能窗口 `loader_Character`）与 `VFight_*`（战斗视频 `loader_FightShow`、3D 背景/特效视频 `BattleFullScreenQuad` 与 `BattleCustomVideoQuad`）。开启后按视口居中铺满（保持原版前景/背景层级），离场、切场或播完后自动恢复原布局。
 
 ---
 
@@ -186,6 +191,29 @@ BGM_Map_Phase.Phase4=final.mp3
 
 - **按动作独立缩放**：每条 `CharacterAnim:` 规则均可单独设置 `Scale`（默认 `1.0`）与 `PixelsPerUnit`（默认 `100`），切片时按 `PixelsPerUnit / Scale` 生成精灵（例如棋盘 `Idle`/`Walk` 微调比例对标原版身高，战斗动作保持 `1.0`）。
 - **三种来源**：支持 `AtlasFile` + `AtlasData`（兼容单页与多页 JSON 图集）、`AtlasFile` + `Cols`/`Rows` 网格切片，以及 `Frames` 散帧列表。
+- **战斗阶段动作覆写（`TriggerPhase`）**：可在 `CharacterAnim:` 规则上附加 `TriggerPhase`，在攻方投骰或守方接招/防御期间立刻播一遍自定义起手或格挡动作，播完或原版切离 `Fight-idle-*` 时自动交回原版动作状态机：
+
+```json
+{
+  "Action": "Load",
+  "Target": "CharacterAnim:114/Fight-draw",
+  "AtlasFile": "anims/draw.png",
+  "AtlasData": "anims/draw.atlas.json",
+  "TriggerPhase": "AttackerRolled",
+  "BattleRole": "Attacker",
+  "Fps": 30,
+  "Loop": false,
+  "HoldAfter": false
+}
+```
+
+  - `TriggerPhase` 可选值：
+    - `AttackerRolled`：攻方投出战斗骰子时触发（默认 `BattleRole` 为 `Attacker`；显式设为 `"Defender"` 时，可在敌方出骰瞬间让守方立刻切持刀格挡/戒备）；
+    - `DefenderDefend`（别名 `DefenderGuard` / `DefenderBlock`）：守方选择防御时触发（默认 `Defender`）；
+    - `DefenderDodge`（别名 `DefenderEvade`）：守方选择闪避时触发（默认 `Defender`）；
+    - `DefenderChosen`：守方选防御或闪避时通配触发（同阶段下精确规则优先于通配规则）。
+  - `HoldAfter`（默认 `false`）：`Loop: false` 播完一遍后是否停留在尾帧直到原版切离 `Fight-idle-*`（冲锋、攻击、受击、闪避或战斗结束时均立即交回原版）。
+  - 可选 `MinDice` / `MaxDice`（闭区间，含 `0` 点）：按本次触发骰点进一步分流动作；命中带骰点条件规则时优先于同阶段无条件规则。
 - **性能与防闪现**：默认关闭主线程 DXT5 压缩、启用选人/进图分帧预热，并在进入对局首帧通过 `onBeforeRender` 即时捕获新生成的棋盘小人，消除开局首帧闪现原皮。
 
 ---

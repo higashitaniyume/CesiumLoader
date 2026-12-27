@@ -220,5 +220,111 @@ namespace ContentPatcherMod.Tests
             }
             finally { Directory.Delete(dir, true); }
         }
+
+        [Fact]
+        public void DiceConditionVariants_RouteByDiceWithWeightsAndFallbackToFromFile()
+        {
+            string dir = Directory.CreateTempSubdirectory().FullName;
+            try
+            {
+                using var src = new DirectoryContentPackSource(dir);
+                foreach (var file in new[] { "normal.usm", "light.usm", "heavy1.usm", "heavy2.usm", "light.wav", "heavy1.wav", "heavy2.mp3" })
+                    File.WriteAllText(Path.Combine(dir, file), "");
+
+                var doc = CesiumJson.Deserialize<ContentPatchDocument>("""
+                {"Changes":[{"Action":"Load","Target":"Video:VFight_114_02","FromFile":"normal.usm","FullScreen":true,
+                 "Variants":[
+                   {"Video":"light.usm","Voice":"light.wav","MaxDice":2,"Weight":1},
+                   {"Video":"heavy1.usm","Voice":"heavy1.wav","MinDice":4,"Weight":3},
+                   {"Video":"heavy2.usm","Voice":"heavy2.mp3","MinDice":4,"Weight":1}
+                 ]}]}
+                """);
+                var pack = new LoadedContentPack { Source = src, Document = doc, Manifest = new ContentPackManifest { Id = "slash" } };
+                var warnings = new List<string>();
+                var plan = ContentPackPlanner.BuildPlan(new[] { pack }, new ContentTokenContext(), null, warnings);
+
+                Assert.Empty(warnings);
+                var choices = plan[0].Choices;
+                Assert.NotNull(choices);
+                Assert.True(choices.HasVariants);
+                Assert.True(choices.HasDiceConditions);
+
+                var rng = new Random(99);
+                // 低点 1~2 -> 轻斩 + 轻斩语音
+                for (int d = 1; d <= 2; d++)
+                {
+                    var sel = choices.Pick(rng, attackerDice: d);
+                    Assert.Equal("light.usm", Path.GetFileName(sel.VideoPath));
+                    Assert.Equal("light.wav", Path.GetFileName(sel.VoicePath));
+                }
+
+                // 高点 4~6 -> 重斩两套按权重抽且画面与语音严格成对
+                int h1 = 0, h2 = 0;
+                for (int i = 0; i < 300; i++)
+                {
+                    var sel = choices.Pick(rng, attackerDice: 4 + (i % 3));
+                    string v = Path.GetFileName(sel.VideoPath);
+                    string s = Path.GetFileName(sel.VoicePath);
+                    if (v == "heavy1.usm") { Assert.Equal("heavy1.wav", s); h1++; }
+                    else { Assert.Equal("heavy2.usm", v); Assert.Equal("heavy2.mp3", s); h2++; }
+                }
+                Assert.True(h1 > h2 * 2, $"Expected heavy1 > 2*heavy2, got {h1} vs {h2}");
+                Assert.True(h2 > 30);
+
+                // 未覆盖点数 3 与非战斗(-1) -> 回退到规则级 FromFile，无变体语音
+                var mid = choices.Pick(rng, attackerDice: 3);
+                Assert.Equal("normal.usm", Path.GetFileName(mid.VideoPath));
+                Assert.Null(mid.VoicePath);
+
+                var unknown = choices.Pick(rng, attackerDice: -1);
+                Assert.Equal("normal.usm", Path.GetFileName(unknown.VideoPath));
+                Assert.Null(unknown.VoicePath);
+            }
+            finally { Directory.Delete(dir, true); }
+        }
+
+        [Fact]
+        public void DiceConditionVariants_SupportZeroDiceDefenderSourceUnconditionalFallbackAndWarnings()
+        {
+            string dir = Directory.CreateTempSubdirectory().FullName;
+            try
+            {
+                using var src = new DirectoryContentPackSource(dir);
+                foreach (var file in new[] { "base.usm", "zero.usm", "def_high.usm", "fallback.usm", "fallback.wav" })
+                    File.WriteAllText(Path.Combine(dir, file), "");
+
+                var doc = CesiumJson.Deserialize<ContentPatchDocument>("""
+                {"Changes":[{"Action":"Load","Target":"Video:VFight_101_02","FromFile":"base.usm",
+                 "Variants":[
+                   {"Video":"zero.usm","MinDice":0,"MaxDice":0},
+                   {"Video":"def_high.usm","MinDice":5,"DiceSource":"Defender"},
+                   {"Video":"fallback.usm","Voice":"fallback.wav"},
+                   {"Video":"base.usm","MinDice":5,"MaxDice":2},
+                   {"Video":"base.usm","MinDice":-1}
+                 ]}]}
+                """);
+                var pack = new LoadedContentPack { Source = src, Document = doc, Manifest = new ContentPackManifest { Id = "dice" } };
+                var warnings = new List<string>();
+                var plan = ContentPackPlanner.BuildPlan(new[] { pack }, new ContentTokenContext(), null, warnings);
+
+                Assert.Contains(warnings, w => w.Contains("MinDice(5) 大于 MaxDice(2)"));
+                Assert.Contains(warnings, w => w.Contains("MinDice 不能小于 0"));
+
+                var choices = plan[0].Choices;
+                var rng = new Random(7);
+
+                // 0 点是有效点数（摩西破绽等场景）
+                Assert.Equal("zero.usm", Path.GetFileName(choices.Pick(rng, attackerDice: 0, defenderDice: 2).VideoPath));
+                // 守方高骰点分流
+                Assert.Equal("def_high.usm", Path.GetFileName(choices.Pick(rng, attackerDice: 3, defenderDice: 6).VideoPath));
+                // 带条件项均未命中时，优先回退到无条件变体（带其语音），而非直接退回 FromFile
+                var fb = choices.Pick(rng, attackerDice: 3, defenderDice: 2);
+                Assert.Equal("fallback.usm", Path.GetFileName(fb.VideoPath));
+                Assert.Equal("fallback.wav", Path.GetFileName(fb.VoicePath));
+                // 未知骰点 (-1) 不误命中 MinDice=0/MaxDice=0
+                Assert.Equal("fallback.usm", Path.GetFileName(choices.Pick(rng, attackerDice: -1, defenderDice: -1).VideoPath));
+            }
+            finally { Directory.Delete(dir, true); }
+        }
     }
 }

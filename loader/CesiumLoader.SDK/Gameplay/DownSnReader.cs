@@ -32,6 +32,8 @@ namespace CesiumLoader.SDK.Gameplay
         public const int BattleUseCard = 5036;
         /// <summary>5038 战斗投骰(<c>BattleThrowDiceS2C</c>)。</summary>
         public const int BattleThrowDice = 5038;
+        /// <summary>5040 战斗守方选择/投骰(<c>BattleChoiceS2C</c>)。</summary>
+        public const int BattleChoice = 5040;
         /// <summary>5044 再走一次(<c>MoveAgainS2C</c>)。</summary>
         public const int MoveAgain = 5044;
         /// <summary>5050 掷星币(<c>RollGoldS2C</c>)。</summary>

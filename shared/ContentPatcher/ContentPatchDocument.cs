@@ -31,6 +31,12 @@ namespace CesiumLoader.ContentPatcher
         public string Voice { get; set; } = "";
         public float Volume { get; set; }
         public float Weight { get; set; } = 1f;
+        /// <summary>可选战斗骰点下限（闭区间，含 0 点）。</summary>
+        public int? MinDice { get; set; }
+        /// <summary>可选战斗骰点上限（闭区间，含 0 点）。</summary>
+        public int? MaxDice { get; set; }
+        /// <summary>可选骰点来源：Attacker（默认）| Defender。</summary>
+        public string DiceSource { get; set; } = "";
     }
 
     public sealed class ContentPatchEntry
@@ -46,7 +52,7 @@ namespace CesiumLoader.ContentPatcher
         public string Target { get; set; } = "";
         public string FromFile { get; set; } = "";
 
-        // Center and cover the viewport with a 16:9 skill cut-in.
+        // Center and cover the viewport with a 16:9 skill/fight cut-in.
         public bool FullScreen { get; set; }
 
         // Paired video + voice variants (takes precedence over RandomVideos/RandomVoices when valid).
@@ -96,6 +102,16 @@ namespace CesiumLoader.ContentPatcher
         public float PixelsPerUnit { get; set; } = 100f;
         public float Scale { get; set; } = 1f;
         public bool UseOriginalSpriteLayout { get; set; } = true;
+        /// <summary>可选战斗阶段触发：AttackerRolled | DefenderChosen | DefenderDefend | DefenderDodge。</summary>
+        public string TriggerPhase { get; set; } = "";
+        /// <summary>可选战斗阵营限定：Attacker | Defender（留空按 TriggerPhase 自动推导）。</summary>
+        public string BattleRole { get; set; } = "";
+        /// <summary>非循环阶段覆写动作播完后是否停留尾帧，直到原版离开 Fight-idle-*（默认 false，播完即交回原版）。</summary>
+        public bool HoldAfter { get; set; }
+        /// <summary>可选战斗骰点下限（闭区间，含 0 点），用于按骰点分流阶段动作。</summary>
+        public int? MinDice { get; set; }
+        /// <summary>可选战斗骰点上限（闭区间，含 0 点），用于按骰点分流阶段动作。</summary>
+        public int? MaxDice { get; set; }
 
         // 视频卡面参数
         public bool FullCard { get; set; }

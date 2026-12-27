@@ -92,6 +92,8 @@ namespace CesiumLoader.SDK.Gameplay
         public static event Action<Battle> BattleUpdate;
         /// <summary>战斗攻击骰子: (playerId, 点数)。</summary>
         public static event Action<long, int> BattleDice;
+        /// <summary>战斗防守方选择与投骰: (playerId, 点数, 是否闪避, 是否有反击)。</summary>
+        public static event Action<long, int, bool, bool> BattleChoice;
         /// <summary>
         /// 战斗子阶段变化: (battle, phase)。
         ///
@@ -233,7 +235,7 @@ namespace CesiumLoader.SDK.Gameplay
         public static event Action<RawActionEvent> RawAction;
 
         /// <summary>已定义的事件数量(静态常量, 含 <see cref="RawAction"/>)。</summary>
-        public static int EventCount => 33;
+        public static int EventCount => 34;
 
         /// <summary>当前战斗的子阶段(由战斗快照与投骰广播的先后顺序推导)。</summary>
         public static BattlePhase CurrentBattlePhase => _battlePhase.Phase;
@@ -249,6 +251,15 @@ namespace CesiumLoader.SDK.Gameplay
         /// 战斗结束后保留该场骰点, 直到下一场战斗开始。
         /// </summary>
         public static int AttackerPoint => _battlePhase.AttackerPoint;
+
+        /// <summary>当前战斗的守方是否已完成防御/闪避选择。</summary>
+        public static bool DefenderHasChosen => _battlePhase.DefenderHasChosen;
+
+        /// <summary>当前战斗守方的骰点: 尚未选择/投骰时为 -1, 已投骰时为 0..6(0 是有效点数)。</summary>
+        public static int DefenderPoint => _battlePhase.DefenderPoint;
+
+        /// <summary>当前战斗守方是否选择了闪避。</summary>
+        public static bool DefenderDodged => _battlePhase.DefenderDodged;
 
         // ---------- 查询 ----------
 
@@ -453,6 +464,8 @@ namespace CesiumLoader.SDK.Gameplay
             new HookSlot<Core.Net.BattleS2CRPC.OnBattleS2CServerDelegate>();
         private static readonly HookSlot<Core.Net.BattleThrowDiceS2CRPC.OnBattleThrowDiceS2CServerDelegate> _battleDiceHook =
             new HookSlot<Core.Net.BattleThrowDiceS2CRPC.OnBattleThrowDiceS2CServerDelegate>();
+        private static readonly HookSlot<Core.Net.BattleChoiceS2CRPC.OnBattleChoiceS2CServerDelegate> _battleChoiceHook =
+            new HookSlot<Core.Net.BattleChoiceS2CRPC.OnBattleChoiceS2CServerDelegate>();
         private static readonly HookSlot<Core.Net.MoveS2CRPC.OnMoveS2CServerDelegate> _moveHook =
             new HookSlot<Core.Net.MoveS2CRPC.OnMoveS2CServerDelegate>();
         private static readonly HookSlot<Core.Net.PVEShopBuyS2CRPC.OnPVEShopBuyS2CServerDelegate> _pveShopHook =
@@ -515,6 +528,7 @@ namespace CesiumLoader.SDK.Gameplay
                 HookBattle(net);
                 HookHeroAttr(net);
                 HookBattleDice(net);
+                HookBattleChoice(net);
                 HookMove(net);
                 HookPveShopBuy(net);
                 HookPvpShopBuy(net);
@@ -804,6 +818,27 @@ namespace CesiumLoader.SDK.Gameplay
             rpc.OnBattleThrowDiceS2CServerCallBackAsync = wrapped;
             _battleDiceHook.Installed(wrapped);
             SdkLog.Write("EVENTS", "[挂钩] BattleThrowDiceS2C");
+        }
+
+        private static void HookBattleChoice(Core.Net.RPCMsgManager net)
+        {
+            var rpc = net.BattleChoiceS2C;
+            if (rpc == null) return;
+
+            bool needed = BattleChoice != null;
+            if (!_battleChoiceHook.Prepare(needed, rpc, rpc.OnBattleChoiceS2CServerCallBackAsync,
+                    o => rpc.OnBattleChoiceS2CServerCallBackAsync = o)) return;
+
+            var original = _battleChoiceHook.Original;
+            Core.Net.BattleChoiceS2CRPC.OnBattleChoiceS2CServerDelegate wrapped = (model, errId, isDispatch) =>
+            {
+                ModCallbackGuard.Run("EVENTS/" + nameof(OnBattleChoice), () => OnBattleChoice(model, errId, isDispatch));
+                if (original != null) return original(model, errId, isDispatch);
+                return UniTask.CompletedTask;
+            };
+            rpc.OnBattleChoiceS2CServerCallBackAsync = wrapped;
+            _battleChoiceHook.Installed(wrapped);
+            SdkLog.Write("EVENTS", "[挂钩] BattleChoiceS2C");
         }
 
         private static void HookMove(Core.Net.RPCMsgManager net)
@@ -1292,6 +1327,16 @@ namespace CesiumLoader.SDK.Gameplay
             }
         }
 
+        private static void Emit<T1, T2, T3, T4>(Action<T1, T2, T3, T4> handler, T1 a, T2 b, T3 c, T4 d)
+        {
+            if (handler == null) return;
+            var list = handler.GetInvocationList();
+            for (int i = 0; i < list.Length; i++)
+            {
+                try { ((Action<T1, T2, T3, T4>)list[i])(a, b, c, d); } catch { }
+            }
+        }
+
         private static void OnBattleUseCard(BattleUseCardS2C model, int errId, bool isDispatch)
         {
             if (model == null || errId != 0) return;
@@ -1428,7 +1473,8 @@ namespace CesiumLoader.SDK.Gameplay
 
             BattlePhase before = _battlePhase.Phase;
             bool newBattle = _battlePhase.ObserveBattle(
-                b.BattleId, b.Attacker.PlayerId, b.Defender.PlayerId, b.IsEnd, b.Attacker.Point);
+                b.BattleId, b.Attacker.PlayerId, b.Defender.PlayerId, b.IsEnd,
+                b.Attacker.Point, b.Defender.Point, b.Defender.Dodge);
             if (newBattle) _lastBattleKey = null;   // 新战斗即使数值相同也必须重新通知
             _currentBattle = b.IsEnd ? null : b;
 
@@ -1450,6 +1496,14 @@ namespace CesiumLoader.SDK.Gameplay
                 if (_currentBattle != null) _lastBattleKey = BattleKey(_currentBattle);
                 RaiseBattlePhaseChanged(_currentBattle);
             }
+        }
+
+        private static void OnBattleChoice(BattleChoiceS2C model, int errId, bool isDispatch)
+        {
+            if (model == null || errId != 0) return;
+
+            _battlePhase.ObserveDefenderChoice(model.PlayerId, model.Val, model.Dodge);
+            Emit(BattleChoice, model.PlayerId, model.Val, model.Dodge, model.ExistFightBack);
         }
 
         /// <summary>
@@ -1776,6 +1830,11 @@ namespace CesiumLoader.SDK.Gameplay
         internal static void DispatchBattleDiceForTesting(BattleThrowDiceS2C model, int errId = 0)
         {
             OnBattleDice(model, errId, false);
+        }
+
+        internal static void DispatchBattleChoiceForTesting(BattleChoiceS2C model, int errId = 0)
+        {
+            OnBattleChoice(model, errId, false);
         }
 
         internal static void DispatchMoveForTesting(MoveS2C model, int errId = 0)

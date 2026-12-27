@@ -6,15 +6,23 @@ namespace CesiumLoader.ContentPatcher
     {
         internal static void Cover(float width, float height, out float w, out float h)
         {
+            CoverAspect(width, height, 16f / 9f, out w, out h);
+        }
+
+        internal static void CoverAspect(float width, float height, float aspect, out float w, out float h)
+        {
             if (width <= 0f || height <= 0f)
             {
                 w = 0f;
                 h = 0f;
                 return;
             }
-            float scale = Math.Max(width / 16f, height / 9f);
-            w = 16f * scale;
-            h = 9f * scale;
+            float safeAspect = (!float.IsNaN(aspect) && !float.IsInfinity(aspect) && aspect > 0.01f)
+                ? aspect
+                : (16f / 9f);
+            float scaleH = Math.Max(height, width / safeAspect);
+            h = scaleH;
+            w = scaleH * safeAspect;
         }
 
         internal static void ComputeRestoredRect(

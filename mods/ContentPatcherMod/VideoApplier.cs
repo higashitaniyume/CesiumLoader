@@ -52,6 +52,8 @@ namespace ContentPatcherMod
         private IDisposable _subVideo;
         private IDisposable _subCardRender;
         private bool _subscribedHand;
+        private bool _subscribedBattleDice;
+        private bool _hasDiceVariants;
         private long _nextDiscoverTicks;
         private long _nextIdleCheckTicks;
 
@@ -84,6 +86,7 @@ namespace ContentPatcherMod
                     }
                     float voiceVolume = p.Entry != null && p.Entry.Volume > 0f ? p.Entry.Volume : 1.0f;
                     _videoKeyOverrides[key] = new VideoKeyBinding { Choices = choices, VoiceVolume = voiceVolume };
+                    if (choices.HasDiceConditions) _hasDiceVariants = true;
                     if (p.Entry != null && p.Entry.FullScreen) _fullscreen.Add(key);
                     else _fullscreen.Remove(key);
                 }
@@ -119,7 +122,17 @@ namespace ContentPatcherMod
             if (_videoKeyOverrides.Count == 0 && _cardVideoOverrides.Count == 0) return;
 
             if (_videoKeyOverrides.Count > 0)
+            {
                 _subVideo = AssetGateway.AddVideoInterceptor(OnVideoIntercept);
+                if (_hasDiceVariants)
+                {
+                    GameEvents.BattleUpdate += OnBattleUpdateForDice;
+                    GameEvents.BattleDice += OnBattleDiceForVariants;
+                    GameEvents.BattleChoice += OnBattleChoiceForVariants;
+                    _subscribedBattleDice = true;
+                    GameEvents.StartAutoHook();
+                }
+            }
 
             if (_cardVideoOverrides.Count > 0)
             {
@@ -142,14 +155,25 @@ namespace ContentPatcherMod
         private bool OnVideoIntercept(VideoAssetContext ctx)
         {
             if (ctx == null || string.IsNullOrEmpty(ctx.Key)) return false;
-            if (ctx.Key.StartsWith("VSkill_", StringComparison.OrdinalIgnoreCase))
+            bool isSkill = ctx.Key.StartsWith("VSkill_", StringComparison.OrdinalIgnoreCase);
+            bool isFight = !isSkill && ctx.Key.StartsWith("VFight_", StringComparison.OrdinalIgnoreCase);
+            if (isSkill || isFight)
             {
-                try { _skillLayout.Begin(_fullscreen.Contains(ctx.Key)); }
-                catch (Exception ex) { _log.Warn("Skill layout reset: " + ex.Message); }
+                try { _skillLayout.Begin(_fullscreen.Contains(ctx.Key), isFight, ctx.CriPlayer); }
+                catch (Exception ex) { _log.Warn("Video fullscreen layout: " + ex.Message); }
             }
             if (_videoKeyOverrides.TryGetValue(ctx.Key, out VideoKeyBinding binding))
             {
-                var selection = binding.Choices.Pick(_rng);
+                VideoSelection selection;
+                if (binding.Choices.HasDiceConditions)
+                {
+                    ReadCurrentBattleDice(isFight, out int attackerDice, out int defenderDice);
+                    selection = binding.Choices.Pick(_rng, attackerDice, defenderDice);
+                }
+                else
+                {
+                    selection = binding.Choices.Pick(_rng);
+                }
                 ctx.OverrideUsmPath = selection.VideoPath;
                 if (selection.VoicePath != null)
                 {
@@ -165,6 +189,54 @@ namespace ContentPatcherMod
                 return true;
             }
             return false;
+        }
+
+        private static void OnBattleUpdateForDice(Battle battle) { }
+        private static void OnBattleDiceForVariants(long playerId, int point) { }
+        private static void OnBattleChoiceForVariants(long playerId, int point, bool dodge, bool existFightBack) { }
+
+        private static void ReadCurrentBattleDice(bool isFightVideo, out int attackerDice, out int defenderDice)
+        {
+            attackerDice = -1;
+            defenderDice = -1;
+
+            bool inActiveFight = false;
+            BattleFightData fightData = null;
+            try
+            {
+                if (Tools.SimpleSingletonProvider<GameLogicManager>.hasInstance)
+                {
+                    var fight = Tools.SimpleSingletonProvider<GameLogicManager>.inst?.fight;
+                    if (fight != null)
+                    {
+                        inActiveFight = fight.fightStatus;
+                        fightData = fight.battleFightData;
+                    }
+                }
+            }
+            catch { }
+
+            // 仅在战斗台激活期间（含 PK_SHow 播 VFight_*）读取本次战斗骰点，
+            // 避免大厅预览或棋盘放技能时误用上一场战斗残留的骰点。
+            if (!inActiveFight)
+                return;
+
+            attackerDice = GameEvents.AttackerPoint;
+            defenderDice = GameEvents.DefenderPoint;
+
+            if (fightData != null)
+            {
+                if (attackerDice < 0 && fightData.attackerInfo != null)
+                {
+                    int pt = fightData.attackerInfo.Point;
+                    if (pt > 0 || fightData.isEnd) attackerDice = pt;
+                }
+                if (defenderDice < 0 && fightData.defenderInfo != null)
+                {
+                    int pt = fightData.defenderInfo.Point;
+                    if (pt > 0 || fightData.isEnd) defenderDice = pt;
+                }
+            }
         }
 
         private object GetOrLoadVoiceClip(string path)
@@ -354,6 +426,14 @@ namespace ContentPatcherMod
                 GameEvents.HandChanged -= OnHandChanged;
                 _subscribedHand = false;
             }
+            if (_subscribedBattleDice)
+            {
+                GameEvents.BattleUpdate -= OnBattleUpdateForDice;
+                GameEvents.BattleDice -= OnBattleDiceForVariants;
+                GameEvents.BattleChoice -= OnBattleChoiceForVariants;
+                _subscribedBattleDice = false;
+            }
+            _hasDiceVariants = false;
             for (int i = 0; i < _trackedCards.Count; i++)
             {
                 try

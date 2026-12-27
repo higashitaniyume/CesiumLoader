@@ -60,5 +60,19 @@ namespace ContentPatcherMod.Tests
             Assert.True(doc.Changes[0].FullScreen);
             Assert.False(doc.Changes[1].FullScreen);
         }
+
+        [Theory]
+        [InlineData(16f, 9f, 16f / 9f, 16f, 9f)]
+        [InlineData(21f, 9f, 16f / 9f, 21f, 11.8125f)]
+        [InlineData(12f, 9f, 16f / 9f, 16f, 9f)]
+        [InlineData(16f, 9f, 4f / 3f, 16f, 12f)]
+        [InlineData(16f, 9f, 0f, 16f, 9f)]
+        public void CoverAspect_FillsViewportForCustomOrFallbackAspect(
+            float viewW, float viewH, float aspect, float expectedW, float expectedH)
+        {
+            SkillVideoFit.CoverAspect(viewW, viewH, aspect, out float w, out float h);
+            Assert.Equal(expectedW, w, 3);
+            Assert.Equal(expectedH, h, 3);
+        }
     }
 }

@@ -8,6 +8,7 @@ using System.Threading;
 using CesiumLoader.ContentPatcher;
 using CesiumLoader.SDK.Assets;
 using CesiumLoader.SDK.Configuration;
+using CesiumLoader.SDK.Gameplay;
 using CesiumLoader.SDK.Logging;
 using CesiumLoader.SDK.Runtime;
 using Core;
@@ -15,6 +16,7 @@ using Core.Scene;
 using Core.Unit;
 using FairyGUI;
 using GameLogic;
+using party.model;
 using Tools;
 using UI;
 using UnityEngine;
@@ -37,6 +39,11 @@ namespace ContentPatcherMod
             public string ActionName;
             public float Fps;
             public bool Loop;
+            public BattleAnimTriggerPhase TriggerPhase;
+            public BattleAnimRole BattleRole;
+            public bool HoldAfter;
+            public int? MinDice;
+            public int? MaxDice;
             public PlannedPatch Patch;
             public List<Sprite> Sprites;
             public bool Loaded;
@@ -46,6 +53,14 @@ namespace ContentPatcherMod
             public List<AtlasFrame> ParsedAtlasFrames;
             public List<string> PageImages;
             public List<string> RequiredTextureRelPaths;
+        }
+
+        private struct PendingBattleTrigger
+        {
+            public BattleAnimTriggerPhase Phase;
+            public long SourcePlayerId;
+            public int Dice;
+            public int BattleSerial;
         }
 
         private sealed class PrewarmPageTask
@@ -62,6 +77,7 @@ namespace ContentPatcherMod
             public int HeroId;
             public int SkinItemId; // 0 = 通配全部皮肤
             public Dictionary<string, ActionClip> Actions = new Dictionary<string, ActionClip>(StringComparer.OrdinalIgnoreCase);
+            public List<ActionClip> PhaseTriggers;
             public ActionClip FallbackIdle;
             public bool PrewarmQueued;
         }
@@ -80,6 +96,8 @@ namespace ContentPatcherMod
             public HeroAnimBundle Bundle;
             public bool IsBattleActor;
             public bool IsUiActor;
+            public BattleAnimRole CampRole;
+            public long BattlePlayerId;
             public object CachedAnimator;
             public object CachedDirector;
             public Sprite Original;
@@ -87,6 +105,9 @@ namespace ContentPatcherMod
             public string LastParsedAction = "";
             public int LastParsedOrigIdx = -1;
             public ActionClip LastResolvedClip;
+            public ActionClip PhaseOverrideClip;
+            public double PhaseOverrideElapsedSec;
+            public float PhaseOverrideLastTime;
             public Sprite Applied;
             public string CurrentAction = "";
             public double ElapsedSec;
@@ -173,6 +194,22 @@ namespace ContentPatcherMod
         private long _nextMapDiscoverTicks;
         private long _nextUiDiscoverTicks;
 
+        // 战斗阶段动作覆写状态（跨线程事件入队，主线程 StepFrame 消费）
+        private readonly object _battleTriggerLock = new object();
+        private readonly Queue<PendingBattleTrigger> _pendingTriggers = new Queue<PendingBattleTrigger>();
+        private bool _hasPhaseTriggers;
+        private bool _subscribedBattleEvents;
+        private bool _clearBattleOverridesPending;
+        private int _battleSerial;
+        private long _activeBattleId;
+        private long _activeAttackerId;
+        private long _activeDefenderId;
+        private bool _firedAttackerRolled;
+        private bool _firedDefenderChoice;
+        private bool _directorWasActive;
+        private long _directorAttackerId;
+        private long _directorDefenderId;
+
         public CharacterAnimApplier(ModLogger log)
         {
             _log = log;
@@ -191,12 +228,35 @@ namespace ContentPatcherMod
             _compressAtlases = compressCharacterAtlases;
 
             int clipCount = 0;
+            int phaseTriggerCount = 0;
             for (int i = 0; i < plan.Count; i++)
             {
                 var p = plan[i];
                 if (!string.Equals(p.Action, "Load", StringComparison.OrdinalIgnoreCase)) continue;
                 if (!TryParseTarget(p.Target, out int heroId, out int skinId, out string actionName)) continue;
                 if (!HasValidAnimationSource(p)) continue;
+
+                BattleAnimTriggerPhase triggerPhase = BattleAnimTriggerPhase.None;
+                BattleAnimRole battleRole = BattleAnimRole.Auto;
+                bool hasTriggerPhase = !string.IsNullOrWhiteSpace(p.Entry.TriggerPhase);
+                if (hasTriggerPhase)
+                {
+                    if (!BattleAnimTriggerLogic.TryParseTriggerPhase(p.Entry.TriggerPhase, out triggerPhase))
+                    {
+                        _log.Warn($"CharacterAnim 规则 TriggerPhase 无法识别，已跳过 ({p.Target}): {p.Entry.TriggerPhase}");
+                        continue;
+                    }
+                    if (!BattleAnimTriggerLogic.TryParseBattleRole(p.Entry.BattleRole, out battleRole))
+                    {
+                        _log.Warn($"CharacterAnim 规则 BattleRole 无法识别，已按自动阵营处理 ({p.Target}): {p.Entry.BattleRole}");
+                        battleRole = BattleAnimRole.Auto;
+                    }
+                    if (!BattleAnimTriggerLogic.IsValidDiceRange(p.Entry.MinDice, p.Entry.MaxDice))
+                    {
+                        _log.Warn($"CharacterAnim 规则 MinDice/MaxDice 非法，已跳过 ({p.Target}): MinDice={p.Entry.MinDice}, MaxDice={p.Entry.MaxDice}");
+                        continue;
+                    }
+                }
 
                 long key = MakeKey(heroId, skinId);
                 if (!_bundles.TryGetValue(key, out var bundle))
@@ -210,12 +270,29 @@ namespace ContentPatcherMod
                     ActionName = actionName,
                     Fps = p.Entry.Fps > 0f ? p.Entry.Fps : 30f,
                     Loop = p.Entry.Loop,
+                    TriggerPhase = triggerPhase,
+                    BattleRole = battleRole,
+                    HoldAfter = p.Entry.HoldAfter,
+                    MinDice = p.Entry.MinDice,
+                    MaxDice = p.Entry.MaxDice,
                     Patch = p
                 };
-                bundle.Actions[actionName] = clip;
-                clipCount++;
-                if (string.Equals(actionName, "Idle", StringComparison.OrdinalIgnoreCase))
-                    bundle.FallbackIdle = clip;
+
+                if (triggerPhase != BattleAnimTriggerPhase.None)
+                {
+                    if (bundle.PhaseTriggers == null)
+                        bundle.PhaseTriggers = new List<ActionClip>();
+                    bundle.PhaseTriggers.Add(clip);
+                    _hasPhaseTriggers = true;
+                    phaseTriggerCount++;
+                }
+                else
+                {
+                    bundle.Actions[actionName] = clip;
+                    clipCount++;
+                    if (string.Equals(actionName, "Idle", StringComparison.OrdinalIgnoreCase))
+                        bundle.FallbackIdle = clip;
+                }
             }
 
             if (_bundles.Count == 0) return;
@@ -237,13 +314,23 @@ namespace ContentPatcherMod
                 HookBeforeRenderSafe();
             }
 
+            if (_hasPhaseTriggers)
+            {
+                GameEvents.BattleUpdate += OnBattleUpdate;
+                GameEvents.BattlePhaseChanged += OnBattlePhaseChanged;
+                GameEvents.BattleDice += OnBattleDice;
+                GameEvents.BattleChoice += OnBattleChoice;
+                _subscribedBattleEvents = true;
+                GameEvents.StartAutoHook();
+            }
+
             if (IsInBattleScene())
             {
                 _hasEnteredBattle = true;
                 BeginInitialMapActorBurst();
             }
 
-            _log.Info($"CharacterAnimApplier 就绪: {_bundles.Count} 套角色动作包 ({clipCount} 个动作，分帧预热={_prewarmAnims}，DXT5压缩={_compressAtlases}，防闪烁={_fixFlicker})");
+            _log.Info($"CharacterAnimApplier 就绪: {_bundles.Count} 套角色动作包 ({clipCount} 个动作, {phaseTriggerCount} 条战斗阶段覆写，分帧预热={_prewarmAnims}，DXT5压缩={_compressAtlases}，防闪烁={_fixFlicker})");
         }
 
         public void OnSceneChanged(bool unloaded)
@@ -284,6 +371,8 @@ namespace ContentPatcherMod
 
             // 1. PK 战斗小人直读 BattleShowDirector（零 FindObjectsOfType，且进战斗第 0 帧即接管）
             SyncBattleDirectorActors();
+            if (_hasPhaseTriggers)
+                ProcessPendingBattleTriggers();
 
             long nowTicks = DateTime.UtcNow.Ticks;
             if (_awaitingInitialMapActors)
@@ -391,6 +480,57 @@ namespace ContentPatcherMod
                     a.LastParsedOrigIdx = origIdx;
                 }
 
+                // 战斗阶段覆写优先于普通待机动作：
+                // 原版切离 Fight-idle-*（如开始冲锋/攻击/受击/闪避/阵亡）或非循环且未设 HoldAfter 播完后，立刻交回原版动作状态机。
+                var phaseClip = a.PhaseOverrideClip;
+                if (phaseClip != null)
+                {
+                    if (!phaseClip.Loaded)
+                        LoadActionClip(phaseClip);
+
+                    float ovDt = now - a.PhaseOverrideLastTime;
+                    if (ovDt < 0f) ovDt = 0f;
+                    else if (ovDt > 0.5f) ovDt = 0.5f;
+                    if (ovDt > 0f)
+                        a.PhaseOverrideElapsedSec += ovDt * ReadActorRate(a);
+                    a.PhaseOverrideLastTime = now;
+
+                    int ovCount = phaseClip.Sprites?.Count ?? 0;
+                    if (BattleAnimTriggerLogic.ShouldEndPhaseOverride(
+                            a.IsBattleActor,
+                            action,
+                            phaseClip.Loop,
+                            phaseClip.HoldAfter,
+                            ovCount,
+                            phaseClip.Fps,
+                            a.PhaseOverrideElapsedSec))
+                    {
+                        ClearPhaseOverride(a);
+                    }
+                    else
+                    {
+                        int ovIdx = CharacterAnimLogic.ComputeFrameIndex(
+                            ovCount,
+                            phaseClip.Fps,
+                            phaseClip.Loop,
+                            fixFlicker: true,
+                            origIdx: -1,
+                            elapsedSec: a.PhaseOverrideElapsedSec);
+                        if (ovIdx >= 0 && ovIdx < ovCount)
+                        {
+                            Sprite chosenOv = phaseClip.Sprites[ovIdx];
+                            if (chosenOv != null)
+                            {
+                                a.Applied = chosenOv;
+                                if (!ReferenceEquals(current, chosenOv))
+                                    SetRendererSpriteSafe(a.Renderer, chosenOv);
+                            }
+                        }
+                        a.LastOrigIndex = origIdx;
+                        continue;
+                    }
+                }
+
                 bool sameAction = string.Equals(a.CurrentAction, action, StringComparison.OrdinalIgnoreCase);
                 ActionClip clip;
                 if (sameAction && a.LastResolvedClip != null)
@@ -405,8 +545,16 @@ namespace ContentPatcherMod
 
                 if (clip == null)
                 {
-                    if (_fixFlicker && a.Applied != null && !ReferenceEquals(current, a.Applied))
+                    if (a.Bundle == null || a.Bundle.Actions.Count == 0)
+                    {
+                        // 仅配置了战斗阶段覆写而未覆盖常驻动作时，覆写结束应还原回原版精灵
+                        RestoreActor(a);
+                        a.Applied = null;
+                    }
+                    else if (_fixFlicker && a.Applied != null && !ReferenceEquals(current, a.Applied))
+                    {
                         SetRendererSpriteSafe(a.Renderer, a.Applied);
+                    }
                     continue;
                 }
 
@@ -471,18 +619,217 @@ namespace ContentPatcherMod
             try
             {
                 var sceneCtrl = BattleSceneController.inst;
-                if (!IsUnityObjectAlive(sceneCtrl)) return;
+                if (!IsUnityObjectAlive(sceneCtrl))
+                {
+                    OnBattleDirectorInactive();
+                    return;
+                }
                 var director = sceneCtrl.directorManager;
-                if (!IsUnityObjectAlive(director) || !IsGameObjectActiveSafe(director.gameObject)) return;
+                if (!IsUnityObjectAlive(director) || !IsGameObjectActiveSafe(director.gameObject))
+                {
+                    OnBattleDirectorInactive();
+                    return;
+                }
 
-                TrackBattleActor(director.attacker);
-                TrackBattleActor(director.victim);
-                TrackBattleActor(director.ChainAttacker);
+                long dirAtk = director.attackerId;
+                long dirDef = director.defendeId;
+                if (!_directorWasActive || dirAtk != _directorAttackerId || dirDef != _directorDefenderId)
+                {
+                    _directorWasActive = true;
+                    _directorAttackerId = dirAtk;
+                    _directorDefenderId = dirDef;
+                    ClearAllBattlePhaseOverrides();
+                    lock (_battleTriggerLock)
+                    {
+                        if (dirAtk != _activeAttackerId || dirDef != _activeDefenderId)
+                        {
+                            _activeAttackerId = dirAtk;
+                            _activeDefenderId = dirDef;
+                            _firedAttackerRolled = false;
+                            _firedDefenderChoice = false;
+                            _battleSerial++;
+                        }
+                    }
+                }
+
+                TrackBattleActor(director.attacker, BattleAnimRole.Attacker);
+                TrackBattleActor(director.victim, BattleAnimRole.Defender);
+                TrackBattleActor(director.ChainAttacker, BattleAnimRole.Auto);
             }
             catch { }
         }
 
-        private void TrackBattleActor(BattleActor battle)
+        private void OnBattleDirectorInactive()
+        {
+            if (!_directorWasActive) return;
+            _directorWasActive = false;
+            _directorAttackerId = 0;
+            _directorDefenderId = 0;
+            ClearAllBattlePhaseOverrides();
+            lock (_battleTriggerLock)
+            {
+                _activeBattleId = 0;
+                _activeAttackerId = 0;
+                _activeDefenderId = 0;
+                _firedAttackerRolled = false;
+                _firedDefenderChoice = false;
+                _pendingTriggers.Clear();
+                _battleSerial++;
+            }
+        }
+
+        private void ClearAllBattlePhaseOverrides()
+        {
+            for (int i = 0; i < _actors.Count; i++)
+            {
+                var a = _actors[i];
+                if (a.IsBattleActor && a.PhaseOverrideClip != null)
+                    ClearPhaseOverride(a);
+            }
+        }
+
+        private static void ClearPhaseOverride(TrackedActor a)
+        {
+            a.PhaseOverrideClip = null;
+            a.PhaseOverrideElapsedSec = 0;
+            a.CurrentAction = "";
+            a.LastResolvedClip = null;
+        }
+
+        private static BattleAnimTriggerSpec GetClipTriggerSpec(ActionClip clip)
+        {
+            return new BattleAnimTriggerSpec(clip.TriggerPhase, clip.BattleRole, clip.MinDice, clip.MaxDice);
+        }
+
+        private void OnBattleUpdate(Battle b)
+        {
+            if (b == null || b.Attacker == null || b.Defender == null) return;
+            lock (_battleTriggerLock)
+            {
+                bool sameBattle = b.BattleId == _activeBattleId
+                    && b.Attacker.PlayerId == _activeAttackerId
+                    && b.Defender.PlayerId == _activeDefenderId;
+                if (!b.IsEnd && !sameBattle)
+                {
+                    _activeBattleId = b.BattleId;
+                    _activeAttackerId = b.Attacker.PlayerId;
+                    _activeDefenderId = b.Defender.PlayerId;
+                    _firedAttackerRolled = false;
+                    _firedDefenderChoice = false;
+                    _battleSerial++;
+                    _pendingTriggers.Clear();
+                    _clearBattleOverridesPending = true;
+                }
+            }
+        }
+
+        private void OnBattlePhaseChanged(Battle b, BattlePhase phase)
+        {
+            if (phase != BattlePhase.AttackerRolled) return;
+            int dice = GameEvents.AttackerPoint;
+            long atkId = b?.Attacker?.PlayerId ?? 0;
+            lock (_battleTriggerLock)
+            {
+                if (_firedAttackerRolled) return;
+                if (atkId != 0 && _activeAttackerId != 0 && atkId != _activeAttackerId) return;
+                _firedAttackerRolled = true;
+                _pendingTriggers.Enqueue(new PendingBattleTrigger
+                {
+                    Phase = BattleAnimTriggerPhase.AttackerRolled,
+                    SourcePlayerId = atkId,
+                    Dice = dice,
+                    BattleSerial = _battleSerial
+                });
+            }
+        }
+
+        private void OnBattleDice(long playerId, int point)
+        {
+            lock (_battleTriggerLock)
+            {
+                if (_activeAttackerId != 0 && playerId != _activeAttackerId) return;
+                if (_firedAttackerRolled) return;
+                _firedAttackerRolled = true;
+                _pendingTriggers.Enqueue(new PendingBattleTrigger
+                {
+                    Phase = BattleAnimTriggerPhase.AttackerRolled,
+                    SourcePlayerId = playerId,
+                    Dice = point,
+                    BattleSerial = _battleSerial
+                });
+            }
+        }
+
+        private void OnBattleChoice(long playerId, int point, bool dodge, bool existFightBack)
+        {
+            lock (_battleTriggerLock)
+            {
+                if (_activeDefenderId != 0 && playerId != _activeDefenderId) return;
+                if (_firedDefenderChoice) return;
+                _firedDefenderChoice = true;
+                _pendingTriggers.Enqueue(new PendingBattleTrigger
+                {
+                    Phase = dodge ? BattleAnimTriggerPhase.DefenderDodge : BattleAnimTriggerPhase.DefenderDefend,
+                    SourcePlayerId = playerId,
+                    Dice = point,
+                    BattleSerial = _battleSerial
+                });
+            }
+        }
+
+        private void ProcessPendingBattleTriggers()
+        {
+            bool clearPending;
+            List<PendingBattleTrigger> batch = null;
+            int currentSerial;
+            lock (_battleTriggerLock)
+            {
+                clearPending = _clearBattleOverridesPending;
+                _clearBattleOverridesPending = false;
+                currentSerial = _battleSerial;
+                if (_pendingTriggers.Count > 0)
+                {
+                    batch = new List<PendingBattleTrigger>(_pendingTriggers.Count);
+                    while (_pendingTriggers.Count > 0)
+                        batch.Add(_pendingTriggers.Dequeue());
+                }
+            }
+
+            if (clearPending)
+                ClearAllBattlePhaseOverrides();
+
+            if (batch == null || batch.Count == 0) return;
+
+            float now = GetUnityTimeSafe();
+            for (int t = 0; t < batch.Count; t++)
+            {
+                var trig = batch[t];
+                if (trig.BattleSerial != currentSerial) continue;
+
+                for (int i = 0; i < _actors.Count; i++)
+                {
+                    var a = _actors[i];
+                    if (!a.IsBattleActor) continue;
+                    if (a.CampRole != BattleAnimRole.Attacker && a.CampRole != BattleAnimRole.Defender) continue;
+                    var triggers = a.Bundle?.PhaseTriggers;
+                    if (triggers == null || triggers.Count == 0) continue;
+
+                    var matched = BattleAnimTriggerLogic.SelectPhaseTrigger(
+                        triggers,
+                        GetClipTriggerSpec,
+                        trig.Phase,
+                        a.CampRole,
+                        trig.Dice);
+                    if (matched == null) continue;
+
+                    a.PhaseOverrideClip = matched;
+                    a.PhaseOverrideElapsedSec = 0;
+                    a.PhaseOverrideLastTime = now;
+                }
+            }
+        }
+
+        private void TrackBattleActor(BattleActor battle, BattleAnimRole campRole)
         {
             if (!IsUnityObjectAlive(battle) || !IsUnityObjectAlive(battle.actorRenderer)) return;
             if (!IsGameObjectActiveSafe(battle.gameObject)) return;
@@ -506,7 +853,17 @@ namespace ContentPatcherMod
                 return;
             }
 
-            RegisterOrUpdateActor(id, battle, renderer, bundle, isBattleActor: true, isUiActor: false, prewarmBundle: true);
+            var actor = RegisterOrUpdateActor(id, battle, renderer, bundle, isBattleActor: true, isUiActor: false, prewarmBundle: true);
+            if (actor != null)
+            {
+                if (actor.CampRole != campRole || actor.BattlePlayerId != player.Id)
+                {
+                    actor.CampRole = campRole;
+                    actor.BattlePlayerId = player.Id;
+                    if (actor.PhaseOverrideClip != null)
+                        ClearPhaseOverride(actor);
+                }
+            }
         }
 
         private bool SyncMapActors()
@@ -780,6 +1137,8 @@ namespace ContentPatcherMod
                     existing.Bundle = bundle;
                     existing.Applied = null;
                     existing.LastResolvedClip = null;
+                    existing.PhaseOverrideClip = null;
+                    existing.PhaseOverrideElapsedSec = 0;
                     existing.CurrentAction = "";
                     existing.ElapsedSec = 0;
                     existing.LastOrigIndex = -1;
@@ -1063,18 +1422,28 @@ namespace ContentPatcherMod
         private void ScheduleBundlePrewarm(HeroAnimBundle bundle)
         {
             bundle.PrewarmQueued = true;
-            var ordered = new List<ActionClip>(bundle.Actions.Count);
+            int capacity = bundle.Actions.Count + (bundle.PhaseTriggers?.Count ?? 0);
+            var ordered = new List<ActionClip>(capacity);
             foreach (var clip in bundle.Actions.Values)
             {
                 if (!clip.Loaded)
                     ordered.Add(clip);
             }
+            if (bundle.PhaseTriggers != null)
+            {
+                for (int i = 0; i < bundle.PhaseTriggers.Count; i++)
+                {
+                    var clip = bundle.PhaseTriggers[i];
+                    if (clip != null && !clip.Loaded)
+                        ordered.Add(clip);
+                }
+            }
             if (ordered.Count == 0) return;
 
             ordered.Sort((a, b) =>
             {
-                int pa = CharacterAnimLogic.GetActionPrewarmPriority(a.ActionName);
-                int pb = CharacterAnimLogic.GetActionPrewarmPriority(b.ActionName);
+                int pa = a.TriggerPhase != BattleAnimTriggerPhase.None ? 1 : CharacterAnimLogic.GetActionPrewarmPriority(a.ActionName);
+                int pb = b.TriggerPhase != BattleAnimTriggerPhase.None ? 1 : CharacterAnimLogic.GetActionPrewarmPriority(b.ActionName);
                 if (pa != pb) return pa.CompareTo(pb);
                 return string.Compare(a.ActionName, b.ActionName, StringComparison.OrdinalIgnoreCase);
             });
@@ -1548,6 +1917,14 @@ namespace ContentPatcherMod
                     clip.Sprites = null;
                     clip.Loaded = false;
                 }
+                if (b.PhaseTriggers != null)
+                {
+                    for (int i = 0; i < b.PhaseTriggers.Count; i++)
+                    {
+                        b.PhaseTriggers[i].Sprites = null;
+                        b.PhaseTriggers[i].Loaded = false;
+                    }
+                }
             }
 
             for (int i = 0; i < _ownedSprites.Count; i++)
@@ -1765,6 +2142,29 @@ namespace ContentPatcherMod
             _disposed = true;
             _hasEnteredBattle = false;
             _awaitingInitialMapActors = false;
+            if (_subscribedBattleEvents)
+            {
+                GameEvents.BattleUpdate -= OnBattleUpdate;
+                GameEvents.BattlePhaseChanged -= OnBattlePhaseChanged;
+                GameEvents.BattleDice -= OnBattleDice;
+                GameEvents.BattleChoice -= OnBattleChoice;
+                _subscribedBattleEvents = false;
+            }
+            _hasPhaseTriggers = false;
+            _directorWasActive = false;
+            _directorAttackerId = 0;
+            _directorDefenderId = 0;
+            lock (_battleTriggerLock)
+            {
+                _pendingTriggers.Clear();
+                _clearBattleOverridesPending = false;
+                _activeBattleId = 0;
+                _activeAttackerId = 0;
+                _activeDefenderId = 0;
+                _firedAttackerRolled = false;
+                _firedDefenderChoice = false;
+                _battleSerial++;
+            }
             if (_beforeRenderHooked)
             {
                 UnhookBeforeRenderSafe();

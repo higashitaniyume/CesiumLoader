@@ -173,7 +173,7 @@ namespace CesiumLoader.SDK.Tests
         [Fact]
         public void EventCount_IncludesNewEvents()
         {
-            Assert.Equal(33, GameEvents.EventCount);
+            Assert.Equal(34, GameEvents.EventCount);
         }
 
         [Fact]

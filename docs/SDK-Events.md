@@ -19,7 +19,7 @@ public static void GameEvents.EnsureHooked();    // 手动维护(自行 tick 时
 - 包装后的回调会**转发给游戏原回调**，不干扰游戏逻辑。
 - 订阅方抛异常不会影响游戏与其它订阅者：SDK 对每个订阅者逐个 `try/catch`。
 
-## 32 个事件
+## 34 个事件
 
 ### 战斗用牌
 
@@ -49,7 +49,8 @@ public static void GameEvents.EnsureHooked();    // 手动维护(自行 tick 时
 | 事件 | 签名 | 触发时机 |
 |---|---|---|
 | `BattleUpdate` | `Action<Battle>` `(b)` | 战斗更新（攻防变化/结束时触发，**已去重**）。`Battle` 为游戏类型 `party.model.Battle` |
-| `BattleDice` | `Action<long, int>` `(playerId, point)` | 战斗攻击骰子 |
+| `BattleDice` | `Action<long, int>` `(playerId, point)` | 战斗攻击骰子（5038 `BattleThrowDiceS2C`） |
+| `BattleChoice` | `Action<long, int, bool, bool>` `(playerId, point, dodge, existFightBack)` | 战斗防守方选择与投骰（5040 `BattleChoiceS2C`，`dodge=true` 为闪避） |
 | `BattlePhaseChanged` | `Action<Battle, BattlePhase>` `(b, phase)` | 战斗子阶段变化。攻方投出骰子（含 0 点）时触发 |
 
 ### 战斗子阶段
@@ -61,6 +62,9 @@ public static void GameEvents.EnsureHooked();    // 手动维护(自行 tick 时
 | `CurrentBattlePhase` | `BattlePhase` | `None` / `AttackerRollPending` / `AttackerRolled` / `Ended` |
 | `AttackerHasRolled` | `bool` | 当前战斗的攻方是否已经投骰 |
 | `AttackerPoint` | `int` | 攻方骰点：未投骰为 `-1`，已投骰为 `0..6` |
+| `DefenderHasChosen` | `bool` | 当前战斗的守方是否已完成防御/闪避选择 |
+| `DefenderPoint` | `int` | 守方骰点：未选择/投骰为 `-1`，已投骰为 `0..6` |
+| `DefenderDodged` | `bool` | 当前战斗守方是否选择了闪避 |
 
 `BattleRole.Point` 是普通 proto3 整数：攻方尚未投骰与投出 0 点都是 `0`，仅看该字段无法判断骰子是否已经落地。判断方式用 `AttackerPoint >= 0`（或 `AttackerHasRolled`），不要用 `Point > 0`。
 
