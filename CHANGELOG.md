@@ -2,6 +2,17 @@
 
 欢迎您使用 **CesiumLoader** 模组加载器，衷心感谢您的信任与支持！如果您在游戏或模组加载过程中遇到任何异常、兼容问题或有改进建议，非常欢迎前往 [GitHub Issues](https://github.com/higashitaniyume/CesiumLoader/issues) 反馈，也可以加入企鹅三群 **1071939984**（主群）、一群 **1078464597**（[点击加群](https://qm.qq.com/cgi-bin/qm/qr?k=tYrqev4U2Xr2PPAA4EkILA0NKmP3zgeU&jump_from=webapi&authKey=jHiIqsg0jEV53dBtQ9V3qXohKKHwLDGmfWprcrg7gueM9pU9iz+ST/QHR6d1j3wa)）、二群 **1132381330**（[点击加群](https://qm.qq.com/cgi-bin/qm/qr?k=hdNymhlWG6hpneJRaz_KQBWwhDUoDsTN&jump_from=webapi&authKey=Z0K81bVlJ0c0wN4pO2EKOmudeBnc+AC3aR1UiYY3UXObTHdfvrnJIxfE+KxDyfZX)）或 [Discord 频道](https://discord.gg/SZaYSwGX94) 与我们联系交流，我们会认真倾听并尽力协助处理。
 
+## [4.6.8] - 2026-12-27
+
+### 内置模组
+
+- `ContentPatcherMod`（`1.3.0`）：
+  - 新增 `BornLand:` 规则，支持按 `BornLand:<HeroId>:<SkinItemId>`、`BornLand:<HeroId>` 或 `BornLand:<LandTexName>` 通过 `MaterialPropertyBlock` 无损替换 3D 角色出生格地块贴图（`_BaseMap` / `_EmissionMap`），退局或卸载时自动还原原版材质。
+  - `Video:` 规则新增 `Variants` 画面与语音成对变体配置（支持按条目独立设置 `Video`、`Voice`、`Volume` 与 `Weight` 权重），避免多套演出与台词错配，并完全兼容原有 `RandomVideos` / `RandomVoices`。
+  - `CardVideo:` / `CardVideoFull:` 动态卡面新增 `SelfOnly` 选项及全局配置开关 `CardVideoSelfOnly`（默认关闭），开启后仅替换自己的手牌（棋盘与战斗手牌），其他玩家打出的牌、商店与图鉴保持原版。
+  - 优化 `CharacterAnim:` 棋盘小人首帧捕获：进局初期取消 400ms 发现节流并在 `onBeforeRender` 即时捕获新生成的棋盘角色，消除开局首帧闪现原皮。
+  - 完善 [`mods/ContentPatcherMod/README.md`](mods/ContentPatcherMod/README.md)，补充全局配置、单包 `ConfigSchema` 开关、视频 `Variants`、动态卡面 `SelfOnly`、单动作 `Scale` 与 `BornLand:` 文档。
+
 ## [4.6.7] - 2026-12-26
 
 ### 分析器、CLI 与文档
