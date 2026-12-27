@@ -108,6 +108,34 @@ namespace ContentPatcherMod.Tests
         }
 
         [Fact]
+        public void ShouldEndPhaseOverride_CompleteBeforeYield_SurvivesFightMoveAndFinishesOnce()
+        {
+            // 非循环 + CompleteBeforeYield=true：未播满一遍前，Fight-movestart / Fight-move / Fight-attack-a 均不打断
+            Assert.False(BattleAnimTriggerLogic.ShouldEndPhaseOverride(true, "Fight-movestart", clipLoop: false, holdAfter: false, completeBeforeYield: true, frameCount: 30, fps: 30f, elapsedSec: 0.5));
+            Assert.False(BattleAnimTriggerLogic.ShouldEndPhaseOverride(true, "Fight-move", clipLoop: false, holdAfter: false, completeBeforeYield: true, frameCount: 30, fps: 30f, elapsedSec: 0.99));
+            Assert.False(BattleAnimTriggerLogic.ShouldEndPhaseOverride(true, "Fight-attack-a", clipLoop: false, holdAfter: false, completeBeforeYield: true, frameCount: 30, fps: 30f, elapsedSec: 0.99));
+
+            // 播满一遍后：HoldAfter=false 立刻交回原版
+            Assert.True(BattleAnimTriggerLogic.ShouldEndPhaseOverride(true, "Fight-move", clipLoop: false, holdAfter: false, completeBeforeYield: true, frameCount: 30, fps: 30f, elapsedSec: 1.0));
+            Assert.True(BattleAnimTriggerLogic.ShouldEndPhaseOverride(true, "Fight-attack-a", clipLoop: false, holdAfter: false, completeBeforeYield: true, frameCount: 30, fps: 30f, elapsedSec: 1.0));
+
+            // 播满一遍后 + HoldAfter=true：在 Fight-idle* 与 Fight-move* 期间保持尾帧，切入出招/受击/闪避时交回
+            Assert.False(BattleAnimTriggerLogic.ShouldEndPhaseOverride(true, "Fight-idle-attack", clipLoop: false, holdAfter: true, completeBeforeYield: true, frameCount: 30, fps: 30f, elapsedSec: 2.0));
+            Assert.False(BattleAnimTriggerLogic.ShouldEndPhaseOverride(true, "Fight-move", clipLoop: false, holdAfter: true, completeBeforeYield: true, frameCount: 30, fps: 30f, elapsedSec: 2.0));
+            Assert.True(BattleAnimTriggerLogic.ShouldEndPhaseOverride(true, "Fight-attack-a", clipLoop: false, holdAfter: true, completeBeforeYield: true, frameCount: 30, fps: 30f, elapsedSec: 1.0));
+            Assert.True(BattleAnimTriggerLogic.ShouldEndPhaseOverride(true, "Fight-hit", clipLoop: false, holdAfter: true, completeBeforeYield: true, frameCount: 30, fps: 30f, elapsedSec: 1.0));
+
+            // Loop=true + CompleteBeforeYield=true：跨过 Fight-idle* 与 Fight-move*，进 Fight-attack-a 让出
+            Assert.False(BattleAnimTriggerLogic.ShouldEndPhaseOverride(true, "Fight-move", clipLoop: true, holdAfter: false, completeBeforeYield: true, frameCount: 15, fps: 30f, elapsedSec: 3.0));
+            Assert.True(BattleAnimTriggerLogic.ShouldEndPhaseOverride(true, "Fight-attack-a", clipLoop: true, holdAfter: false, completeBeforeYield: true, frameCount: 15, fps: 30f, elapsedSec: 0.1));
+
+            // 终态（阵亡/胜利）或退战即使未播完也强制让出
+            Assert.True(BattleAnimTriggerLogic.ShouldEndPhaseOverride(true, "Fight-dead", clipLoop: false, holdAfter: false, completeBeforeYield: true, frameCount: 30, fps: 30f, elapsedSec: 0.1));
+            Assert.True(BattleAnimTriggerLogic.ShouldEndPhaseOverride(true, "Fight-win", clipLoop: false, holdAfter: false, completeBeforeYield: true, frameCount: 30, fps: 30f, elapsedSec: 0.1));
+            Assert.True(BattleAnimTriggerLogic.ShouldEndPhaseOverride(false, "Fight-move", clipLoop: false, holdAfter: false, completeBeforeYield: true, frameCount: 30, fps: 30f, elapsedSec: 0.1));
+        }
+
+        [Fact]
         public void ContentPatchDocument_DeserializesPhaseTriggerAndDiceFields()
         {
             var doc = CesiumJson.Deserialize<ContentPatchDocument>("""
@@ -122,21 +150,46 @@ namespace ContentPatcherMod.Tests
                   "BattleRole": "Attacker",
                   "Loop": false,
                   "HoldAfter": true,
+                  "CompleteBeforeYield": true,
                   "MinDice": 4,
                   "MaxDice": 6
+                },
+                {
+                  "Action": "Load",
+                  "Target": "Video:VFight_307_00_01",
+                  "FromFile": "videos/slash.usm",
+                  "Foreground": true,
+                  "SortingOrder": 1200,
+                  "RespectBattleSpeed": false
+                },
+                {
+                  "Action": "Load",
+                  "Target": "VfxTexture:T_MagicCircle_122",
+                  "Hide": true,
+                  "TextureProperty": "_MainTex"
                 }
               ]
             }
             """);
 
-            Assert.Single(doc.Changes);
+            Assert.Equal(3, doc.Changes.Count);
             var e = doc.Changes[0];
             Assert.Equal("AttackerRolled", e.TriggerPhase);
             Assert.Equal("Attacker", e.BattleRole);
             Assert.False(e.Loop);
             Assert.True(e.HoldAfter);
+            Assert.True(e.CompleteBeforeYield);
             Assert.Equal(4, e.MinDice);
             Assert.Equal(6, e.MaxDice);
+
+            var v = doc.Changes[1];
+            Assert.True(v.Foreground);
+            Assert.Equal(1200, v.SortingOrder);
+            Assert.False(v.RespectBattleSpeed);
+
+            var fx = doc.Changes[2];
+            Assert.True(fx.Hide);
+            Assert.Equal("_MainTex", fx.TextureProperty);
         }
     }
 }

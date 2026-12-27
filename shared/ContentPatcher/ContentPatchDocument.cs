@@ -47,13 +47,28 @@ namespace CesiumLoader.ContentPatcher
         /// <summary>
         /// Texture:&lt;Key&gt; | Card:&lt;Id&gt; | CardFull:&lt;Id&gt; | Video:&lt;Key&gt; | CardVideo:&lt;Id&gt; |
         /// CardVideoFull:&lt;Id&gt; | Audio:&lt;IdOrName&gt; | Data:&lt;Table[/Id]&gt; |
-        /// CharacterAnim:&lt;Hero[:Skin]/Action&gt; | BornLand:&lt;Hero[:Skin]|LandTex&gt;
+        /// CharacterAnim:&lt;Hero[:Skin]/Action&gt; | BornLand:&lt;Hero[:Skin]|LandTex&gt; | VfxTexture:&lt;TextureName&gt;
         /// </summary>
         public string Target { get; set; } = "";
         public string FromFile { get; set; } = "";
 
         // Center and cover the viewport with a 16:9 skill/fight cut-in.
         public bool FullScreen { get; set; }
+
+        /// <summary>Video:VFight_* 是否脱离原版 3D 背景 Quad，在 FairyGUI 顶层独立全屏完整播完（不被 PlayBGVideoClip 截断）。</summary>
+        public bool Foreground { get; set; }
+
+        /// <summary>Video:VFight_* 开启 Foreground 时的 FairyGUI SortingOrder（留空默认 1000）。</summary>
+        public int? SortingOrder { get; set; }
+
+        /// <summary>Video:VFight_* 开启 Foreground 时是否同步战斗倍速 BattleConfig.RoleAnimatorSpeed（默认 true）。</summary>
+        public bool RespectBattleSpeed { get; set; } = true;
+
+        /// <summary>VfxTexture: 设为 true 时使用共享 1x1 透明贴图/精灵直接隐藏目标特效（可省略 FromFile）。</summary>
+        public bool Hide { get; set; }
+
+        /// <summary>VfxTexture: 可选限定/附加 Shader 贴图属性名（如 _MainTex / _BaseMap / _MaskTex；留空自动匹配全部贴图槽位）。</summary>
+        public string TextureProperty { get; set; } = "";
 
         // Paired video + voice variants (takes precedence over RandomVideos/RandomVoices when valid).
         public List<VideoVariantEntry> Variants { get; set; }
@@ -108,6 +123,8 @@ namespace CesiumLoader.ContentPatcher
         public string BattleRole { get; set; } = "";
         /// <summary>非循环阶段覆写动作播完后是否停留尾帧，直到原版离开 Fight-idle-*（默认 false，播完即交回原版）。</summary>
         public bool HoldAfter { get; set; }
+        /// <summary>阶段覆写是否允许在 Fight-move* 期间继续播放且播满一遍再交回原版（仅在终态 Fight-dead*/Fight-win* 或退战时中断）。</summary>
+        public bool CompleteBeforeYield { get; set; }
         /// <summary>可选战斗骰点下限（闭区间，含 0 点），用于按骰点分流阶段动作。</summary>
         public int? MinDice { get; set; }
         /// <summary>可选战斗骰点上限（闭区间，含 0 点），用于按骰点分流阶段动作。</summary>

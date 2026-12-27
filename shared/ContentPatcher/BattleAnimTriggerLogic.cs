@@ -130,6 +130,21 @@ namespace CesiumLoader.ContentPatcher
                 || vanillaAction.StartsWith("Fight-idle", StringComparison.OrdinalIgnoreCase);
         }
 
+        /// <summary>原版战斗小人是否处于冲锋/接近动作（Fight-move / Fight-movestart）。</summary>
+        public static bool IsBattleMoveAction(string vanillaAction)
+        {
+            return !string.IsNullOrEmpty(vanillaAction)
+                && vanillaAction.StartsWith("Fight-move", StringComparison.OrdinalIgnoreCase);
+        }
+
+        /// <summary>原版战斗小人是否已进入终态动作（阵亡/胜利），任何阶段覆写都应立刻让出控制权。</summary>
+        public static bool IsBattleTerminalAction(string vanillaAction)
+        {
+            return !string.IsNullOrEmpty(vanillaAction)
+                && (vanillaAction.StartsWith("Fight-dead", StringComparison.OrdinalIgnoreCase)
+                    || vanillaAction.StartsWith("Fight-win", StringComparison.OrdinalIgnoreCase));
+        }
+
         /// <summary>
         /// 判定单条阶段覆写规则是否命中本次战斗事件，并返回特异度分数（越高越优先）：
         /// 精确阶段 (+10) > 通配 DefenderChosen (+5)；带骰点条件 (+2) > 无骰点条件 (+0)。
@@ -203,10 +218,7 @@ namespace CesiumLoader.ContentPatcher
         }
 
         /// <summary>
-        /// 判定当前正在播放的阶段覆写是否应结束并交回原版动作状态机：
-        /// - 角色不再是战斗角色或原版已切离 Fight-idle-*（如开始冲锋/攻击/受击/闪避/阵亡）时立刻结束；
-        /// - Loop=true 或 HoldAfter=true 时保持到原版切离 Fight-idle-*；
-        /// - 否则播完一遍（elapsedSec >= frameCount / fps）后自动结束交回原版。
+        /// 判定当前正在播放的阶段覆写是否应结束并交回原版动作状态机（默认 completeBeforeYield=false）。
         /// </summary>
         public static bool ShouldEndPhaseOverride(
             bool isBattleActor,
@@ -217,14 +229,61 @@ namespace CesiumLoader.ContentPatcher
             float fps,
             double elapsedSec)
         {
+            return ShouldEndPhaseOverride(
+                isBattleActor,
+                vanillaAction,
+                clipLoop,
+                holdAfter,
+                completeBeforeYield: false,
+                frameCount,
+                fps,
+                elapsedSec);
+        }
+
+        /// <summary>
+        /// 判定当前正在播放的阶段覆写是否应结束并交回原版动作状态机：
+        /// - 默认（completeBeforeYield=false）：离开 Fight-idle-* 立刻让出；非循环且非 HoldAfter 播完即让出。
+        /// - completeBeforeYield=true：
+        ///   - 终态（Fight-dead* / Fight-win*）或不再是战斗角色时立刻让出；
+        ///   - 循环动作（Loop=true）：允许跨过 Fight-idle* 与 Fight-move*，切入出招/受击/闪避等动作时让出；
+        ///   - 非循环动作（Loop=false）：未播满一遍前不被 Fight-move* / Fight-attack* 掐断，播完一遍后：
+        ///     - HoldAfter=false 立刻让出；
+        ///     - HoldAfter=true 在 Fight-idle* 与 Fight-move* 期间保持尾帧，进入出招/受击/闪避等动作时让出。
+        /// </summary>
+        public static bool ShouldEndPhaseOverride(
+            bool isBattleActor,
+            string vanillaAction,
+            bool clipLoop,
+            bool holdAfter,
+            bool completeBeforeYield,
+            int frameCount,
+            float fps,
+            double elapsedSec)
+        {
             if (!isBattleActor) return true;
-            if (!IsBattleIdleAction(vanillaAction)) return true;
             if (frameCount <= 0) return true;
-            if (clipLoop || holdAfter) return false;
 
             double safeFps = fps > 0f ? fps : 30.0;
             double totalSec = frameCount / safeFps;
-            return elapsedSec >= totalSec;
+
+            if (!completeBeforeYield)
+            {
+                if (!IsBattleIdleAction(vanillaAction)) return true;
+                if (clipLoop || holdAfter) return false;
+                return elapsedSec >= totalSec;
+            }
+
+            if (IsBattleTerminalAction(vanillaAction)) return true;
+
+            bool inIdleOrMove = IsBattleIdleAction(vanillaAction) || IsBattleMoveAction(vanillaAction);
+            if (clipLoop)
+                return !inIdleOrMove;
+
+            bool finished = elapsedSec >= totalSec;
+            if (!finished)
+                return false;
+
+            return holdAfter ? !inIdleOrMove : true;
         }
     }
 }

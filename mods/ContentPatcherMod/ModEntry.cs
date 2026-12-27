@@ -12,9 +12,9 @@ using UnityEngine.SceneManagement;
 
 [assembly: ModManifest(
     "Content Patcher",
-    "1.4.0",
+    "1.5.0",
     "CesiumLoader",
-    "通用声明式资源补丁引擎：读取内容包目录，统一覆盖 2D 贴图/拼贴、3D 角色出生格地块、配表文本、音效语音、人物动作图集与 .usm 视频",
+    "通用声明式资源补丁引擎：读取内容包目录，统一覆盖 2D 贴图/拼贴、3D 角色出生格与粒子特效贴图、配表文本、音效语音、人物动作图集与 .usm 视频",
     Permissions = ModPermission.ReadGameState | ModPermission.UI | ModPermission.ModifyGameState | ModPermission.FileWrite,
     SdkVersion = "4.8.0",
     Platforms = ModPlatform.Windows | ModPlatform.Android)]
@@ -24,10 +24,11 @@ namespace ContentPatcherMod
     public sealed class ModEntry : ModBase
     {
         public override string Name => "Content Patcher";
-        public override string Version => "1.4.0";
+        public override string Version => "1.5.0";
 
         private TextureApplier _textures;
         private BornLandApplier _bornLands;
+        private VfxTextureApplier _vfxTextures;
         private DataApplier _data;
         private AudioApplier _audio;
         private VideoApplier _video;
@@ -75,6 +76,7 @@ namespace ContentPatcherMod
             AssetGateway.EnsureRuntimeHooks();
             _textures = new TextureApplier(Log);
             _bornLands = new BornLandApplier(Log);
+            _vfxTextures = new VfxTextureApplier(Log);
             _data = new DataApplier(Log);
             _audio ??= new AudioApplier(Log);
             _video = new VideoApplier(Log);
@@ -105,6 +107,7 @@ namespace ContentPatcherMod
         {
             _textures?.SyncCache(forceStageOverride: true);
             _bornLands?.OnSceneChanged(unloaded: false);
+            _vfxTextures?.OnSceneChanged(unloaded: false);
             _anims?.OnSceneChanged(unloaded: false);
             _video?.OnSceneChanged();
             _video?.ScanVisibleCards();
@@ -113,6 +116,7 @@ namespace ContentPatcherMod
         public override void OnSceneUnloaded(Scene scene)
         {
             _bornLands?.OnSceneChanged(unloaded: true);
+            _vfxTextures?.OnSceneChanged(unloaded: true);
             _anims?.OnSceneChanged(unloaded: true);
             _video?.OnSceneChanged();
         }
@@ -123,6 +127,7 @@ namespace ContentPatcherMod
 
             _anims?.StepFrame();
             _bornLands?.StepFrame();
+            _vfxTextures?.StepFrame();
             // 动态卡面仅对已追踪可见卡牌每帧同步解码桥材质，低频扫描新增卡牌并自动暂停空闲解码桥
             _video?.StepFrame();
 
@@ -194,6 +199,7 @@ namespace ContentPatcherMod
             _data.Install(plan);
             _textures.Install(plan, _settings.DebugLogging);
             _bornLands.Install(plan);
+            _vfxTextures.Install(plan);
             _audio.AttachGateway();
             _video.Install(plan, _settings.EnableUsmCardVideos, _settings.CardVideoSelfOnly);
             _anims.Install(
@@ -334,6 +340,7 @@ namespace ContentPatcherMod
         private void UnloadAppliersAndSources()
         {
             _anims?.Dispose();
+            _vfxTextures?.Dispose();
             _bornLands?.Dispose();
             _video?.Dispose();
             _audio?.Dispose();

@@ -42,6 +42,7 @@ namespace ContentPatcherMod
             public BattleAnimTriggerPhase TriggerPhase;
             public BattleAnimRole BattleRole;
             public bool HoldAfter;
+            public bool CompleteBeforeYield;
             public int? MinDice;
             public int? MaxDice;
             public PlannedPatch Patch;
@@ -273,6 +274,7 @@ namespace ContentPatcherMod
                     TriggerPhase = triggerPhase,
                     BattleRole = battleRole,
                     HoldAfter = p.Entry.HoldAfter,
+                    CompleteBeforeYield = p.Entry.CompleteBeforeYield,
                     MinDice = p.Entry.MinDice,
                     MaxDice = p.Entry.MaxDice,
                     Patch = p
@@ -501,6 +503,7 @@ namespace ContentPatcherMod
                             action,
                             phaseClip.Loop,
                             phaseClip.HoldAfter,
+                            phaseClip.CompleteBeforeYield,
                             ovCount,
                             phaseClip.Fps,
                             a.PhaseOverrideElapsedSec))

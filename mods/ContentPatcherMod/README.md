@@ -1,6 +1,6 @@
 # Content Patcher 内容包指南
 
-Content Patcher 是 CesiumLoader 内置的声明式资源补丁引擎（支持 **Windows** 与 **Android**），读取 `content-packs/` 下的内容包目录，统一覆盖 2D 贴图/拼贴、3D 角色出生格地块、配表文本、音效与 BGM、人物动作图集以及 `.usm` 视频/动态卡面。
+Content Patcher 是 CesiumLoader 内置的声明式资源补丁引擎（支持 **Windows** 与 **Android**），读取 `content-packs/` 下的内容包目录，统一覆盖 2D 贴图/拼贴、3D 角色出生格地块与粒子/战斗场景特效贴图、配表文本、音效与 BGM、人物动作图集以及 `.usm` 视频/动态卡面。
 
 ---
 
@@ -11,7 +11,7 @@ Content Patcher 是 CesiumLoader 内置的声明式资源补丁引擎（支持 *
 - `Enabled`（默认 `true`）：总开关。
 - `FixCharacterFlicker`（默认 `true`）：角色动作防闪回保护，配合 `Application.onBeforeRender` 锁帧与进局首帧快速捕获。
 - `EnableUsmCardVideos`（默认 `true`）：允许将静态卡牌替换为 `.usm` 动态卡面。
-- `CardVideoSelfOnly`（默认 `false`）：全局强制动态卡面仅对**自己的手牌**生效，其他玩家打出的牌、商店与图鉴保持原版。
+- `CardVideoSelfOnly`（默认 `false`）：全局强制动态卡面仅对**自己持有或打出的卡牌**生效（含手牌栏、战斗手牌、出牌确认/屏幕正中打牌展示与战斗结算我方出牌），他人打出的牌、商店与图鉴保持原版。
 - `PrewarmCharacterAnims`（默认 `true`）：在选人/加载页与进图初期后台异步读盘并每帧最多上传 1 页图集。
 - `CompressCharacterAtlases`（默认 `false`）：桌面端是否在主线程进行 CPU DXT5 压缩；**默认关闭**以大幅加速首帧加载并保持描边锐度，仅低显存设备建议开启。
 - `DisabledPacks` / `PackOptions`：停用指定内容包或覆盖内容包自定义选项。
@@ -149,6 +149,10 @@ BGM_Map_Phase.Phase4=final.mp3
 - `RandomVideos` 仅接受 `.usm`，列表为空或无可用文件时回退到 `FromFile`。建议保留 `FromFile` 以兼容旧版。
 - 附加语音（`Variants[].Voice` / `RandomVoices`）通过独占 `Voice` 通道播放（Windows / Android 均会打断上一句自定义语音），联动游戏主音量与语音音量。游戏原有语音和视频内置音轨不会自动静音，如需屏蔽原语音，请为对应的 `Audio:` 事件单独配置空的 `FromFile`。
 - `FullScreen` 默认关闭，支持 `VSkill_*`（技能窗口 `loader_Character`）与 `VFight_*`（战斗视频 `loader_FightShow`、3D 背景/特效视频 `BattleFullScreenQuad` 与 `BattleCustomVideoQuad`）。开启后按视口居中铺满（保持原版前景/背景层级），离场、切场或播完后自动恢复原布局。
+- **战斗顶层完整播完（`Foreground: true`）**：对 `Video:VFight_*` 规则设置 `"Foreground": true` 时，将脱离原版 3D 背景 `BattleFullScreenQuad`，改由独立 FairyGUI 顶层全屏播放器完整播完一整个 `.usm`（不会被 3D 小人与前景粒子遮挡，也不会因原版 `PlayBGVideoClip` 时长较短而被中途截断，原生支持双流透明 `.usm` 与 `Variants` 骰点分流/配套语音）：
+  - 可选 `"SortingOrder"`（默认 `1000`，位于战斗界面与 3D 场景之上、系统弹窗之下）；
+  - 可选 `"RespectBattleSpeed"`（默认 `true`，同步战斗倍速；设 `false` 可强制 1x 原速播放）。
+  - 对 `VSkill_*` 设置 `Foreground: true` 时自动按 `FullScreen: true` 处理，保持技能窗口正常结束。
 
 ---
 
@@ -166,7 +170,7 @@ BGM_Map_Phase.Phase4=final.mp3
 ```
 
 - `CardVideo:<CardId>` 使用普通视频槽位；`CardVideoFull:<CardId>`（或设置 `"FullCard": true`）使用全图视频槽位。
-- `SelfOnly`（默认 `false`）：设为 `true` 时**仅替换自己手牌槽位（棋盘手牌与战斗手牌）**，其他玩家打出的牌、商店和图鉴保持原版。也可在 `config.json` 中通过 `CardVideoSelfOnly` 全局强制启用。
+- `SelfOnly`（默认 `false`）：设为 `true` 时**仅替换本地玩家自己持有或打出的卡牌**（含棋盘/战斗手牌、出牌选目标确认卡面、屏幕正中自己打出的展示大卡面与反制卡、以及战斗结算面板中我方打出的战斗卡），其他玩家打出的牌、商店和图鉴保持原版。也可在 `config.json` 中通过 `CardVideoSelfOnly` 全局强制启用。
 
 ---
 
@@ -212,7 +216,8 @@ BGM_Map_Phase.Phase4=final.mp3
     - `DefenderDefend`（别名 `DefenderGuard` / `DefenderBlock`）：守方选择防御时触发（默认 `Defender`）；
     - `DefenderDodge`（别名 `DefenderEvade`）：守方选择闪避时触发（默认 `Defender`）；
     - `DefenderChosen`：守方选防御或闪避时通配触发（同阶段下精确规则优先于通配规则）。
-  - `HoldAfter`（默认 `false`）：`Loop: false` 播完一遍后是否停留在尾帧直到原版切离 `Fight-idle-*`（冲锋、攻击、受击、闪避或战斗结束时均立即交回原版）。
+  - `HoldAfter`（默认 `false`）：`Loop: false` 播完一遍后是否停留在尾帧直到原版切离待机状态。
+  - `CompleteBeforeYield`（默认 `false`）：设为 `true` 时，非循环阶段覆写动作未播满一遍前不会被 `Fight-move` / `Fight-movestart` / `Fight-attack-*` 掐断（仅在退出战斗或进入终态 `Fight-dead*` / `Fight-win*` 时强制让出），播完一遍后若 `HoldAfter: false` 当帧无缝交回原版；若同时开启 `HoldAfter: true` 或 `Loop: true`，则持续覆盖 `Fight-idle*` 与 `Fight-move*` 直到进入实际出招/受击/闪避阶段。
   - 可选 `MinDice` / `MaxDice`（闭区间，含 `0` 点）：按本次触发骰点进一步分流动作；命中带骰点条件规则时优先于同阶段无条件规则。
 - **性能与防闪现**：默认关闭主线程 DXT5 压缩、启用选人/进图分帧预热，并在进入对局首帧通过 `onBeforeRender` 即时捕获新生成的棋盘小人，消除开局首帧闪现原皮。
 
@@ -234,3 +239,26 @@ BGM_Map_Phase.Phase4=final.mp3
 1. `BornLand:<HeroId>:<SkinItemId>` — 精确匹配指定角色皮肤；
 2. `BornLand:<HeroId>` — 通配该角色所有皮肤；
 3. `BornLand:<LandTexName>` — 按角色配置表 `LandTex` 名称匹配（如 `BornLand:UT_Land_114`）。
+
+---
+
+## 3D 粒子与战斗场景特效贴图（`VfxTexture:`）
+
+使用 `VfxTexture:<原贴图名>` 按原贴图名称（忽略大小写，自动忽略 `.png` 与 `(Instance)` 后缀）替换 3D 粒子/Mesh/Trail（如 `T_MagicCircle_122`）及战斗 Custom Track 场景精灵（如 `307-Fight-bg` / `307-Fight-bg-f` / `307-Fight-bg-b`）：
+
+```json
+{
+  "Action": "Load",
+  "Target": "VfxTexture:T_MagicCircle_122",
+  "FromFile": "vfx/custom_slash.png"
+},
+{
+  "Action": "Load",
+  "Target": "VfxTexture:307-Fight-bg",
+  "Hide": true
+}
+```
+
+- 3D 粒子、Mesh 与拖尾渲染器使用 `MaterialPropertyBlock` 按材质槽无损覆写（自动匹配材质上的 `_MainTex` / `_BaseMap` / `_EmissionMap` 等贴图属性，也可用可选 `"TextureProperty": "_MainTex"` 限定具体属性名）；战斗特效 `SpriteRenderer` 自动按原精灵世界高度与锚点缓存替换 `Sprite`。
+- 支持使用透明 PNG 隐藏原特效，或直接设置 `"Hide": true`（可省略 `FromFile`，内部复用共享 1×1 透明贴图/精灵）。
+- 自动跳过角色动作小人（`CharacterAnim:`）、出生格地块（`BornLand:`）与 CRI 视频载体，切场退局或卸载时完整还原并释放自建资源。

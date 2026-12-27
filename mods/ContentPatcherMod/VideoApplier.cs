@@ -28,6 +28,9 @@ namespace ContentPatcherMod
         {
             public VideoChoices Choices;
             public float VoiceVolume;
+            public bool Foreground;
+            public int SortingOrder;
+            public bool RespectBattleSpeed;
         }
 
         private sealed class CardVideoBinding
@@ -39,6 +42,8 @@ namespace ContentPatcherMod
         }
 
         private readonly SkillVideoLayout _skillLayout = new SkillVideoLayout();
+        private readonly ForegroundVideoOverlay _foregroundOverlay;
+        private readonly SelfCardOwnershipTracker _selfCardOwnership = new SelfCardOwnershipTracker();
         private readonly HashSet<string> _fullscreen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         private readonly Random _rng = new Random();
         private readonly Dictionary<string, VideoKeyBinding> _videoKeyOverrides = new Dictionary<string, VideoKeyBinding>(StringComparer.OrdinalIgnoreCase);
@@ -52,14 +57,17 @@ namespace ContentPatcherMod
         private IDisposable _subVideo;
         private IDisposable _subCardRender;
         private bool _subscribedHand;
+        private bool _subscribedCardPlays;
         private bool _subscribedBattleDice;
         private bool _hasDiceVariants;
+        private bool _hasSelfOnlyCards;
         private long _nextDiscoverTicks;
         private long _nextIdleCheckTicks;
 
         public VideoApplier(ModLogger log)
         {
             _log = log;
+            _foregroundOverlay = new ForegroundVideoOverlay(log);
         }
 
         public void Install(IList<PlannedPatch> plan, bool enableUsmCardVideos, bool cardVideoSelfOnly = false)
@@ -85,10 +93,24 @@ namespace ContentPatcherMod
                         choices = new VideoChoices(physical);
                     }
                     float voiceVolume = p.Entry != null && p.Entry.Volume > 0f ? p.Entry.Volume : 1.0f;
-                    _videoKeyOverrides[key] = new VideoKeyBinding { Choices = choices, VoiceVolume = voiceVolume };
+                    bool foreground = p.Entry != null && p.Entry.Foreground;
+                    int sortingOrder = p.Entry != null && p.Entry.SortingOrder.HasValue
+                        ? p.Entry.SortingOrder.Value
+                        : ForegroundVideoOverlay.DefaultSortingOrder;
+                    bool respectBattleSpeed = p.Entry == null || p.Entry.RespectBattleSpeed;
+                    _videoKeyOverrides[key] = new VideoKeyBinding
+                    {
+                        Choices = choices,
+                        VoiceVolume = voiceVolume,
+                        Foreground = foreground,
+                        SortingOrder = sortingOrder,
+                        RespectBattleSpeed = respectBattleSpeed
+                    };
                     if (choices.HasDiceConditions) _hasDiceVariants = true;
-                    if (p.Entry != null && p.Entry.FullScreen) _fullscreen.Add(key);
-                    else _fullscreen.Remove(key);
+                    if (p.Entry != null && (p.Entry.FullScreen || (foreground && key.StartsWith("VSkill_", StringComparison.OrdinalIgnoreCase))))
+                        _fullscreen.Add(key);
+                    else
+                        _fullscreen.Remove(key);
                 }
                 else if (enableUsmCardVideos &&
                          (p.Target.StartsWith("CardVideo:", StringComparison.OrdinalIgnoreCase) ||
@@ -96,6 +118,7 @@ namespace ContentPatcherMod
                 {
                     bool full = p.Target.StartsWith("CardVideoFull:", StringComparison.OrdinalIgnoreCase) || p.Entry.FullCard;
                     bool selfOnly = cardVideoSelfOnly || (p.Entry != null && p.Entry.SelfOnly);
+                    if (selfOnly) _hasSelfOnlyCards = true;
                     string rawId = p.Target.Substring(p.Target.IndexOf(':') + 1).Trim();
                     string physical = p.Pack.Source.TryGetPhysicalPath(p.FromFile);
                     if (string.IsNullOrEmpty(rawId) || string.IsNullOrEmpty(physical)) continue;
@@ -139,6 +162,13 @@ namespace ContentPatcherMod
                 _subCardRender = AssetGateway.AddCardRenderInterceptor(OnCardRendered);
                 GameEvents.HandChanged += OnHandChanged;
                 _subscribedHand = true;
+                if (_hasSelfOnlyCards)
+                {
+                    GameEvents.EffectCardUsed += OnEffectCardUsed;
+                    GameEvents.QuickCardUsed += OnQuickCardUsed;
+                    _subscribedCardPlays = true;
+                    GameEvents.StartAutoHook();
+                }
                 // 预热少量自定义动态卡面解码桥（首帧就绪后若无人使用会自动暂停，避免空转）
                 var warmed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 foreach (var b in _cardVideoOverrides.Values)
@@ -157,11 +187,7 @@ namespace ContentPatcherMod
             if (ctx == null || string.IsNullOrEmpty(ctx.Key)) return false;
             bool isSkill = ctx.Key.StartsWith("VSkill_", StringComparison.OrdinalIgnoreCase);
             bool isFight = !isSkill && ctx.Key.StartsWith("VFight_", StringComparison.OrdinalIgnoreCase);
-            if (isSkill || isFight)
-            {
-                try { _skillLayout.Begin(_fullscreen.Contains(ctx.Key), isFight, ctx.CriPlayer); }
-                catch (Exception ex) { _log.Warn("Video fullscreen layout: " + ex.Message); }
-            }
+
             if (_videoKeyOverrides.TryGetValue(ctx.Key, out VideoKeyBinding binding))
             {
                 VideoSelection selection;
@@ -174,7 +200,7 @@ namespace ContentPatcherMod
                 {
                     selection = binding.Choices.Pick(_rng);
                 }
-                ctx.OverrideUsmPath = selection.VideoPath;
+
                 if (selection.VoicePath != null)
                 {
                     try
@@ -185,8 +211,35 @@ namespace ContentPatcherMod
                     }
                     catch (Exception ex) { _log.Warn($"随机语音播放失败 ({ctx.Key}): {ex.Message}"); }
                 }
+
+                // 仅 VFight_* 允许脱离原版 3D 背景 Quad 走 FairyGUI 顶层独立完整播放；
+                // VSkill_* 的 SkillWindow 会 await 原播放器 OnVideoFinished 才关闭窗口，因此安全退化为原窗口 FullScreen。
+                if (binding.Foreground && isFight && !string.IsNullOrEmpty(selection.VideoPath))
+                {
+                    try { _skillLayout.Reset(); } catch { }
+                    if (_foregroundOverlay.Play(selection.VideoPath, binding.SortingOrder, binding.RespectBattleSpeed))
+                    {
+                        ctx.OverrideUsmPath = null;
+                        ctx.Handled = true;
+                        return true;
+                    }
+                }
+
+                if (isSkill || isFight)
+                {
+                    try { _skillLayout.Begin(_fullscreen.Contains(ctx.Key), isFight, ctx.CriPlayer); }
+                    catch (Exception ex) { _log.Warn("Video fullscreen layout: " + ex.Message); }
+                }
+
+                ctx.OverrideUsmPath = selection.VideoPath;
                 ctx.Handled = true;
                 return true;
+            }
+
+            if (isSkill || isFight)
+            {
+                try { _skillLayout.Begin(_fullscreen.Contains(ctx.Key), isFight, ctx.CriPlayer); }
+                catch (Exception ex) { _log.Warn("Video fullscreen layout: " + ex.Message); }
             }
             return false;
         }
@@ -257,11 +310,13 @@ namespace ContentPatcherMod
                 _trackedCards.Add(card);
             if (TryFindCardBinding(ctx, out var binding))
             {
-                if (binding.SelfOnly && (card == null || !IsSelfHandCard(card)))
+                if (binding.SelfOnly && (card == null || !IsSelfOwnedCard(card, out _)))
                 {
                     AssetGateway.ClearCustomUsmFromCard(ctx.UiComCard);
                     return;
                 }
+                if (card != null && card.showFront != null && card.showFront.selectedIndex != 0 && IsInsideCardResult(card))
+                    return;
                 AssetGateway.ApplyCustomUsmToCard(ctx.UiComCard, binding.UsmPath, binding.FullCard, binding.TrackingKey);
             }
         }
@@ -272,9 +327,23 @@ namespace ContentPatcherMod
             _nextDiscoverTicks = 0;
         }
 
+        private void OnEffectCardUsed(long playerId, int cardId, int remain)
+        {
+            _selfCardOwnership.ObserveEffectCard(playerId, cardId);
+            _nextDiscoverTicks = 0;
+        }
+
+        private void OnQuickCardUsed(long playerId, int cardId, int originalCardId)
+        {
+            _selfCardOwnership.ObserveQuickCard(playerId, cardId, originalCardId);
+            _nextDiscoverTicks = 0;
+        }
+
         public void OnSceneChanged()
         {
             try { _skillLayout.Reset(); } catch { }
+            try { _foregroundOverlay.StopAndCleanup(); } catch { }
+            _selfCardOwnership.Reset();
             _trackedCards.Clear();
             _trackedCardSet.Clear();
             _nextDiscoverTicks = 0;
@@ -284,6 +353,12 @@ namespace ContentPatcherMod
         /// <summary>每帧轻量同步已发现卡牌；低频节流发现新卡牌与暂停空闲解码桥。</summary>
         public void StepFrame()
         {
+            try { _foregroundOverlay.Update(); }
+            catch (Exception ex)
+            {
+                _log.Warn("Foreground video: " + ex.Message);
+                try { _foregroundOverlay.StopAndCleanup(); } catch { }
+            }
             try { _skillLayout.Update(); }
             catch (Exception ex)
             {
@@ -378,29 +453,156 @@ namespace ContentPatcherMod
                 string key = card.frontState?.selectedIndex == 2 ? card.loader_FullCard?.url : card.loader_FrontCard?.url;
                 if (string.IsNullOrEmpty(key)) key = card.loader_FrontCard?.url ?? card.loader_FullCard?.url;
 
-                if (!string.IsNullOrEmpty(key) && _cardVideoOverrides.TryGetValue(key, out var binding)
-                    && (!binding.SelfOnly || IsSelfHandCard(card)))
+                if (!string.IsNullOrEmpty(key) && _cardVideoOverrides.TryGetValue(key, out var binding))
                 {
-                    activePathsOut?.Add(binding.UsmPath);
-                    AssetGateway.ApplyCustomUsmToCard(card, binding.UsmPath, binding.FullCard, binding.TrackingKey);
+                    bool isCardResult = false;
+                    if (!binding.SelfOnly || IsSelfOwnedCard(card, out isCardResult))
+                    {
+                        activePathsOut?.Add(binding.UsmPath);
+                        // 屏幕正中打牌展示卡在入场翻转前为背面（showFront=1），待翻到正面瞬间零延迟切入已预热视频
+                        if (isCardResult && card.showFront != null && card.showFront.selectedIndex != 0)
+                            continue;
+                        AssetGateway.ApplyCustomUsmToCard(card, binding.UsmPath, binding.FullCard, binding.TrackingKey);
+                        continue;
+                    }
                 }
-                else
-                {
-                    AssetGateway.ClearCustomUsmFromCard(card);
-                }
+                AssetGateway.ClearCustomUsmFromCard(card);
             }
         }
 
-        private static bool IsSelfHandCard(UICom_Card card)
+        private bool IsSelfOwnedCard(UICom_Card card, out bool isCardResult)
+        {
+            isCardResult = false;
+            if (card == null || card.isDisposed) return false;
+            FairyGUI.GObject cursor = card.parent;
+            for (int depth = 0; depth < 6 && cursor != null; depth++)
+            {
+                if (cursor is UIHandCard_Button_Card
+                    || cursor is UICardWin_Com_UseCard
+                    || cursor is UICard_Com_ChooseCard
+                    || cursor is UILoseCard_Button_Large)
+                {
+                    return true;
+                }
+
+                if (cursor is UICardWin_Com_CardResult cardResult)
+                {
+                    isCardResult = true;
+                    bool isShow = ReferenceEquals(card, cardResult.com_ShowCard);
+                    bool isReverse = !isShow && ReferenceEquals(card, cardResult.com_reverseCard);
+                    if (!isShow && !isReverse) return false;
+
+                    ReadSelfIdentity(out long selfId, out int selfSlot);
+                    bool hasTargetRelation = cardResult.targetState != null && cardResult.targetState.selectedIndex == 1;
+                    int displayedSlot = cardResult.com_Self?.playerOrder?.selectedIndex ?? -1;
+                    return _selfCardOwnership.IsCardResultOwnedBySelf(
+                        isReverse,
+                        selfId,
+                        hasTargetRelation,
+                        selfSlot,
+                        displayedSlot);
+                }
+
+                if (cursor is UIFight_Com_Value_Card valueCard)
+                {
+                    return IsSelfFightValueCard(valueCard);
+                }
+
+                cursor = cursor.parent;
+            }
+            return false;
+        }
+
+        private static bool IsInsideCardResult(UICom_Card card)
         {
             if (card == null || card.isDisposed) return false;
             FairyGUI.GObject cursor = card.parent;
             for (int depth = 0; depth < 4 && cursor != null; depth++)
             {
-                if (cursor is UIHandCard_Button_Card) return true;
+                if (cursor is UICardWin_Com_CardResult) return true;
                 cursor = cursor.parent;
             }
             return false;
+        }
+
+        private static bool IsSelfFightValueCard(UIFight_Com_Value_Card valueCard)
+        {
+            if (valueCard == null || valueCard.isDisposed) return false;
+            FairyGUI.GObject listCandidate = valueCard.parent;
+            FairyGUI.GObject cursor = listCandidate;
+            for (int depth = 0; depth < 6 && cursor != null; depth++)
+            {
+                if (cursor is UIFight_Com_Value fightValue)
+                {
+                    bool isAtk = IsSameOrDescendant(valueCard, fightValue.list_atk);
+                    bool isDef = !isAtk && IsSameOrDescendant(valueCard, fightValue.list_def);
+                    if (!isAtk && !isDef) return false;
+
+                    ReadSelfIdentity(out long selfId, out _);
+                    ReadFightCampIds(out long attackerId, out long defenderId);
+                    return SelfCardOwnershipTracker.IsFightValueCardOwnedBySelf(isAtk, selfId, attackerId, defenderId);
+                }
+                cursor = cursor.parent;
+            }
+            return false;
+        }
+
+        private static bool IsSameOrDescendant(FairyGUI.GObject node, FairyGUI.GObject ancestor)
+        {
+            if (node == null || ancestor == null) return false;
+            FairyGUI.GObject cur = node;
+            for (int d = 0; d < 6 && cur != null; d++)
+            {
+                if (ReferenceEquals(cur, ancestor)) return true;
+                cur = cur.parent;
+            }
+            return false;
+        }
+
+        private static void ReadSelfIdentity(out long selfId, out int selfSlot)
+        {
+            selfId = 0;
+            selfSlot = -1;
+            try
+            {
+                if (!Tools.SimpleSingletonProvider<GameLogicManager>.hasInstance) return;
+                var gm = Tools.SimpleSingletonProvider<GameLogicManager>.inst;
+                if (gm == null) return;
+                if (gm.account != null)
+                    selfId = gm.account.GetPlayerID();
+                var selfData = gm.battle?.GetSelfPlayerData();
+                if (selfData?.player != null)
+                {
+                    if (selfId == 0) selfId = selfData.player.Id;
+                    selfSlot = selfData.player.Slot;
+                }
+            }
+            catch { }
+        }
+
+        private static void ReadFightCampIds(out long attackerId, out long defenderId)
+        {
+            attackerId = 0;
+            defenderId = 0;
+            try
+            {
+                var director = Core.Scene.BattleSceneController.inst?.directorManager;
+                if (director != null)
+                {
+                    attackerId = director.attackerId;
+                    defenderId = director.defendeId;
+                }
+                if ((attackerId == 0 || defenderId == 0) && Tools.SimpleSingletonProvider<GameLogicManager>.hasInstance)
+                {
+                    var fightData = Tools.SimpleSingletonProvider<GameLogicManager>.inst?.fight?.battleFightData;
+                    if (fightData != null)
+                    {
+                        if (attackerId == 0 && fightData.attackerInfo != null) attackerId = fightData.attackerInfo.PlayerId;
+                        if (defenderId == 0 && fightData.defenderInfo != null) defenderId = fightData.defenderInfo.PlayerId;
+                    }
+                }
+            }
+            catch { }
         }
 
         private bool TryFindCardBinding(CardRenderContext ctx, out CardVideoBinding binding)
@@ -417,6 +619,8 @@ namespace ContentPatcherMod
         {
             _fullscreen.Clear();
             try { _skillLayout.Reset(); } catch { }
+            try { _foregroundOverlay.StopAndCleanup(); } catch { }
+            _selfCardOwnership.Reset();
             _subVideo?.Dispose();
             _subVideo = null;
             _subCardRender?.Dispose();
@@ -426,6 +630,12 @@ namespace ContentPatcherMod
                 GameEvents.HandChanged -= OnHandChanged;
                 _subscribedHand = false;
             }
+            if (_subscribedCardPlays)
+            {
+                GameEvents.EffectCardUsed -= OnEffectCardUsed;
+                GameEvents.QuickCardUsed -= OnQuickCardUsed;
+                _subscribedCardPlays = false;
+            }
             if (_subscribedBattleDice)
             {
                 GameEvents.BattleUpdate -= OnBattleUpdateForDice;
@@ -434,6 +644,7 @@ namespace ContentPatcherMod
                 _subscribedBattleDice = false;
             }
             _hasDiceVariants = false;
+            _hasSelfOnlyCards = false;
             for (int i = 0; i < _trackedCards.Count; i++)
             {
                 try
