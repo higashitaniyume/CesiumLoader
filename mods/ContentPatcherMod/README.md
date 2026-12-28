@@ -225,6 +225,51 @@ BGM_Map_Phase.Phase4=final.mp3
   - `HoldAfter`（默认 `false`）：`Loop: false` 播完一遍后是否停留在尾帧直到原版切离待机状态。
   - `CompleteBeforeYield`（默认 `false`）：设为 `true` 时，非循环阶段覆写动作未播满一遍前不会被 `Fight-move` / `Fight-movestart` / `Fight-attack-*` 掐断（仅在退出战斗或进入终态 `Fight-dead*` / `Fight-win*` 时强制让出），播完一遍后若 `HoldAfter: false` 当帧无缝交回原版；若同时开启 `HoldAfter: true` 或 `Loop: true`，则持续覆盖 `Fight-idle*` 与 `Fight-move*` 直到进入实际出招/受击/闪避阶段。
   - 可选 `MinDice` / `MaxDice`（闭区间，含 `0` 点）：按本次触发骰点进一步分流动作；命中带骰点条件规则时优先于同阶段无条件规则。
+- **动作打击反馈时间轴（`HitCues` / `FrameEvents`）**：可在任意 `CharacterAnim:` 规则（尤其是 `TriggerPhase` 战斗连招动作）中声明按时间点或帧号触发的音效、对手受击动作、击退抖动、受击闪色与镜头微震：
+
+```json
+{
+  "Action": "Load",
+  "Target": "CharacterAnim:307/Fight-iaijutsu",
+  "AtlasFile": "anims/iaijutsu.png",
+  "AtlasData": "anims/iaijutsu.atlas.json",
+  "TriggerPhase": "AttackerRolled",
+  "CompleteBeforeYield": true,
+  "RespectTimeScale": false,
+  "Fps": 30,
+  "Loop": false,
+  "HitCues": [
+    { "TimeSec": 0.08, "Sfx": "assets/sfx/draw.wav", "Volume": 0.95 },
+    {
+      "TimeSec": 0.50,
+      "Sfx": "assets/sfx/slash_light.wav",
+      "Volume": 0.95,
+      "VictimPlayHit": true,
+      "VictimKnockback": 0.55,
+      "VictimFlash": true,
+      "CameraShake": 0.12
+    },
+    { "TimeSec": 2.22, "Sfx": "assets/sfx/sheathe.wav", "Volume": 0.95 },
+    {
+      "TimeSec": 2.46,
+      "Sfx": "assets/sfx/zan_cut.wav",
+      "Volume": 1.0,
+      "VictimPlayHit": true,
+      "VictimKnockback": 1.25,
+      "VictimFlash": true,
+      "FlashColor": "#FFFFFF",
+      "CameraShake": 0.28
+    }
+  ]
+}
+```
+
+  - `TimeSec` / `Frame`：触发时机（相对当前动作起播时刻，遵循本条规则的 `RespectTimeScale`）；`TimeSec` 优先，未设时按 `Frame / Fps` 换算；`FrameEvents` 为 `HitCues` 别名（两者可共存并按时间排序）。
+  - `Sfx` / `Volume` / `Channel`：播放内容包内音频（支持 `{{Token}}` 模板变量，Windows 支持 `.wav`/`.mp3`，Android 支持 `.wav`/`.mp3`/`.ogg`/`.m4a`/`.aac`/`.flac`），默认走 `Sfx` 通道支持多段音效叠加，设 `"Channel": "Voice"` 可走独占语音通道。
+  - `VictimPlayHit`：在触发节点调用对手 `BattleActor.PlayHit()` 播放受击动作（对手已阵亡或进入胜利终态时自动跳过）。
+  - `VictimKnockback` / `KnockbackDuration`（默认 `0.22s`）：对对手根节点执行增量式击退与微抖动（正值自动按攻守世界 X 方向向外击退，攻守换边自动翻转）。
+  - `VictimFlash` / `FlashColor`（默认 `#FF6666`）/ `FlashDuration`（默认 `0.14s`）：使对手 `SpriteRenderer` 闪色高亮并平滑恢复原色（保留原透明通道）。
+  - `CameraShake` / `ShakeDuration`（默认 `0.16s`）：对 PK 战斗镜头施加增量微震。所有位移与染色均在渲染前施加、下帧开始与退战/换人/卸载时完整归零，不产生位置漂移或原色残留；大厅/商店等 UI 预览小人不会触发 `HitCues`。
 - **性能与防闪现**：默认关闭主线程 DXT5 压缩、启用选人/进图分帧预热，并在进入对局首帧通过 `onBeforeRender` 即时捕获新生成的棋盘小人，消除开局首帧闪现原皮。
 
 ---

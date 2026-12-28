@@ -39,6 +39,36 @@ namespace CesiumLoader.ContentPatcher
         public string DiceSource { get; set; } = "";
     }
 
+    public sealed class AnimHitCueEntry
+    {
+        /// <summary>触发时间点（秒，相对当前动作起播时刻，遵循规则的 RespectTimeScale；与 Frame 二选一，优先 TimeSec）。</summary>
+        public double? TimeSec { get; set; }
+        /// <summary>可选按 0-based 帧号触发（未设 TimeSec 时换算为 Frame / Fps）。</summary>
+        public int? Frame { get; set; }
+        /// <summary>可选内容包内相对音效路径（支持 .wav / .mp3 等 AudioService 支持格式与 {{Token}} 模板）。</summary>
+        public string Sfx { get; set; } = "";
+        /// <summary>可选音效音量（默认 1.0，范围 0~2）。</summary>
+        public float? Volume { get; set; }
+        /// <summary>可选音频通道：Sfx（默认，允许多段叠加）| Voice（独占语音通道）。</summary>
+        public string Channel { get; set; } = "";
+        /// <summary>是否在触发节点调用对手 BattleActor.PlayHit() 播放受击动作。</summary>
+        public bool VictimPlayHit { get; set; }
+        /// <summary>对手击退幅度（世界单位，正值按攻守 X 方向自动向外击退；0 关闭）。</summary>
+        public float VictimKnockback { get; set; }
+        /// <summary>击退弹出与回弹总时长（秒，默认 0.22）。</summary>
+        public float? KnockbackDuration { get; set; }
+        /// <summary>是否在触发节点使对手 SpriteRenderer 闪色高亮。</summary>
+        public bool VictimFlash { get; set; }
+        /// <summary>受击闪色十六进制（如 "#FF6666" / "#FFFFFF"，留空默认受击高亮红 #FF6666）。</summary>
+        public string FlashColor { get; set; } = "";
+        /// <summary>受击闪色持续时长（秒，默认 0.14）。</summary>
+        public float? FlashDuration { get; set; }
+        /// <summary>PK 战斗镜头微震强度（世界单位，如 0.12 轻震 / 0.28 重震；0 关闭）。</summary>
+        public float CameraShake { get; set; }
+        /// <summary>镜头微震持续时长（秒，默认 0.16）。</summary>
+        public float? ShakeDuration { get; set; }
+    }
+
     public sealed class ContentPatchEntry
     {
         public string LogName { get; set; } = "";
@@ -176,6 +206,10 @@ namespace CesiumLoader.ContentPatcher
         public int? MinDice { get; set; }
         /// <summary>可选战斗骰点上限（闭区间，含 0 点），用于按骰点分流阶段动作。</summary>
         public int? MaxDice { get; set; }
+        /// <summary>可选动作打击反馈时间轴节点（按 TimeSec/Frame 触发音效、对手受击/击退/闪色与镜头微震）。</summary>
+        public List<AnimHitCueEntry> HitCues { get; set; }
+        /// <summary>HitCues 的别名字段（与 HitCues 合并后按触发时间排序）。</summary>
+        public List<AnimHitCueEntry> FrameEvents { get; set; }
 
         // 视频卡面参数
         public bool FullCard { get; set; }

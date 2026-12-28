@@ -25,6 +25,7 @@ namespace CesiumLoader.ContentPatcher
         public Dictionary<string, object> ResolvedFields { get; set; }
         public Dictionary<string, Dictionary<string, object>> ResolvedEntries { get; set; }
         public Dictionary<string, string> ResolvedStates { get; set; }
+        public List<AnimHitCueEntry> ResolvedHitCues { get; set; }
     }
 
     public static class ContentPackPlanner
@@ -241,7 +242,8 @@ namespace CesiumLoader.ContentPatcher
                     SequenceOrder = seq++,
                     ResolvedFields = ResolveFieldMap(entry.Fields, ctx),
                     ResolvedEntries = ResolveEntryMap(entry.Entries, ctx),
-                    ResolvedStates = ResolveStringMap(entry.States, ctx)
+                    ResolvedStates = ResolveStringMap(entry.States, ctx),
+                    ResolvedHitCues = ResolveHitCues(entry.HitCues, entry.FrameEvents, ctx)
                 });
             }
         }
@@ -266,6 +268,49 @@ namespace CesiumLoader.ContentPatcher
                 if (resolved.Length > 0) res[kv.Key.Trim()] = resolved;
             }
             return res.Count > 0 ? res : null;
+        }
+
+        private static List<AnimHitCueEntry> ResolveHitCues(
+            IList<AnimHitCueEntry> hitCues,
+            IList<AnimHitCueEntry> frameEvents,
+            ContentTokenContext ctx)
+        {
+            int total = (hitCues?.Count ?? 0) + (frameEvents?.Count ?? 0);
+            if (total == 0) return null;
+
+            var res = new List<AnimHitCueEntry>(total);
+            AppendResolvedHitCues(hitCues, ctx, res);
+            AppendResolvedHitCues(frameEvents, ctx, res);
+            return res.Count > 0 ? res : null;
+        }
+
+        private static void AppendResolvedHitCues(
+            IList<AnimHitCueEntry> source,
+            ContentTokenContext ctx,
+            List<AnimHitCueEntry> target)
+        {
+            if (source == null) return;
+            for (int i = 0; i < source.Count; i++)
+            {
+                var cue = source[i];
+                if (cue == null) continue;
+                target.Add(new AnimHitCueEntry
+                {
+                    TimeSec = cue.TimeSec,
+                    Frame = cue.Frame,
+                    Sfx = string.IsNullOrWhiteSpace(cue.Sfx) ? "" : ContentConditionEvaluator.ResolveTokens(cue.Sfx, ctx).Trim(),
+                    Volume = cue.Volume,
+                    Channel = string.IsNullOrWhiteSpace(cue.Channel) ? "" : ContentConditionEvaluator.ResolveTokens(cue.Channel, ctx).Trim(),
+                    VictimPlayHit = cue.VictimPlayHit,
+                    VictimKnockback = cue.VictimKnockback,
+                    KnockbackDuration = cue.KnockbackDuration,
+                    VictimFlash = cue.VictimFlash,
+                    FlashColor = string.IsNullOrWhiteSpace(cue.FlashColor) ? "" : ContentConditionEvaluator.ResolveTokens(cue.FlashColor, ctx).Trim(),
+                    FlashDuration = cue.FlashDuration,
+                    CameraShake = cue.CameraShake,
+                    ShakeDuration = cue.ShakeDuration
+                });
+            }
         }
 
         private static Dictionary<string, Dictionary<string, object>> ResolveEntryMap(

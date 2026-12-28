@@ -47,6 +47,7 @@ namespace ContentPatcherMod
             public bool CompleteBeforeYield;
             public int? MinDice;
             public int? MaxDice;
+            public List<CompiledAnimHitCue> HitCues;
             public PlannedPatch Patch;
             public List<Sprite> Sprites;
             public bool Loaded;
@@ -113,11 +114,13 @@ namespace ContentPatcherMod
             public double PhaseOverrideElapsedSec;
             public float PhaseOverrideLastTime;
             public double PhaseOverrideLastWallSec;
+            public double PhaseOverrideLastCueSec = -1.0;
             public Sprite Applied;
             public string CurrentAction = "";
             public double ElapsedSec;
             public float LastTime;
             public double LastWallSec;
+            public double LastCueSec = -1.0;
             public int LastOrigIndex = -1;
             public int LastControllerId;
         }
@@ -173,6 +176,9 @@ namespace ContentPatcherMod
         private readonly List<Sprite> _ownedSprites = new List<Sprite>();
         private readonly List<Texture2D> _ownedTextures = new List<Texture2D>();
         private readonly ModLogger _log;
+        private readonly BattleHitCueFeedback _hitCueFeedback;
+        private readonly List<CompiledAnimHitCue> _triggeredCuesBuffer = new List<CompiledAnimHitCue>(8);
+        private bool _hasHitCues;
 
         // 后台异步读盘 + 主线程分帧预热（每帧最多上传 1 页图集，彻底消除首帧同步解码卡顿）
         private const long MaxPrefetchBufferBytes = 64L * 1024L * 1024L;
@@ -219,6 +225,7 @@ namespace ContentPatcherMod
         public CharacterAnimApplier(ModLogger log)
         {
             _log = log;
+            _hitCueFeedback = new BattleHitCueFeedback(log);
         }
 
         public void Install(
@@ -235,6 +242,7 @@ namespace ContentPatcherMod
 
             int clipCount = 0;
             int phaseTriggerCount = 0;
+            int hitCueCount = 0;
             for (int i = 0; i < plan.Count; i++)
             {
                 var p = plan[i];
@@ -271,10 +279,22 @@ namespace ContentPatcherMod
                     _bundles[key] = bundle;
                 }
 
+                float clipFps = p.Entry.Fps > 0f ? p.Entry.Fps : 30f;
+                var compiledCues = AnimHitCueLogic.CompileCues(
+                    p.ResolvedHitCues ?? p.Entry.HitCues,
+                    p.ResolvedHitCues != null ? null : p.Entry.FrameEvents,
+                    clipFps,
+                    warn => _log.Warn($"CharacterAnim ({p.Target}): {warn}"));
+                if (compiledCues != null && compiledCues.Count > 0)
+                {
+                    _hasHitCues = true;
+                    hitCueCount += compiledCues.Count;
+                }
+
                 var clip = new ActionClip
                 {
                     ActionName = actionName,
-                    Fps = p.Entry.Fps > 0f ? p.Entry.Fps : 30f,
+                    Fps = clipFps,
                     Loop = p.Entry.Loop,
                     RespectTimeScale = ForegroundVideoTransition.ResolveRespectTimeScale(
                         p.Entry.UseUnscaledTime,
@@ -288,6 +308,7 @@ namespace ContentPatcherMod
                     CompleteBeforeYield = p.Entry.CompleteBeforeYield,
                     MinDice = p.Entry.MinDice,
                     MaxDice = p.Entry.MaxDice,
+                    HitCues = compiledCues,
                     Patch = p
                 };
 
@@ -322,7 +343,7 @@ namespace ContentPatcherMod
                 }
             }
 
-            if (_fixFlicker && !_beforeRenderHooked)
+            if ((_fixFlicker || _hasHitCues) && !_beforeRenderHooked)
             {
                 HookBeforeRenderSafe();
             }
@@ -343,7 +364,8 @@ namespace ContentPatcherMod
                 BeginInitialMapActorBurst();
             }
 
-            _log.Info($"CharacterAnimApplier 就绪: {_bundles.Count} 套角色动作包 ({clipCount} 个动作, {phaseTriggerCount} 条战斗阶段覆写，分帧预热={_prewarmAnims}，DXT5压缩={_compressAtlases}，防闪烁={_fixFlicker})");
+            string cueInfo = hitCueCount > 0 ? $", {hitCueCount} 个打击节点" : "";
+            _log.Info($"CharacterAnimApplier 就绪: {_bundles.Count} 套角色动作包 ({clipCount} 个动作, {phaseTriggerCount} 条战斗阶段覆写{cueInfo}，分帧预热={_prewarmAnims}，DXT5压缩={_compressAtlases}，防闪烁={_fixFlicker})");
         }
 
         public void OnSceneChanged(bool unloaded)
@@ -356,6 +378,10 @@ namespace ContentPatcherMod
             _nextUiDiscoverTicks = 0;
 
             bool inBattle = IsInBattleScene();
+            if (!inBattle && _hasHitCues)
+            {
+                _hitCueFeedback.ResetAllFeedback();
+            }
             if (inBattle)
             {
                 _hasEnteredBattle = true;
@@ -375,6 +401,13 @@ namespace ContentPatcherMod
             _awaitingInitialMapActors = true;
             _awaitingMapActorsDeadlineTicks = DateTime.UtcNow.Ticks + InitialMapCaptureBurstTicks;
             _nextMapDiscoverTicks = 0;
+        }
+
+        /// <summary>在每帧 OnUpdate 顶部还原上一帧渲染前施加的 HitCues 增量位移与受击闪色，避免与 Cinemachine/Timeline 冲突。</summary>
+        public void OnUpdateFrame()
+        {
+            if (_hasHitCues)
+                _hitCueFeedback.RestoreBeforeUpdate();
         }
 
         public void StepFrame()
@@ -426,6 +459,11 @@ namespace ContentPatcherMod
 
             ApplyAllActors(advanceClock: true);
 
+            if (_hasHitCues)
+            {
+                _hitCueFeedback.StepFrame(GetWallSeconds());
+            }
+
             // 2. 本帧未发生紧急同步解码时，按优先级每帧最多上传 1 页预热图集（选人加载期与开局前几帧无缝铺满）
             if (_prewarmAnims && !_loadedTextureSynchronouslyThisFrame)
             {
@@ -435,17 +473,26 @@ namespace ContentPatcherMod
 
         private void OnBeforeRender()
         {
-            if (_bundles.Count == 0 || !_fixFlicker) return;
-            // 进局首帧若有尚未就位的自定义棋盘小人，在 GPU 渲染前立刻捕获并应用首帧，消除开局第 1 帧闪原皮
-            if (_awaitingInitialMapActors)
+            if (_bundles.Count == 0) return;
+            if (_fixFlicker)
             {
-                bool allCaptured = SyncMapActors();
-                if (allCaptured || DateTime.UtcNow.Ticks >= _awaitingMapActorsDeadlineTicks)
-                    _awaitingInitialMapActors = false;
+                // 进局首帧若有尚未就位的自定义棋盘小人，在 GPU 渲染前立刻捕获并应用首帧，消除开局第 1 帧闪原皮
+                if (_awaitingInitialMapActors)
+                {
+                    bool allCaptured = SyncMapActors();
+                    if (allCaptured || DateTime.UtcNow.Ticks >= _awaitingMapActorsDeadlineTicks)
+                        _awaitingInitialMapActors = false;
+                }
+                if (_actors.Count > 0)
+                {
+                    // 在 GPU 渲染前最后一微秒再强刷一次，防止游戏晚于 PostLateUpdate 的组件覆写回原皮
+                    ApplyAllActors(advanceClock: false);
+                }
             }
-            if (_actors.Count == 0) return;
-            // 在 GPU 渲染前最后一微秒再强刷一次，防止游戏晚于 PostLateUpdate 的组件覆写回原皮
-            ApplyAllActors(advanceClock: false);
+            if (_hasHitCues)
+            {
+                _hitCueFeedback.ApplyPreRenderEffects();
+            }
         }
 
         private void ApplyAllActors(bool advanceClock)
@@ -526,6 +573,13 @@ namespace ContentPatcherMod
                     }
 
                     int ovCount = phaseClip.Sprites?.Count ?? 0;
+                    if (advanceClock && phaseClip.HitCues != null && phaseClip.HitCues.Count > 0
+                        && !a.IsUiActor && !BattleAnimTriggerLogic.IsBattleDeadAction(action))
+                    {
+                        double ovDur = ovCount > 0 && phaseClip.Fps > 0f ? ovCount / (double)phaseClip.Fps : 0.0;
+                        DispatchClipHitCues(a, phaseClip, ref a.PhaseOverrideLastCueSec, a.PhaseOverrideElapsedSec, phaseClip.Loop, ovDur);
+                    }
+
                     if (BattleAnimTriggerLogic.ShouldEndPhaseOverride(
                             a.IsBattleActor,
                             action,
@@ -610,6 +664,7 @@ namespace ContentPatcherMod
                     a.ElapsedSec = 0;
                     a.LastTime = now;
                     a.LastWallSec = wallNow;
+                    a.LastCueSec = -1.0;
                 }
                 else if (advanceClock)
                 {
@@ -633,6 +688,12 @@ namespace ContentPatcherMod
                     a.LastWallSec = wallNow;
                 }
                 a.LastOrigIndex = origIdx;
+
+                if (advanceClock && clip.HitCues != null && clip.HitCues.Count > 0 && !a.IsUiActor)
+                {
+                    double clipDur = clip.Sprites.Count / (double)(clip.Fps > 0f ? clip.Fps : 30f);
+                    DispatchClipHitCues(a, clip, ref a.LastCueSec, a.ElapsedSec, effectiveLoop, clipDur);
+                }
 
                 int frameIdx = CharacterAnimLogic.ComputeFrameIndex(
                     clip.Sprites.Count,
@@ -684,6 +745,8 @@ namespace ContentPatcherMod
                     _directorAttackerId = dirAtk;
                     _directorDefenderId = dirDef;
                     ClearAllBattlePhaseOverrides();
+                    if (_hasHitCues)
+                        _hitCueFeedback.ResetAllFeedback();
                     lock (_battleTriggerLock)
                     {
                         if (dirAtk != _activeAttackerId || dirDef != _activeDefenderId)
@@ -706,11 +769,18 @@ namespace ContentPatcherMod
 
         private void OnBattleDirectorInactive()
         {
-            if (!_directorWasActive) return;
+            if (!_directorWasActive)
+            {
+                if (_hasHitCues && _hitCueFeedback.HasPendingVisualState)
+                    _hitCueFeedback.ResetAllFeedback();
+                return;
+            }
             _directorWasActive = false;
             _directorAttackerId = 0;
             _directorDefenderId = 0;
             ClearAllBattlePhaseOverrides();
+            if (_hasHitCues)
+                _hitCueFeedback.ResetAllFeedback();
             lock (_battleTriggerLock)
             {
                 _activeBattleId = 0;
@@ -737,8 +807,42 @@ namespace ContentPatcherMod
         {
             a.PhaseOverrideClip = null;
             a.PhaseOverrideElapsedSec = 0;
+            a.PhaseOverrideLastCueSec = -1.0;
             a.CurrentAction = "";
             a.LastResolvedClip = null;
+        }
+
+        private void DispatchClipHitCues(
+            TrackedActor actor,
+            ActionClip clip,
+            ref double lastCueSec,
+            double currentElapsedSec,
+            bool loop,
+            double clipDurationSec)
+        {
+            _triggeredCuesBuffer.Clear();
+            AnimHitCueLogic.CollectTriggeredCues(
+                clip.HitCues,
+                lastCueSec,
+                currentElapsedSec,
+                loop,
+                clipDurationSec,
+                _triggeredCuesBuffer);
+            lastCueSec = currentElapsedSec;
+
+            if (_triggeredCuesBuffer.Count == 0) return;
+
+            var pack = clip.Patch?.Pack;
+            for (int i = 0; i < _triggeredCuesBuffer.Count; i++)
+            {
+                _hitCueFeedback.TriggerCue(
+                    _triggeredCuesBuffer[i],
+                    pack,
+                    actor.Component,
+                    actor.CampRole,
+                    actor.IsBattleActor);
+            }
+            _triggeredCuesBuffer.Clear();
         }
 
         private static BattleAnimTriggerSpec GetClipTriggerSpec(ActionClip clip)
@@ -941,6 +1045,7 @@ namespace ContentPatcherMod
                     a.PhaseOverrideElapsedSec = 0;
                     a.PhaseOverrideLastTime = now;
                     a.PhaseOverrideLastWallSec = wallNow;
+                    a.PhaseOverrideLastCueSec = -1.0;
                     a.Applied = null;
                 }
             }
@@ -1256,8 +1361,10 @@ namespace ContentPatcherMod
                     existing.LastResolvedClip = null;
                     existing.PhaseOverrideClip = null;
                     existing.PhaseOverrideElapsedSec = 0;
+                    existing.PhaseOverrideLastCueSec = -1.0;
                     existing.CurrentAction = "";
                     existing.ElapsedSec = 0;
+                    existing.LastCueSec = -1.0;
                     existing.LastOrigIndex = -1;
                     existing.LastTime = GetUnityTimeSafe();
                     existing.LastWallSec = GetWallSeconds();
@@ -2270,6 +2377,8 @@ namespace ContentPatcherMod
                 _subscribedBattleEvents = false;
             }
             _hasPhaseTriggers = false;
+            _hasHitCues = false;
+            _hitCueFeedback.Dispose();
             _directorWasActive = false;
             _directorAttackerId = 0;
             _directorDefenderId = 0;
