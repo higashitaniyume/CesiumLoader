@@ -2,6 +2,17 @@
 
 欢迎您使用 **CesiumLoader** 模组加载器，衷心感谢您的信任与支持！如果您在游戏或模组加载过程中遇到任何异常、兼容问题或有改进建议，非常欢迎前往 [GitHub Issues](https://github.com/higashitaniyume/CesiumLoader/issues) 反馈，也可以加入企鹅三群 **1071939984**（主群）、一群 **1078464597**（[点击加群](https://qm.qq.com/cgi-bin/qm/qr?k=tYrqev4U2Xr2PPAA4EkILA0NKmP3zgeU&jump_from=webapi&authKey=jHiIqsg0jEV53dBtQ9V3qXohKKHwLDGmfWprcrg7gueM9pU9iz+ST/QHR6d1j3wa)）、二群 **1132381330**（[点击加群](https://qm.qq.com/cgi-bin/qm/qr?k=hdNymhlWG6hpneJRaz_KQBWwhDUoDsTN&jump_from=webapi&authKey=Z0K81bVlJ0c0wN4pO2EKOmudeBnc+AC3aR1UiYY3UXObTHdfvrnJIxfE+KxDyfZX)）或 [Discord 频道](https://discord.gg/SZaYSwGX94) 与我们联系交流，我们会认真倾听并尽力协助处理。
 
+## [4.11.0] - 2026-12-28
+
+### 内置模组
+
+- `ContentPatcherMod`（`1.7.0`）：
+  - `CharacterAnim:` 新增可选声明式打击反馈时间轴 `HitCues`（别名 `FrameEvents`，两者可合并按时间排序），支持在任意动作（特别是 `TriggerPhase` 战斗连招动作）中按 `TimeSec` 或 `Frame`（基于 `Fps` 自动换算，并遵循本条规则的 `RespectTimeScale`）节点触发多段反馈：
+    - **多段音效**：通过 `Sfx` / `Volume` / `Channel`（默认 `Sfx` 通道支持重叠多段斩击，设为 `Voice` 走独占语音通道）播放内容包内音频，支持 `{{Token}}` 模板变量，兼容 Windows 与 Android；
+    - **对手受击反应**：`VictimPlayHit: true` 在指定节点调用对手 `BattleActor.PlayHit()` 播放受击动作（对手已进入阵亡或胜利终态时自动跳过）；
+    - **对手增量击退与受击闪色**：`VictimKnockback`（可选 `KnockbackDuration`，默认 `0.22s`）按攻守世界 X 相对位置自动判断方向（攻守换边自动翻转）对对手根节点执行增量式击退与微抖动；`VictimFlash`（可选 `FlashColor` 默认 `#FF6666` 与 `FlashDuration` 默认 `0.14s`）使对手精灵平滑闪色高亮并保留原透明通道；
+    - **战斗镜头微震与零漂移还原**：`CameraShake`（可选 `ShakeDuration`，默认 `0.16s`）对 PK 战斗镜头施加增量微震；所有位移与染色均在渲染前施加、下帧开始及退战/换人/切场/卸载时完整归零，兼容 Cinemachine 镜头与动作状态机且无位置漂移或原色残留，大厅/商店等 UI 预览小人自动跳过。
+
 ## [4.10.0] - 2026-12-28
 
 ### SDK 与运行时
