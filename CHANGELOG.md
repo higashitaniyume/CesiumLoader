@@ -2,6 +2,15 @@
 
 欢迎您使用 **CesiumLoader** 模组加载器，衷心感谢您的信任与支持！如果您在游戏或模组加载过程中遇到任何异常、兼容问题或有改进建议，非常欢迎前往 [GitHub Issues](https://github.com/higashitaniyume/CesiumLoader/issues) 反馈，也可以加入企鹅三群 **1071939984**（主群）、一群 **1078464597**（[点击加群](https://qm.qq.com/cgi-bin/qm/qr?k=tYrqev4U2Xr2PPAA4EkILA0NKmP3zgeU&jump_from=webapi&authKey=jHiIqsg0jEV53dBtQ9V3qXohKKHwLDGmfWprcrg7gueM9pU9iz+ST/QHR6d1j3wa)）、二群 **1132381330**（[点击加群](https://qm.qq.com/cgi-bin/qm/qr?k=hdNymhlWG6hpneJRaz_KQBWwhDUoDsTN&jump_from=webapi&authKey=Z0K81bVlJ0c0wN4pO2EKOmudeBnc+AC3aR1UiYY3UXObTHdfvrnJIxfE+KxDyfZX)）或 [Discord 频道](https://discord.gg/SZaYSwGX94) 与我们联系交流，我们会认真倾听并尽力协助处理。
 
+## [5.0.0] - 2026-12-29
+
+### 架构与移动端整合
+
+- 将移动端托管引导 `CesiumLoader.Mobile.Bootstrap`、移动端接口 `CesiumLoader.Mobile.API`（`CesiumAndroid.AndroidApi`）、移动端适配模组（`CesiumOverlayMod`、`SpeedHackMod` `2.5.5-android-panel`、`FreeCameraMod` `2.7.2-android-pinch`、`AndroidFontMod` `1.0.0`、`LanguageUnlockMod` `1.1.0`）以及统一程序集注入库 `CesiumLoader.Mobile.Patcher` 统一迁入本仓库 `mobile/` 目录，作为桌面端与移动端唯一上游发布源。
+- 统一 `CesiumLoader.Mobile.Patcher`（`net8.0`，兼容 `NativeAOT` 与裁剪）：合并内联 `<Module>.cctor` 模式（`MobileAssemblyPatcher.Probe` / `Bootstrap` / `BootstrapWithFallback` / `InspectAssetHooks`）与 Android 运行时模式（`RuntimeAssemblyPatcher.Patch`、`ConstantResolver`、旧仅引导程序集原地升级、渠道兼容基准 `BootstrapBridge.Tick` 重定向），共用一套无 `Mono.Cecil.Rocks` 依赖的 `__CesiumAssetHooks` 织入实现（涵盖 `TextureManager.AsyncLoad`、`AudioManager.SendEvent`、`CriManaMovieControllerForGGraph.SetAsset`、`BattleFullScreenQuad` / `BattleCustomVideoQuad` 与 `CommonUIManager.RendererCardContent`）。
+- 发布流水线同步产出移动端托管载荷包 `cesium-loader-mobile-managed-<version>.zip`（含 `.sha256` 校验文件及 `version.json` 中的 `packages.loaderManaged` 清单字段）与 `CesiumLoader.Mobile.Patcher` NuGet 包；不再内置旧版 `CardSkinMod` 与 `CharacterSkinMod`（由 `ContentPatcherMod` 统一接管）。
+- 移动端加载器数据目录保持 `/sdcard/Android/data/<pkg>/files/CesiumLoader` 不变，保留 `CesiumLoader.Mobile.Bootstrap`、`CesiumLoader.Mobile.API` 程序集名、命名空间与入口签名兼容，并随移动端产物保留上游 MIT 许可声明。
+
 ## [4.13.0] - 2026-12-29
 
 ### SDK
