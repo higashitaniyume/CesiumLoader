@@ -2,6 +2,15 @@
 
 欢迎您使用 **CesiumLoader** 模组加载器，衷心感谢您的信任与支持！如果您在游戏或模组加载过程中遇到任何异常、兼容问题或有改进建议，非常欢迎前往 [GitHub Issues](https://github.com/higashitaniyume/CesiumLoader/issues) 反馈，也可以加入企鹅三群 **1071939984**（主群）、一群 **1078464597**（[点击加群](https://qm.qq.com/cgi-bin/qm/qr?k=tYrqev4U2Xr2PPAA4EkILA0NKmP3zgeU&jump_from=webapi&authKey=jHiIqsg0jEV53dBtQ9V3qXohKKHwLDGmfWprcrg7gueM9pU9iz+ST/QHR6d1j3wa)）、二群 **1132381330**（[点击加群](https://qm.qq.com/cgi-bin/qm/qr?k=hdNymhlWG6hpneJRaz_KQBWwhDUoDsTN&jump_from=webapi&authKey=Z0K81bVlJ0c0wN4pO2EKOmudeBnc+AC3aR1UiYY3UXObTHdfvrnJIxfE+KxDyfZX)）或 [Discord 频道](https://discord.gg/SZaYSwGX94) 与我们联系交流，我们会认真倾听并尽力协助处理。
 
+## [4.12.0] - 2026-12-29
+
+### 内置模组
+
+- `CombatOddsMod`（`3.2.0`）：
+  - 新增以自己为中心的常显地块步数距离功能（默认开启，配置项 `AlwaysShowTileDistance`），直接调用游戏原生 `LandManager.GetMinimumStepsFromSelf()` 计算步数并优先复用原生 `MapDistanceTips_Com_StepNum` 组件（包加载完成前自动回退为描边数字），不影响窗口焦点栈，不可达格显示 `—`，自己脚下格隐藏 `0`。
+  - 拖动地图期间数字持续跟随地块显示；使用右侧放大镜测距、选牌点数触发原生距离提示，以及处于战斗窗口或结算界面时自动隐藏避让。
+  - 新增 PC 热键配置项 `ToggleTileDistanceKey`（默认 `F6`，设为 `None` 可禁用），输入框聚焦时不误触发，切换后即时生效并保存回 `config.json`（含短时游戏内提示）。
+
 ## [4.11.0] - 2026-12-28
 
 ### 内置模组
