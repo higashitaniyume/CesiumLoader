@@ -60,6 +60,7 @@ namespace CombatOddsMod
         private readonly Dictionary<long, Entry> _entries = new Dictionary<long, Entry>();
         private readonly HashSet<long> _active = new HashSet<long>();
         private readonly List<long> _stale = new List<long>();
+        private readonly ClassicPlayerAttrOverlay _classic = new ClassicPlayerAttrOverlay();
 
         private BattleLogic _battle;
         private UI.UIBattleInfoPanel _panel;
@@ -69,6 +70,7 @@ namespace CombatOddsMod
         private long _hoverId;
         private bool _polling;
         private bool _enabled = true;
+        private bool _useClassic;
         private bool _warned;
         private float _nextDataAt;
 
@@ -91,6 +93,7 @@ namespace CombatOddsMod
         {
             UpdateEvents.LateUpdate -= Poll;
             _polling = false;
+            _classic.Dispose();
             ClearEntries();
             HideTip();
             try { _tip?.Dispose(); } catch { }
@@ -101,6 +104,38 @@ namespace CombatOddsMod
             _battle = null;
         }
 
+        /// <summary>同步总开关与显示模式（原生 UICom_AttrInfo / 经典悬浮攻防标签）及经典布局参数。</summary>
+        public void SetMode(bool enabled, bool useClassic, double fontSize, double offsetX, double offsetY, bool refreshBackdrop = false)
+        {
+            bool modeChanged = enabled != _enabled || useClassic != _useClassic;
+            _enabled = enabled;
+            _useClassic = useClassic;
+            _classic.SetLayout(fontSize, offsetX, offsetY);
+            if (!modeChanged)
+            {
+                if (refreshBackdrop && enabled && useClassic) _classic.InvalidateBackdrop();
+                return;
+            }
+            if (!enabled)
+            {
+                DetachAll();
+                HideTip();
+                _classic.SetEnabled(false);
+                return;
+            }
+            if (useClassic)
+            {
+                DetachAll();
+                HideTip();
+                _classic.SetEnabled(true);
+                _classic.InvalidateBackdrop();
+            }
+            else
+            {
+                _classic.SetEnabled(false);
+            }
+        }
+
         /// <summary>同步配置开关（ShowBoardPlayerAttrs）。关闭时摘除隐藏但不销毁，避免运行期委托悬空。</summary>
         public void SetEnabled(bool enabled)
         {
@@ -109,6 +144,11 @@ namespace CombatOddsMod
             {
                 DetachAll();
                 HideTip();
+                _classic.SetEnabled(false);
+            }
+            else if (_useClassic)
+            {
+                _classic.SetEnabled(true);
             }
         }
 
@@ -379,6 +419,21 @@ namespace CombatOddsMod
         {
             try
             {
+                if (!_enabled)
+                {
+                    DetachAll();
+                    HideTip();
+                    _classic.SetEnabled(false);
+                    return;
+                }
+                if (_useClassic)
+                {
+                    DetachAll();
+                    HideTip();
+                    _classic.Poll();
+                    return;
+                }
+                _classic.SetEnabled(false);
                 Update(_enabled);
                 if (!_enabled || _panel == null || !_panel.visible || _panel.scaleX == 0f || _panel.scaleY == 0f)
                 {

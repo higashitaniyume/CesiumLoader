@@ -41,12 +41,20 @@
   "OverlayOffsetY": 0.0,
   // 在主 HUD 的攻击力后显示筹码提供的攻击加成。
   "ShowRelicAtkBonus": true,
-  // 在棋盘上为所有角色（含自己）复用原生怪物风格头顶信息条：常显攻防（含筹码加攻，悬停看明细）、血量、额外移速与自身 Buff，点击可查看 Buff 详情。
+  // 在棋盘上为所有角色（含自己）显示头顶信息：默认复用原生怪物风格信息条（常显攻防、血量、额外移速与自身 Buff），也可开启 UseClassicBoardPlayerAttrs 切回经典简洁「攻 / 防」标签。
   "ShowBoardPlayerAttrs": true,
-  // 棋盘上的怪物技能 CD 后面垫一块深色底，压在地图上也看得清。
+  // 恢复经典头顶简洁「攻 / 防」悬浮标签（悬停看筹码加攻明细）；默认关闭（使用原生 UICom_AttrInfo 信息条）。
+  "UseClassicBoardPlayerAttrs": false,
+  // 棋盘上的经典头顶攻防、怪物技能 CD 后面垫一块深色底，压在地图上也看得清。
   "LabelBackground": true,
   // 主界面攻击力旁边，每个加攻筹码显示一个图标，右下角写 +N；关闭则只显示加成后的总攻击。
   "AtkBonusIcons": true,
+  // 经典头顶攻防标签的水平偏移（像素，正数右移；仅开启 UseClassicBoardPlayerAttrs 时生效）。
+  "PlayerAttrOffsetX": 0.0,
+  // 经典头顶攻防标签的垂直偏移（像素，正数下移；仅开启 UseClassicBoardPlayerAttrs 时生效）。
+  "PlayerAttrOffsetY": 0.0,
+  // 经典头顶攻防标签的字号（12–64，默认 28；仅开启 UseClassicBoardPlayerAttrs 时生效）。
+  "PlayerAttrFontSize": 28.0,
   // 把攻击力加成明细写入加载器日志。
   "LogAtkBonusDetail": false,
   // 把每次战斗读数写入加载器日志；默认关闭。
@@ -220,22 +228,46 @@
       "ja": "メイン HUD の攻撃力の後ろにチップによる攻撃ボーナスを表示します。"
     },
     "ShowBoardPlayerAttrs": {
-      "zh-Hans": "在棋盘上为所有角色（含自己）复用原生怪物风格头顶信息条：常显攻防（含筹码加攻，悬停看明细）、血量、额外移速与自身 Buff，点击可查看 Buff 详情。",
-      "zh-Hant": "在棋盤上為所有角色（含自己）復用原生怪物風格頭頂資訊條：常顯攻防（含籌碼加攻，懸停看明細）、血量、額外移速與自身 Buff，點擊可查看 Buff 詳情。",
-      "en": "Reuse the native monster-style overhead info bar for all heroes (including yourself): always shows ATK/DEF (with relic bonuses and hover breakdown), HP, extra move, and buffs with click-to-inspect details.",
-      "ja": "盤面上の全キャラクター（自分を含む）にネイティブのモンスター風頭上情報バーを表示します：攻防（チップ加算・ホバー内訳あり）、HP、追加移動、バフ（クリックで詳細表示）を常時表示します。"
+      "zh-Hans": "在棋盘上为所有角色（含自己）显示头顶信息：默认复用原生怪物风格信息条（常显攻防、血量、额外移速与自身 Buff），也可开启 UseClassicBoardPlayerAttrs 切回经典简洁「攻 / 防」标签。",
+      "zh-Hant": "在棋盤上為所有角色（含自己）顯示頭頂資訊：預設復用原生怪物風格資訊條（常顯攻防、血量、額外移速與自身 Buff），也可開啟 UseClassicBoardPlayerAttrs 切回經典簡潔「攻 / 防」標籤。",
+      "en": "Show overhead stats for all heroes (including yourself): uses the native monster-style info bar by default (ATK/DEF, HP, extra move, and buffs), or switch back to the classic compact ATK/DEF label via UseClassicBoardPlayerAttrs.",
+      "ja": "盤面上の全キャラクター（自分を含む）に頭上情報を表示します：既定ではネイティブのモンスター風バー（攻防・HP・追加移動・バフ）を使い、UseClassicBoardPlayerAttrs でクラシックな「攻 / 防」ラベルに戻せます。"
+    },
+    "UseClassicBoardPlayerAttrs": {
+      "zh-Hans": "恢复经典头顶简洁「攻 / 防」悬浮标签（悬停看筹码加攻明细）；默认关闭（使用原生 UICom_AttrInfo 信息条）。",
+      "zh-Hant": "恢復經典頭頂簡潔「攻 / 防」懸浮標籤（懸停看籌碼加攻明細）；預設關閉（使用原生 UICom_AttrInfo 資訊條）。",
+      "en": "Restore the classic compact overhead ATK/DEF floating label (hover for chip bonus breakdown); off by default (uses the native UICom_AttrInfo bar).",
+      "ja": "クラシックな頭上の「攻 / 防」シンプルラベルに戻します（ホバーでチップ加算内訳）。既定オフ（ネイティブの UICom_AttrInfo バーを使用）。"
     },
     "LabelBackground": {
-      "zh-Hans": "棋盘上的怪物技能 CD 后面垫一块深色底，压在地图上也看得清。",
-      "zh-Hant": "棋盤上的怪物技能 CD 後面墊一塊深色底，壓在地圖上也看得清。",
-      "en": "Draw a dark backdrop behind on-board monster skill cooldown labels so they stay readable over the map.",
-      "ja": "盤面上のモンスターのスキル CD の後ろに暗い下地を敷き、マップ上でも読みやすくします。"
+      "zh-Hans": "棋盘上的经典头顶攻防、怪物技能 CD 后面垫一块深色底，压在地图上也看得清。",
+      "zh-Hant": "棋盤上的經典頭頂攻防、怪物技能 CD 後面墊一塊深色底，壓在地圖上也看得清。",
+      "en": "Draw a dark backdrop behind classic on-board ATK/DEF and monster skill cooldown labels so they stay readable over the map.",
+      "ja": "盤面上のクラシック頭上攻防・モンスターのスキル CD の後ろに暗い下地を敷き、マップ上でも読みやすくします。"
     },
     "AtkBonusIcons": {
       "zh-Hans": "主界面攻击力旁边，每个加攻筹码显示一个图标，右下角写 +N；关闭则只显示加成后的总攻击。",
       "zh-Hant": "主介面攻擊力旁邊，每個加攻籌碼顯示一個圖示，右下角寫 +N；關閉則只顯示加成後的總攻擊。",
       "en": "Next to the main HUD attack, show one icon per attack-boosting chip with +N in its corner; when off, show only the boosted total.",
       "ja": "メイン HUD の攻撃力の横に、攻撃力を上げるチップごとにアイコンを表示し右下に +N を書きます。オフなら加算後の合計のみ表示します。"
+    },
+    "PlayerAttrOffsetX": {
+      "zh-Hans": "经典头顶攻防标签的水平偏移（像素，正数右移；仅开启 UseClassicBoardPlayerAttrs 时生效）。",
+      "zh-Hant": "經典頭頂攻防標籤的水平偏移（像素，正數右移；僅開啟 UseClassicBoardPlayerAttrs 時生效）。",
+      "en": "Horizontal offset of the classic overhead ATK/DEF label in pixels (positive moves right; applies only when UseClassicBoardPlayerAttrs is on).",
+      "ja": "クラシック頭上攻防ラベルの水平オフセット（ピクセル、正で右へ。UseClassicBoardPlayerAttrs 有効時のみ）。"
+    },
+    "PlayerAttrOffsetY": {
+      "zh-Hans": "经典头顶攻防标签的垂直偏移（像素，正数下移；仅开启 UseClassicBoardPlayerAttrs 时生效）。",
+      "zh-Hant": "經典頭頂攻防標籤的垂直偏移（像素，正數下移；僅開啟 UseClassicBoardPlayerAttrs 時生效）。",
+      "en": "Vertical offset of the classic overhead ATK/DEF label in pixels (positive moves down; applies only when UseClassicBoardPlayerAttrs is on).",
+      "ja": "クラシック頭上攻防ラベルの垂直オフセット（ピクセル、正で下へ。UseClassicBoardPlayerAttrs 有効時のみ）。"
+    },
+    "PlayerAttrFontSize": {
+      "zh-Hans": "经典头顶攻防标签的字号（12–64，默认 28；仅开启 UseClassicBoardPlayerAttrs 时生效）。",
+      "zh-Hant": "經典頭頂攻防標籤的字級（12–64，預設 28；僅開啟 UseClassicBoardPlayerAttrs 時生效）。",
+      "en": "Font size of the classic overhead ATK/DEF label (12–64, default 28; applies only when UseClassicBoardPlayerAttrs is on).",
+      "ja": "クラシック頭上攻防ラベルの文字サイズ（12～64、既定 28。UseClassicBoardPlayerAttrs 有効時のみ）。"
     },
     "LogAtkBonusDetail": {
       "zh-Hans": "把攻击力加成明细写入加载器日志。",

@@ -123,6 +123,10 @@ namespace CombatOddsMod
                         configChanged |= c.SetDefault("ShowDefenseChoiceButtons", d.ShowDefenseChoiceButtons);
                         configChanged |= c.SetDefault("DefenseChoiceFontSize", d.DefenseChoiceFontSize);
                         configChanged |= c.SetDefault("DefenseChoiceOffsetY", d.DefenseChoiceOffsetY);
+                        configChanged |= c.SetDefault("UseClassicBoardPlayerAttrs", d.UseClassicBoardPlayerAttrs);
+                        configChanged |= c.SetDefault("PlayerAttrOffsetX", d.PlayerAttrOffsetX);
+                        configChanged |= c.SetDefault("PlayerAttrOffsetY", d.PlayerAttrOffsetY);
+                        configChanged |= c.SetDefault("PlayerAttrFontSize", d.PlayerAttrFontSize);
                         configChanged |= c.SetDefault("AlwaysShowTileDistance", d.AlwaysShowTileDistance);
                         configChanged |= c.SetDefault("ToggleTileDistanceKey", d.ToggleTileDistanceKey);
                     }
@@ -147,9 +151,13 @@ namespace CombatOddsMod
                     _cfg.OverlayOffsetX        = c.GetDouble("OverlayOffsetX", d.OverlayOffsetX);
                     _cfg.OverlayOffsetY        = c.GetDouble("OverlayOffsetY", d.OverlayOffsetY);
                     _cfg.ShowRelicAtkBonus     = c.GetBool("ShowRelicAtkBonus", d.ShowRelicAtkBonus);
-                    _cfg.ShowBoardPlayerAttrs  = c.GetBool("ShowBoardPlayerAttrs", d.ShowBoardPlayerAttrs);
-                    _cfg.LabelBackground       = c.GetBool("LabelBackground", d.LabelBackground);
-                    _cfg.AtkBonusIcons         = c.GetBool("AtkBonusIcons", d.AtkBonusIcons);
+                    _cfg.ShowBoardPlayerAttrs       = c.GetBool("ShowBoardPlayerAttrs", d.ShowBoardPlayerAttrs);
+                    _cfg.UseClassicBoardPlayerAttrs = c.GetBool("UseClassicBoardPlayerAttrs", d.UseClassicBoardPlayerAttrs);
+                    _cfg.LabelBackground            = c.GetBool("LabelBackground", d.LabelBackground);
+                    _cfg.AtkBonusIcons              = c.GetBool("AtkBonusIcons", d.AtkBonusIcons);
+                    _cfg.PlayerAttrOffsetX          = c.GetDouble("PlayerAttrOffsetX", d.PlayerAttrOffsetX);
+                    _cfg.PlayerAttrOffsetY          = c.GetDouble("PlayerAttrOffsetY", d.PlayerAttrOffsetY);
+                    _cfg.PlayerAttrFontSize         = c.GetDouble("PlayerAttrFontSize", d.PlayerAttrFontSize);
                     _cfg.LogAtkBonusDetail     = c.GetBool("LogAtkBonusDetail", d.LogAtkBonusDetail);
                     _cfg.LogBattleOdds         = c.GetBool("LogBattleOdds", d.LogBattleOdds);
                     _cfg.ShowSkillCooldown     = c.GetBool("ShowSkillCooldown", d.ShowSkillCooldown);
@@ -205,8 +213,12 @@ namespace CombatOddsMod
                         c.Set("OverlayOffsetY", _cfg.OverlayOffsetY);
                         c.Set("ShowRelicAtkBonus", _cfg.ShowRelicAtkBonus);
                         c.Set("ShowBoardPlayerAttrs", _cfg.ShowBoardPlayerAttrs);
+                        c.Set("UseClassicBoardPlayerAttrs", _cfg.UseClassicBoardPlayerAttrs);
                         c.Set("LabelBackground", _cfg.LabelBackground);
                         c.Set("AtkBonusIcons", _cfg.AtkBonusIcons);
+                        c.Set("PlayerAttrOffsetX", _cfg.PlayerAttrOffsetX);
+                        c.Set("PlayerAttrOffsetY", _cfg.PlayerAttrOffsetY);
+                        c.Set("PlayerAttrFontSize", _cfg.PlayerAttrFontSize);
                         c.Set("LogAtkBonusDetail", _cfg.LogAtkBonusDetail);
                         c.Set("LogBattleOdds", _cfg.LogBattleOdds);
                         c.Set("ShowSkillCooldown", _cfg.ShowSkillCooldown);
@@ -271,7 +283,9 @@ namespace CombatOddsMod
             LabelBackdrop.Enabled = _cfg.LabelBackground;
             if (_playerAttrOverlay != null)
             {
-                _playerAttrOverlay.SetEnabled(_cfg.ShowBoardPlayerAttrs);
+                _playerAttrOverlay.SetMode(_cfg.ShowBoardPlayerAttrs, _cfg.UseClassicBoardPlayerAttrs,
+                    _cfg.PlayerAttrFontSize, _cfg.PlayerAttrOffsetX, _cfg.PlayerAttrOffsetY,
+                    refreshBackdrop: true);
             }
             if (_handCount != null)
             {
@@ -447,7 +461,8 @@ namespace CombatOddsMod
             try
             {
                 _playerAttrOverlay = new PlayerAttrOverlay();
-                _playerAttrOverlay.SetEnabled(_cfg.ShowBoardPlayerAttrs);
+                _playerAttrOverlay.SetMode(_cfg.ShowBoardPlayerAttrs, _cfg.UseClassicBoardPlayerAttrs,
+                    _cfg.PlayerAttrFontSize, _cfg.PlayerAttrOffsetX, _cfg.PlayerAttrOffsetY);
                 _playerAttrOverlay.Start();
             }
             catch (Exception e) { SdkLog.Warn("CombatOdds", "棋盘玩家原生头顶信息条初始化失败: " + e.Message); }
@@ -513,7 +528,8 @@ namespace CombatOddsMod
             if (_playerAttrOverlay != null && now - _lastOverlaySyncAt >= 2f)
             {
                 _lastOverlaySyncAt = now;
-                _playerAttrOverlay.SetEnabled(_cfg.ShowBoardPlayerAttrs);
+                _playerAttrOverlay.SetMode(_cfg.ShowBoardPlayerAttrs, _cfg.UseClassicBoardPlayerAttrs,
+                    _cfg.PlayerAttrFontSize, _cfg.PlayerAttrOffsetX, _cfg.PlayerAttrOffsetY);
             }
         }
 

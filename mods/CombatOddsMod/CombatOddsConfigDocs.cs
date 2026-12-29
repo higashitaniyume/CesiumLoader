@@ -120,15 +120,35 @@ namespace CombatOddsMod
                 "Next to the main HUD attack, show one icon per attack-boosting chip with +N in its corner; when off, show only the boosted total.",
                 "メイン HUD の攻撃力の横に、攻撃力を上げるチップごとにアイコンを表示し右下に +N を書きます。オフなら加算後の合計のみ表示します。"));
             changed |= config.Describe("LabelBackground", D(
-                "棋盘上的怪物技能 CD 后面垫一块深色底，压在地图上也看得清。",
-                "棋盤上的怪物技能 CD 後面墊一塊深色底，壓在地圖上也看得清。",
-                "Draw a dark backdrop behind on-board monster skill cooldown labels so they stay readable over the map.",
-                "盤面上のモンスターのスキル CD の後ろに暗い下地を敷き、マップ上でも読みやすくします。"));
+                "棋盘上的经典头顶攻防、怪物技能 CD 后面垫一块深色底，压在地图上也看得清。",
+                "棋盤上的經典頭頂攻防、怪物技能 CD 後面墊一塊深色底，壓在地圖上也看得清。",
+                "Draw a dark backdrop behind classic on-board ATK/DEF and monster skill cooldown labels so they stay readable over the map.",
+                "盤面上のクラシック頭上攻防・モンスターのスキル CD の後ろに暗い下地を敷き、マップ上でも読みやすくします。"));
             changed |= config.Describe("ShowBoardPlayerAttrs", D(
-                "在棋盘上为所有角色（含自己）复用原生怪物风格头顶信息条：常显攻防（含筹码加攻，悬停看明细）、血量、额外移速与自身 Buff，点击可查看 Buff 详情。",
-                "在棋盤上為所有角色（含自己）復用原生怪物風格頭頂資訊條：常顯攻防（含籌碼加攻，懸停看明細）、血量、額外移速與自身 Buff，點擊可查看 Buff 詳情。",
-                "Reuse the native monster-style overhead info bar for all heroes (including yourself): always shows ATK/DEF (with relic bonuses and hover breakdown), HP, extra move, and buffs with click-to-inspect details.",
-                "盤面上の全キャラクター（自分を含む）にネイティブのモンスター風頭上情報バーを表示します：攻防（チップ加算・ホバー内訳あり）、HP、追加移動、バフ（クリックで詳細表示）を常時表示します。"));
+                "在棋盘上为所有角色（含自己）显示头顶信息：默认复用原生怪物风格信息条（常显攻防、血量、额外移速与自身 Buff），也可开启 UseClassicBoardPlayerAttrs 切回经典简洁「攻 / 防」标签。",
+                "在棋盤上為所有角色（含自己）顯示頭頂資訊：預設復用原生怪物風格資訊條（常顯攻防、血量、額外移速與自身 Buff），也可開啟 UseClassicBoardPlayerAttrs 切回經典簡潔「攻 / 防」標籤。",
+                "Show overhead stats for all heroes (including yourself): uses the native monster-style info bar by default (ATK/DEF, HP, extra move, and buffs), or switch back to the classic compact ATK/DEF label via UseClassicBoardPlayerAttrs.",
+                "盤面上の全キャラクター（自分を含む）に頭上情報を表示します：既定ではネイティブのモンスター風バー（攻防・HP・追加移動・バフ）を使い、UseClassicBoardPlayerAttrs でクラシックな「攻 / 防」ラベルに戻せます。"));
+            changed |= config.Describe("UseClassicBoardPlayerAttrs", D(
+                "恢复经典头顶简洁「攻 / 防」悬浮标签（悬停看筹码加攻明细）；默认关闭（使用原生 UICom_AttrInfo 信息条）。",
+                "恢復經典頭頂簡潔「攻 / 防」懸浮標籤（懸停看籌碼加攻明細）；預設關閉（使用原生 UICom_AttrInfo 資訊條）。",
+                "Restore the classic compact overhead ATK/DEF floating label (hover for chip bonus breakdown); off by default (uses the native UICom_AttrInfo bar).",
+                "クラシックな頭上の「攻 / 防」シンプルラベルに戻します（ホバーでチップ加算内訳）。既定オフ（ネイティブの UICom_AttrInfo バーを使用）。"));
+            changed |= config.Describe("PlayerAttrOffsetX", D(
+                "经典头顶攻防标签的水平偏移（像素，正数右移；仅开启 UseClassicBoardPlayerAttrs 时生效）。",
+                "經典頭頂攻防標籤的水平偏移（像素，正數右移；僅開啟 UseClassicBoardPlayerAttrs 時生效）。",
+                "Horizontal offset of the classic overhead ATK/DEF label in pixels (positive moves right; applies only when UseClassicBoardPlayerAttrs is on).",
+                "クラシック頭上攻防ラベルの水平オフセット（ピクセル、正で右へ。UseClassicBoardPlayerAttrs 有効時のみ）。"));
+            changed |= config.Describe("PlayerAttrOffsetY", D(
+                "经典头顶攻防标签的垂直偏移（像素，正数下移；仅开启 UseClassicBoardPlayerAttrs 时生效）。",
+                "經典頭頂攻防標籤的垂直偏移（像素，正數下移；僅開啟 UseClassicBoardPlayerAttrs 時生效）。",
+                "Vertical offset of the classic overhead ATK/DEF label in pixels (positive moves down; applies only when UseClassicBoardPlayerAttrs is on).",
+                "クラシック頭上攻防ラベルの垂直オフセット（ピクセル、正で下へ。UseClassicBoardPlayerAttrs 有効時のみ）。"));
+            changed |= config.Describe("PlayerAttrFontSize", D(
+                "经典头顶攻防标签的字号（12–64，默认 28；仅开启 UseClassicBoardPlayerAttrs 时生效）。",
+                "經典頭頂攻防標籤的字級（12–64，預設 28；僅開啟 UseClassicBoardPlayerAttrs 時生效）。",
+                "Font size of the classic overhead ATK/DEF label (12–64, default 28; applies only when UseClassicBoardPlayerAttrs is on).",
+                "クラシック頭上攻防ラベルの文字サイズ（12～64、既定 28。UseClassicBoardPlayerAttrs 有効時のみ）。"));
             changed |= config.Describe("LogAtkBonusDetail", D(
                 "把攻击力加成明细写入加载器日志。",
                 "把攻擊力加成明細寫入載入器日誌。",

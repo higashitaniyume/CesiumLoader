@@ -42,12 +42,20 @@ namespace CombatOddsMod
         public double OverlayOffsetY = 0;
         /// <summary>是否在主 HUD(左下角)的攻击力后面追加显示星币锤/手电筒/美工刀带来的攻击力加成。</summary>
         public bool ShowRelicAtkBonus = true;
-        /// <summary>是否在棋盘上为所有角色（含自己）复用原生怪物风格头顶信息条 UICom_AttrInfo（常显攻防、血量、额外移速与自身 Buff）。</summary>
+        /// <summary>是否在棋盘上为所有角色（含自己）显示头顶属性（默认复用原生 UICom_AttrInfo，可经 UseClassicBoardPlayerAttrs 切回经典简洁攻防标签）。</summary>
         public bool ShowBoardPlayerAttrs = true;
-        /// <summary>棋盘上的小标签（怪物技能 CD）后面垫深色底，压在地图上也看得清。</summary>
+        /// <summary>恢复经典头顶简洁「攻 / 防」悬浮标签（默认关闭，开启后替代原生 UICom_AttrInfo 信息条，字号与偏移由 PlayerAttrFontSize/Offset 控制）。</summary>
+        public bool UseClassicBoardPlayerAttrs = false;
+        /// <summary>棋盘上的小标签（经典头顶攻防、怪物技能 CD）后面垫深色底，压在地图上也看得清。</summary>
         public bool LabelBackground = true;
         /// <summary>主 HUD 攻击力旁：每个加攻筹码显示一个图标、右下角写 +N（关掉则和原来一样只显示加成后的总攻击）。</summary>
         public bool AtkBonusIcons = true;
+        /// <summary>经典头顶攻防标签相对角色头顶的水平微调（像素，正=右移；仅 UseClassicBoardPlayerAttrs 开启时生效）。</summary>
+        public double PlayerAttrOffsetX = 0;
+        /// <summary>经典头顶攻防标签相对角色头顶的垂直微调（像素，正=下移；仅 UseClassicBoardPlayerAttrs 开启时生效）。</summary>
+        public double PlayerAttrOffsetY = 0;
+        /// <summary>经典头顶攻防标签的字号（12–64，默认 28；仅 UseClassicBoardPlayerAttrs 开启时生效）。</summary>
+        public double PlayerAttrFontSize = 28;
         /// <summary>把每次攻击的攻击力加成明细打进加载器日志(星币/治愈/星光/血量/持有筹码 + 各筹码加成), 便于与结算伤害对拍。</summary>
         public bool LogAtkBonusDetail = false;
         /// <summary>是否把每次战斗读数(多行框)写进加载器日志。默认关闭: 读数已经显示在战斗窗口面板与通知里,
