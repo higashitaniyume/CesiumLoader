@@ -45,9 +45,14 @@ public override void OnUnload()
 }
 ```
 
-### 2. 有序拦截（`Intercept`）
+### 2. 有序拦截（`Intercept`）与“跳过原回调但不吞观察事件”
 
-`priority` 数值越小越靠外（越先执行）；调用 `await next()` 放行给下一层拦截器与游戏原回调，不调用 `next()` 直接返回即可短路吞掉本次回调：
+`priority` 数值越小越靠外（越先执行）；调用 `await next()` 放行给下一层拦截器与游戏原回调，不调用 `next()` 直接返回即可彻底短路吞掉本次回调。
+
+`GameEvents` 的 17 个纯观察下行槽位（16 个战斗 RPC + `GameFinishS2C`）均已接入 `RpcCallbackHub.Subscribe` 与中枢共享单层包装。当模组需要“**跳过游戏原回调（例如替代动画演播），但不让 `GameEvents` 等只读观察者漏收事件**”时，请使用 `RpcCallbackContext<TModel>` 提供的两个协作成员：
+
+- `ctx.SuppressOriginal()`：标记跳过最底层游戏原回调，然后照常 `await next()` —— 后续拦截器与全部只读观察者（含 `GameEvents`）照常收到且仅收到一次事件。
+- `ctx.NotifyObservers()`：若需要提前返回不调 `next()`，可先幂等调用本方法触发一次全部只读观察者（`ctx.ObserversNotified` 可查状态）。
 
 ```csharp
 using CesiumLoader.SDK.Networking;
@@ -55,12 +60,17 @@ using Core.Net;
 using Cysharp.Threading.Tasks;
 using party.protocol;
 
-IDisposable sub = RpcCallbackHub.Intercept<RoundStartS2CRPC, RoundStartS2C>(
+// 推荐：跳过游戏原回调，但保留其他拦截器与 GameEvents 只读观察者
+IDisposable sub = RpcCallbackHub.Intercept<MoveS2CRPC, MoveS2C>(
     async (ctx, next) =>
     {
-        // ctx.Model / ctx.ErrorId / ctx.IsDispatch
-        if (ShouldBlock(ctx.Model))
-            return; // 短路，不执行后续拦截器与游戏原回调
+        if (ShouldSkipMove(ctx.Model))
+        {
+            ctx.SuppressOriginal();
+            await next(); // 观察者与内层拦截器照常收到事件，游戏原回调被跳过
+            await ApplyInstantMoveAsync(ctx.Model);
+            return;
+        }
 
         await next();
     },

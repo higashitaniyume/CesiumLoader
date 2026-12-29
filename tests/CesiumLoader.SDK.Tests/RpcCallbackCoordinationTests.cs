@@ -366,6 +366,100 @@ namespace CesiumLoader.SDK.Tests
         }
 
         [Fact]
+        public async Task HubCore_SuppressOriginal_NotifiesObserversAndInnerInterceptorsOnce_SkipsGameHandler()
+        {
+            var mgr = new FakeS2CRpcManager();
+            var game = new GameLogic.FakeGameRoundLogic();
+            mgr.RoundStartS2C.OnRoundStartS2CServerCallBackAsync = game.OnRoundStart;
+
+            var hub = new RpcCallbackHubCore();
+            var trace = new List<string>();
+
+            using var outer = hub.RegisterInterceptor<FakeRoundStartS2CRPC, FakeRoundModel>(
+                typeof(FakeS2CRpcManager),
+                async (ctx, next) =>
+                {
+                    trace.Add("outer:before");
+                    ctx.SuppressOriginal();
+                    await next();
+                    trace.Add("outer:after");
+                },
+                priority: -10,
+                label: "SkipAnimOuter",
+                managerProvider: () => mgr);
+
+            using var inner = hub.RegisterInterceptor<FakeRoundStartS2CRPC, FakeRoundModel>(
+                typeof(FakeS2CRpcManager),
+                async (ctx, next) =>
+                {
+                    trace.Add("inner:suppressed=" + ctx.OriginalSuppressed);
+                    await next();
+                },
+                priority: 0,
+                label: "InnerObserver",
+                managerProvider: () => mgr);
+
+            using var obs = hub.RegisterObserver<FakeRoundStartS2CRPC, FakeRoundModel>(
+                typeof(FakeS2CRpcManager),
+                (m, e, d) => trace.Add("obs:" + m.Round),
+                "GameEvents",
+                () => mgr);
+
+            await mgr.RoundStartS2C.OnRoundStartS2CServerCallBackAsync(new FakeRoundModel { Round = 8 }, 0, true);
+
+            Assert.Equal(new[] { "outer:before", "inner:suppressed=True", "obs:8", "outer:after" }, trace);
+            Assert.Equal(0, game.Calls);
+        }
+
+        [Fact]
+        public async Task HubCore_NotifyObserversThenShortCircuit_NotifiesObserversOnce_SkipsInnerAndGame()
+        {
+            var mgr = new FakeS2CRpcManager();
+            var game = new GameLogic.FakeGameRoundLogic();
+            mgr.RoundStartS2C.OnRoundStartS2CServerCallBackAsync = game.OnRoundStart;
+
+            var hub = new RpcCallbackHubCore();
+            var trace = new List<string>();
+
+            using var outer = hub.RegisterInterceptor<FakeRoundStartS2CRPC, FakeRoundModel>(
+                typeof(FakeS2CRpcManager),
+                async (ctx, next) =>
+                {
+                    trace.Add("outer:before");
+                    ctx.NotifyObservers();
+                    ctx.NotifyObservers(); // 幂等：只触发一次
+                    Assert.True(ctx.ObserversNotified);
+                    trace.Add("outer:handled");
+                    await UniTask.CompletedTask;
+                },
+                priority: -10,
+                label: "SkipAnimOuter",
+                managerProvider: () => mgr);
+
+            using var inner = hub.RegisterInterceptor<FakeRoundStartS2CRPC, FakeRoundModel>(
+                typeof(FakeS2CRpcManager),
+                async (ctx, next) =>
+                {
+                    trace.Add("inner:called");
+                    await next();
+                },
+                priority: 0,
+                label: "Inner",
+                managerProvider: () => mgr);
+
+            using var obs = hub.RegisterObserver<FakeRoundStartS2CRPC, FakeRoundModel>(
+                typeof(FakeS2CRpcManager),
+                (m, e, d) => trace.Add("obs:" + m.Round),
+                "GameEvents",
+                () => mgr);
+
+            await mgr.RoundStartS2C.OnRoundStartS2CServerCallBackAsync(new FakeRoundModel { Round = 9 }, 0, true);
+
+            Assert.Equal(new[] { "outer:before", "obs:9", "outer:handled" }, trace);
+            Assert.Equal(0, game.Calls);
+        }
+
+        [Fact]
         public async Task HubCore_YieldsToOuterLegacyMod_AndRehooksWhenGameResetsSlot()
         {
             var mgr = new FakeS2CRpcManager();

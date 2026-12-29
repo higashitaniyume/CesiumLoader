@@ -442,46 +442,50 @@ namespace CesiumLoader.SDK.Gameplay
 
         private static readonly HookSlot<Core.Net.PredictActionS2CRPC.OnPredictActionS2CServerDelegate> _predictHook =
             new HookSlot<Core.Net.PredictActionS2CRPC.OnPredictActionS2CServerDelegate>();
-        private static readonly HookSlot<Core.Net.BattleUseCardS2CRPC.OnBattleUseCardS2CServerDelegate> _battleUseCardHook =
-            new HookSlot<Core.Net.BattleUseCardS2CRPC.OnBattleUseCardS2CServerDelegate>();
-        private static readonly HookSlot<Core.Net.UseEffectCardS2CRPC.OnUseEffectCardS2CServerDelegate> _effectCardHook =
-            new HookSlot<Core.Net.UseEffectCardS2CRPC.OnUseEffectCardS2CServerDelegate>();
-        private static readonly HookSlot<Core.Net.UseQuickCardS2CRPC.OnUseQuickCardS2CServerDelegate> _quickCardHook =
-            new HookSlot<Core.Net.UseQuickCardS2CRPC.OnUseQuickCardS2CServerDelegate>();
-        private static readonly HookSlot<Core.Net.SelectRelicS2CRPC.OnSelectRelicS2CServerDelegate> _relicHook =
-            new HookSlot<Core.Net.SelectRelicS2CRPC.OnSelectRelicS2CServerDelegate>();
-        private static readonly HookSlot<Core.Net.RoomHeroCardChangeS2CRPC.OnRoomHeroCardChangeS2CServerDelegate> _cardChangeHook =
-            new HookSlot<Core.Net.RoomHeroCardChangeS2CRPC.OnRoomHeroCardChangeS2CServerDelegate>();
-        private static readonly HookSlot<Core.Net.ThrowDiceResultS2CRPC.OnThrowDiceResultS2CServerDelegate> _diceHook =
-            new HookSlot<Core.Net.ThrowDiceResultS2CRPC.OnThrowDiceResultS2CServerDelegate>();
-        private static readonly HookSlot<Core.Net.SelectRewardCardS2CRPC.OnSelectRewardCardS2CServerDelegate> _rewardCardHook =
-            new HookSlot<Core.Net.SelectRewardCardS2CRPC.OnSelectRewardCardS2CServerDelegate>();
-        private static readonly HookSlot<Core.Net.SyncRelicsS2CRPC.OnSyncRelicsS2CServerDelegate> _syncRelicsHook =
-            new HookSlot<Core.Net.SyncRelicsS2CRPC.OnSyncRelicsS2CServerDelegate>();
-        private static readonly HookSlot<Core.Net.UpdateHeroAttrS2CRPC.OnUpdateHeroAttrS2CServerDelegate> _attrHook =
-            new HookSlot<Core.Net.UpdateHeroAttrS2CRPC.OnUpdateHeroAttrS2CServerDelegate>();
-        private static readonly HookSlot<Core.Net.BattleS2CRPC.OnBattleS2CServerDelegate> _battleHook =
-            new HookSlot<Core.Net.BattleS2CRPC.OnBattleS2CServerDelegate>();
-        private static readonly HookSlot<Core.Net.BattleThrowDiceS2CRPC.OnBattleThrowDiceS2CServerDelegate> _battleDiceHook =
-            new HookSlot<Core.Net.BattleThrowDiceS2CRPC.OnBattleThrowDiceS2CServerDelegate>();
-        private static readonly HookSlot<Core.Net.BattleChoiceS2CRPC.OnBattleChoiceS2CServerDelegate> _battleChoiceHook =
-            new HookSlot<Core.Net.BattleChoiceS2CRPC.OnBattleChoiceS2CServerDelegate>();
-        private static readonly HookSlot<Core.Net.MoveS2CRPC.OnMoveS2CServerDelegate> _moveHook =
-            new HookSlot<Core.Net.MoveS2CRPC.OnMoveS2CServerDelegate>();
-        private static readonly HookSlot<Core.Net.PVEShopBuyS2CRPC.OnPVEShopBuyS2CServerDelegate> _pveShopHook =
-            new HookSlot<Core.Net.PVEShopBuyS2CRPC.OnPVEShopBuyS2CServerDelegate>();
-        private static readonly HookSlot<Core.Net.ShopBuyS2CRPC.OnShopBuyS2CServerDelegate> _pvpShopHook =
-            new HookSlot<Core.Net.ShopBuyS2CRPC.OnShopBuyS2CServerDelegate>();
-        private static readonly HookSlot<Core.Net.KillMessageS2CRPC.OnKillMessageS2CServerDelegate> _killHook =
-            new HookSlot<Core.Net.KillMessageS2CRPC.OnKillMessageS2CServerDelegate>();
+        private static IDisposable _battleUseCardSub;
+        private static IDisposable _effectCardSub;
+        private static IDisposable _quickCardSub;
+        private static IDisposable _relicSub;
+        private static IDisposable _cardChangeSub;
+        private static IDisposable _diceSub;
+        private static IDisposable _rewardCardSub;
+        private static IDisposable _syncRelicsSub;
+        private static IDisposable _attrSub;
+        private static IDisposable _battleSub;
+        private static IDisposable _battleDiceSub;
+        private static IDisposable _battleChoiceSub;
+        private static IDisposable _moveSub;
+        private static IDisposable _pveShopSub;
+        private static IDisposable _pvpShopSub;
+        private static IDisposable _killSub;
         private static readonly HookSlot<Core.Net.MatchSuccessS2CRPC.OnMatchSuccessS2CServerDelegate> _matchSuccessHook =
             new HookSlot<Core.Net.MatchSuccessS2CRPC.OnMatchSuccessS2CServerDelegate>();
         private static readonly HookSlot<Core.Net.StartGameS2CRPC.OnStartGameS2CServerDelegate> _startGameHook =
             new HookSlot<Core.Net.StartGameS2CRPC.OnStartGameS2CServerDelegate>();
         private static readonly HookSlot<Core.Net.AffirmHeroS2CRPC.OnAffirmHeroS2CServerDelegate> _affirmHeroHook =
             new HookSlot<Core.Net.AffirmHeroS2CRPC.OnAffirmHeroS2CServerDelegate>();
-        private static readonly HookSlot<Core.Net.GameFinishS2CRPC.OnGameFinishS2CServerDelegate> _gameFinishHook =
-            new HookSlot<Core.Net.GameFinishS2CRPC.OnGameFinishS2CServerDelegate>();
+        private static IDisposable _gameFinishSub;
+
+        private static void SyncHubObserver<TRpc, TModel>(
+            ref IDisposable slot,
+            bool needed,
+            Action<TModel, int, bool> observer,
+            string label)
+            where TRpc : class
+            where TModel : class
+        {
+            if (needed)
+            {
+                if (slot != null) return;
+                slot = RpcCallbackHub.Subscribe<TRpc, TModel>(observer, "EVENTS/" + label);
+                SdkLog.Write("EVENTS", "[挂钩] " + label);
+            }
+            else if (slot != null)
+            {
+                slot.Dispose();
+                slot = null;
+            }
+        }
 
         /// <summary>
         /// 挂钩全部 RPC(幂等: 已包装的跳过; 没人订阅的还原)。游戏每场战斗会重置回调,
@@ -596,341 +600,146 @@ namespace CesiumLoader.SDK.Gameplay
 
         private static void HookBattleUseCard(Core.Net.RPCMsgManager net)
         {
-            var rpc = net.BattleUseCardS2C;
-            if (rpc == null) return;
-
+            if (net.BattleUseCardS2C == null) return;
             bool needed = CardUsed != null || NoCard != null;
-            if (!_battleUseCardHook.Prepare(needed, rpc, rpc.OnBattleUseCardS2CServerCallBackAsync,
-                    o => rpc.OnBattleUseCardS2CServerCallBackAsync = o)) return;
-
-            var original = _battleUseCardHook.Original;
-            Core.Net.BattleUseCardS2CRPC.OnBattleUseCardS2CServerDelegate wrapped = (model, errId, isDispatch) =>
-            {
-                ModCallbackGuard.Run("EVENTS/" + nameof(OnBattleUseCard), () => OnBattleUseCard(model, errId, isDispatch));
-                if (original != null) return original(model, errId, isDispatch);
-                return UniTask.CompletedTask;
-            };
-            rpc.OnBattleUseCardS2CServerCallBackAsync = wrapped;
-            _battleUseCardHook.Installed(wrapped);
-            SdkLog.Write("EVENTS", "[挂钩] BattleUseCardS2C");
+            SyncHubObserver<Core.Net.BattleUseCardS2CRPC, BattleUseCardS2C>(
+                ref _battleUseCardSub, needed, OnBattleUseCard, "BattleUseCardS2C");
         }
 
         private static void HookEffectCard(Core.Net.RPCMsgManager net)
         {
-            var rpc = net.UseEffectCardS2C;
-            if (rpc == null) return;
-
+            if (net.UseEffectCardS2C == null) return;
             bool needed = EffectCardUsed != null || SkillUsed != null;
-            if (!_effectCardHook.Prepare(needed, rpc, rpc.OnUseEffectCardS2CServerCallBackAsync,
-                    o => rpc.OnUseEffectCardS2CServerCallBackAsync = o)) return;
-
-            var original = _effectCardHook.Original;
-            Core.Net.UseEffectCardS2CRPC.OnUseEffectCardS2CServerDelegate wrapped = (model, errId, isDispatch) =>
-            {
-                ModCallbackGuard.Run("EVENTS/" + nameof(OnEffectCardUsed), () => OnEffectCardUsed(model, errId, isDispatch));
-                if (original != null) return original(model, errId, isDispatch);
-                return UniTask.CompletedTask;
-            };
-            rpc.OnUseEffectCardS2CServerCallBackAsync = wrapped;
-            _effectCardHook.Installed(wrapped);
-            SdkLog.Write("EVENTS", "[挂钩] UseEffectCardS2C");
+            SyncHubObserver<Core.Net.UseEffectCardS2CRPC, UseEffectCardS2C>(
+                ref _effectCardSub, needed, OnEffectCardUsed, "UseEffectCardS2C");
         }
 
         private static void HookQuickCard(Core.Net.RPCMsgManager net)
         {
-            var rpc = net.UseQuickCardS2C;
-            if (rpc == null) return;
-
-            if (!_quickCardHook.Prepare(QuickCardUsed != null, rpc, rpc.OnUseQuickCardS2CServerCallBackAsync,
-                    o => rpc.OnUseQuickCardS2CServerCallBackAsync = o)) return;
-
-            var original = _quickCardHook.Original;
-            Core.Net.UseQuickCardS2CRPC.OnUseQuickCardS2CServerDelegate wrapped = (model, errId, isDispatch) =>
-            {
-                ModCallbackGuard.Run("EVENTS/" + nameof(OnQuickCardUsed), () => OnQuickCardUsed(model, errId, isDispatch));
-                if (original != null) return original(model, errId, isDispatch);
-                return UniTask.CompletedTask;
-            };
-            rpc.OnUseQuickCardS2CServerCallBackAsync = wrapped;
-            _quickCardHook.Installed(wrapped);
-            SdkLog.Write("EVENTS", "[挂钩] UseQuickCardS2C");
+            if (net.UseQuickCardS2C == null) return;
+            SyncHubObserver<Core.Net.UseQuickCardS2CRPC, UseQuickCardS2C>(
+                ref _quickCardSub, QuickCardUsed != null, OnQuickCardUsed, "UseQuickCardS2C");
         }
 
         private static void HookRelic(Core.Net.RPCMsgManager net)
         {
-            var rpc = net.SelectRelicS2C;
-            if (rpc == null) return;
-
+            if (net.SelectRelicS2C == null) return;
             bool needed = RelicSelected != null || RelicResult != null;
-            if (!_relicHook.Prepare(needed, rpc, rpc.OnSelectRelicS2CServerCallBackAsync,
-                    o => rpc.OnSelectRelicS2CServerCallBackAsync = o)) return;
-
-            var original = _relicHook.Original;
-            Core.Net.SelectRelicS2CRPC.OnSelectRelicS2CServerDelegate wrapped = (model, errId, isDispatch) =>
-            {
-                ModCallbackGuard.Run("EVENTS/" + nameof(OnRelicSelected), () => OnRelicSelected(model, errId, isDispatch));
-                if (original != null) return original(model, errId, isDispatch);
-                return UniTask.CompletedTask;
-            };
-            rpc.OnSelectRelicS2CServerCallBackAsync = wrapped;
-            _relicHook.Installed(wrapped);
-            SdkLog.Write("EVENTS", "[挂钩] SelectRelicS2C");
+            SyncHubObserver<Core.Net.SelectRelicS2CRPC, SelectRelicS2C>(
+                ref _relicSub, needed, OnRelicSelected, "SelectRelicS2C");
         }
 
         private static void HookCardChange(Core.Net.RPCMsgManager net)
         {
-            var rpc = net.RoomHeroCardChangeS2C;
-            if (rpc == null) return;
-
-            if (!_cardChangeHook.Prepare(HandChanged != null, rpc, rpc.OnRoomHeroCardChangeS2CServerCallBackAsync,
-                    o => rpc.OnRoomHeroCardChangeS2CServerCallBackAsync = o)) return;
-
-            var original = _cardChangeHook.Original;
-            Core.Net.RoomHeroCardChangeS2CRPC.OnRoomHeroCardChangeS2CServerDelegate wrapped = (model, errId, isDispatch) =>
-            {
-                ModCallbackGuard.Run("EVENTS/" + nameof(OnHeroCardChange), () => OnHeroCardChange(model, errId, isDispatch));
-                if (original != null) return original(model, errId, isDispatch);
-                return UniTask.CompletedTask;
-            };
-            rpc.OnRoomHeroCardChangeS2CServerCallBackAsync = wrapped;
-            _cardChangeHook.Installed(wrapped);
-            SdkLog.Write("EVENTS", "[挂钩] RoomHeroCardChangeS2C");
+            if (net.RoomHeroCardChangeS2C == null) return;
+            SyncHubObserver<Core.Net.RoomHeroCardChangeS2CRPC, RoomHeroCardChangeS2C>(
+                ref _cardChangeSub, HandChanged != null, OnHeroCardChange, "RoomHeroCardChangeS2C");
         }
 
         private static void HookDice(Core.Net.RPCMsgManager net)
         {
-            var rpc = net.ThrowDiceResultS2C;
-            if (rpc == null) return;
-
-            if (!_diceHook.Prepare(DiceResult != null, rpc, rpc.OnThrowDiceResultS2CServerCallBackAsync,
-                    o => rpc.OnThrowDiceResultS2CServerCallBackAsync = o)) return;
-
-            var original = _diceHook.Original;
-            Core.Net.ThrowDiceResultS2CRPC.OnThrowDiceResultS2CServerDelegate wrapped = (model, errId, isDispatch) =>
-            {
-                ModCallbackGuard.Run("EVENTS/" + nameof(OnDiceResult), () => OnDiceResult(model, errId, isDispatch));
-                if (original != null) return original(model, errId, isDispatch);
-                return UniTask.CompletedTask;
-            };
-            rpc.OnThrowDiceResultS2CServerCallBackAsync = wrapped;
-            _diceHook.Installed(wrapped);
-            SdkLog.Write("EVENTS", "[挂钩] ThrowDiceResultS2C");
+            if (net.ThrowDiceResultS2C == null) return;
+            SyncHubObserver<Core.Net.ThrowDiceResultS2CRPC, ThrowDiceResultS2C>(
+                ref _diceSub, DiceResult != null, OnDiceResult, "ThrowDiceResultS2C");
         }
 
         private static void HookRewardCard(Core.Net.RPCMsgManager net)
         {
-            var rpc = net.SelectRewardCardS2C;
-            if (rpc == null) return;
-
-            if (!_rewardCardHook.Prepare(RewardCardSelected != null, rpc, rpc.OnSelectRewardCardS2CServerCallBackAsync,
-                    o => rpc.OnSelectRewardCardS2CServerCallBackAsync = o)) return;
-
-            var original = _rewardCardHook.Original;
-            Core.Net.SelectRewardCardS2CRPC.OnSelectRewardCardS2CServerDelegate wrapped = (model, errId, isDispatch) =>
-            {
-                ModCallbackGuard.Run("EVENTS/" + nameof(OnRewardCard), () => OnRewardCard(model, errId, isDispatch));
-                if (original != null) return original(model, errId, isDispatch);
-                return UniTask.CompletedTask;
-            };
-            rpc.OnSelectRewardCardS2CServerCallBackAsync = wrapped;
-            _rewardCardHook.Installed(wrapped);
-            SdkLog.Write("EVENTS", "[挂钩] SelectRewardCardS2C");
+            if (net.SelectRewardCardS2C == null) return;
+            SyncHubObserver<Core.Net.SelectRewardCardS2CRPC, SelectRewardCardS2C>(
+                ref _rewardCardSub, RewardCardSelected != null, OnRewardCard, "SelectRewardCardS2C");
         }
 
         private static void HookSyncRelics(Core.Net.RPCMsgManager net)
         {
-            var rpc = net.SyncRelicsS2C;
-            if (rpc == null) return;
-
-            if (!_syncRelicsHook.Prepare(RelicsSynced != null, rpc, rpc.OnSyncRelicsS2CServerCallBackAsync,
-                    o => rpc.OnSyncRelicsS2CServerCallBackAsync = o)) return;
-
-            var original = _syncRelicsHook.Original;
-            Core.Net.SyncRelicsS2CRPC.OnSyncRelicsS2CServerDelegate wrapped = (model, errId, isDispatch) =>
-            {
-                ModCallbackGuard.Run("EVENTS/" + nameof(OnSyncRelics), () => OnSyncRelics(model, errId, isDispatch));
-                if (original != null) return original(model, errId, isDispatch);
-                return UniTask.CompletedTask;
-            };
-            rpc.OnSyncRelicsS2CServerCallBackAsync = wrapped;
-            _syncRelicsHook.Installed(wrapped);
-            SdkLog.Write("EVENTS", "[挂钩] SyncRelicsS2C");
+            if (net.SyncRelicsS2C == null) return;
+            SyncHubObserver<Core.Net.SyncRelicsS2CRPC, SyncRelicsS2C>(
+                ref _syncRelicsSub, RelicsSynced != null, OnSyncRelics, "SyncRelicsS2C");
         }
 
         private static void HookHeroAttr(Core.Net.RPCMsgManager net)
         {
-            var rpc = net.UpdateHeroAttrS2C;
-            if (rpc == null) return;
-
+            if (net.UpdateHeroAttrS2C == null) return;
             bool needed = HeroAttrUpdated != null || HeroHpChanged != null || HeroHpChangedFull != null || RelicRerollChanged != null;
-            if (!_attrHook.Prepare(needed, rpc, rpc.OnUpdateHeroAttrS2CServerCallBackAsync,
-                    o => rpc.OnUpdateHeroAttrS2CServerCallBackAsync = o)) return;
-
-            var original = _attrHook.Original;
-            Core.Net.UpdateHeroAttrS2CRPC.OnUpdateHeroAttrS2CServerDelegate wrapped = (model, errId, isDispatch) =>
-            {
-                ModCallbackGuard.Run("EVENTS/" + nameof(OnHeroAttr), () => OnHeroAttr(model, errId));
-                if (original != null) return original(model, errId, isDispatch);
-                return UniTask.CompletedTask;
-            };
-            rpc.OnUpdateHeroAttrS2CServerCallBackAsync = wrapped;
-            _attrHook.Installed(wrapped);
-            SdkLog.Write("EVENTS", "[挂钩] UpdateHeroAttrS2C");
+            SyncHubObserver<Core.Net.UpdateHeroAttrS2CRPC, UpdateHeroAttrS2C>(
+                ref _attrSub, needed, (model, errId, isDispatch) => OnHeroAttr(model, errId), "UpdateHeroAttrS2C");
         }
 
         private static void HookBattle(Core.Net.RPCMsgManager net)
         {
-            var rpc = net.BattleS2C;
-            if (rpc == null) return;
-
+            if (net.BattleS2C == null) return;
             bool needed = BattleUpdate != null || BattlePhaseChanged != null;
-            if (!_battleHook.Prepare(needed, rpc, rpc.OnBattleS2CServerCallBackAsync,
-                    o => rpc.OnBattleS2CServerCallBackAsync = o)) return;
-
-            var original = _battleHook.Original;
-            Core.Net.BattleS2CRPC.OnBattleS2CServerDelegate wrapped = (model, errId, isDispatch) =>
-            {
-                ModCallbackGuard.Run("EVENTS/" + nameof(OnBattle), () => OnBattle(model, errId, isDispatch));
-                if (original != null) return original(model, errId, isDispatch);
-                return UniTask.CompletedTask;
-            };
-            rpc.OnBattleS2CServerCallBackAsync = wrapped;
-            _battleHook.Installed(wrapped);
-            SdkLog.Write("EVENTS", "[挂钩] BattleS2C");
+            SyncHubObserver<Core.Net.BattleS2CRPC, BattleS2C>(
+                ref _battleSub, needed, OnBattle, "BattleS2C");
         }
 
         private static void HookBattleDice(Core.Net.RPCMsgManager net)
         {
-            var rpc = net.BattleThrowDiceS2C;
-            if (rpc == null) return;
-
+            if (net.BattleThrowDiceS2C == null) return;
             bool needed = BattleDice != null || BattlePhaseChanged != null;
-            if (!_battleDiceHook.Prepare(needed, rpc, rpc.OnBattleThrowDiceS2CServerCallBackAsync,
-                    o => rpc.OnBattleThrowDiceS2CServerCallBackAsync = o)) return;
-
-            var original = _battleDiceHook.Original;
-            Core.Net.BattleThrowDiceS2CRPC.OnBattleThrowDiceS2CServerDelegate wrapped = (model, errId, isDispatch) =>
-            {
-                ModCallbackGuard.Run("EVENTS/" + nameof(OnBattleDice), () => OnBattleDice(model, errId, isDispatch));
-                if (original != null) return original(model, errId, isDispatch);
-                return UniTask.CompletedTask;
-            };
-            rpc.OnBattleThrowDiceS2CServerCallBackAsync = wrapped;
-            _battleDiceHook.Installed(wrapped);
-            SdkLog.Write("EVENTS", "[挂钩] BattleThrowDiceS2C");
+            SyncHubObserver<Core.Net.BattleThrowDiceS2CRPC, BattleThrowDiceS2C>(
+                ref _battleDiceSub, needed, OnBattleDice, "BattleThrowDiceS2C");
         }
 
         private static void HookBattleChoice(Core.Net.RPCMsgManager net)
         {
-            var rpc = net.BattleChoiceS2C;
-            if (rpc == null) return;
-
-            bool needed = BattleChoice != null;
-            if (!_battleChoiceHook.Prepare(needed, rpc, rpc.OnBattleChoiceS2CServerCallBackAsync,
-                    o => rpc.OnBattleChoiceS2CServerCallBackAsync = o)) return;
-
-            var original = _battleChoiceHook.Original;
-            Core.Net.BattleChoiceS2CRPC.OnBattleChoiceS2CServerDelegate wrapped = (model, errId, isDispatch) =>
-            {
-                ModCallbackGuard.Run("EVENTS/" + nameof(OnBattleChoice), () => OnBattleChoice(model, errId, isDispatch));
-                if (original != null) return original(model, errId, isDispatch);
-                return UniTask.CompletedTask;
-            };
-            rpc.OnBattleChoiceS2CServerCallBackAsync = wrapped;
-            _battleChoiceHook.Installed(wrapped);
-            SdkLog.Write("EVENTS", "[挂钩] BattleChoiceS2C");
+            if (net.BattleChoiceS2C == null) return;
+            SyncHubObserver<Core.Net.BattleChoiceS2CRPC, BattleChoiceS2C>(
+                ref _battleChoiceSub, BattleChoice != null, OnBattleChoice, "BattleChoiceS2C");
         }
 
         private static void HookMove(Core.Net.RPCMsgManager net)
         {
-            var rpc = net.MoveS2C;
-            if (rpc == null) return;
-
-            if (!_moveHook.Prepare(Move != null, rpc, rpc.OnMoveS2CServerCallBackAsync,
-                    o => rpc.OnMoveS2CServerCallBackAsync = o)) return;
-
-            var original = _moveHook.Original;
-            Core.Net.MoveS2CRPC.OnMoveS2CServerDelegate wrapped = (model, errId, isDispatch) =>
-            {
-                ModCallbackGuard.Run("EVENTS/" + nameof(OnMove), () => OnMove(model, errId, isDispatch));
-                if (original != null) return original(model, errId, isDispatch);
-                return UniTask.CompletedTask;
-            };
-            rpc.OnMoveS2CServerCallBackAsync = wrapped;
-            _moveHook.Installed(wrapped);
-            SdkLog.Write("EVENTS", "[挂钩] MoveS2C");
+            if (net.MoveS2C == null) return;
+            SyncHubObserver<Core.Net.MoveS2CRPC, MoveS2C>(
+                ref _moveSub, Move != null, OnMove, "MoveS2C");
         }
 
         private static void HookPveShopBuy(Core.Net.RPCMsgManager net)
         {
-            var rpc = net.PVEShopBuyS2C;
-            if (rpc == null) return;
-
-            if (!_pveShopHook.Prepare(ShopSettled != null, rpc, rpc.OnPVEShopBuyS2CServerCallBackAsync,
-                    o => rpc.OnPVEShopBuyS2CServerCallBackAsync = o)) return;
-
-            var original = _pveShopHook.Original;
-            Core.Net.PVEShopBuyS2CRPC.OnPVEShopBuyS2CServerDelegate wrapped = (model, errId, isDispatch) =>
-            {
-                try
+            if (net.PVEShopBuyS2C == null) return;
+            SyncHubObserver<Core.Net.PVEShopBuyS2CRPC, PVEShopBuyS2C>(
+                ref _pveShopSub,
+                ShopSettled != null,
+                (model, errId, isDispatch) =>
                 {
-                    if (errId == 0 && model != null) Emit(ShopSettled, BuildPveSettlement(model, net));
-                }
-                catch { }
-                if (original != null) return original(model, errId, isDispatch);
-                return UniTask.CompletedTask;
-            };
-            rpc.OnPVEShopBuyS2CServerCallBackAsync = wrapped;
-            _pveShopHook.Installed(wrapped);
-            SdkLog.Write("EVENTS", "[挂钩] PVEShopBuyS2C");
+                    if (errId != 0 || model == null) return;
+                    Core.Net.RPCMsgManager curNet = MonoSingletonProvider<NetManager>.hasInstance
+                        ? MonoSingletonProvider<NetManager>.inst?.RPC
+                        : null;
+                    Emit(ShopSettled, BuildPveSettlement(model, curNet));
+                },
+                "PVEShopBuyS2C");
         }
 
         private static void HookPvpShopBuy(Core.Net.RPCMsgManager net)
         {
-            var rpc = net.ShopBuyS2C;
-            if (rpc == null) return;
-
-            if (!_pvpShopHook.Prepare(ShopSettled != null, rpc, rpc.OnShopBuyS2CServerCallBackAsync,
-                    o => rpc.OnShopBuyS2CServerCallBackAsync = o)) return;
-
-            var original = _pvpShopHook.Original;
-            Core.Net.ShopBuyS2CRPC.OnShopBuyS2CServerDelegate wrapped = (model, errId, isDispatch) =>
-            {
-                try
+            if (net.ShopBuyS2C == null) return;
+            SyncHubObserver<Core.Net.ShopBuyS2CRPC, ShopBuyS2C>(
+                ref _pvpShopSub,
+                ShopSettled != null,
+                (model, errId, isDispatch) =>
                 {
-                    if (errId == 0 && model != null) Emit(ShopSettled, BuildPvpSettlement(model, net));
-                }
-                catch { }
-                if (original != null) return original(model, errId, isDispatch);
-                return UniTask.CompletedTask;
-            };
-            rpc.OnShopBuyS2CServerCallBackAsync = wrapped;
-            _pvpShopHook.Installed(wrapped);
-            SdkLog.Write("EVENTS", "[挂钩] ShopBuyS2C");
+                    if (errId != 0 || model == null) return;
+                    Core.Net.RPCMsgManager curNet = MonoSingletonProvider<NetManager>.hasInstance
+                        ? MonoSingletonProvider<NetManager>.inst?.RPC
+                        : null;
+                    Emit(ShopSettled, BuildPvpSettlement(model, curNet));
+                },
+                "ShopBuyS2C");
         }
 
         private static void HookKill(Core.Net.RPCMsgManager net)
         {
-            var rpc = net.KillMessageS2C;
-            if (rpc == null) return;
-
-            if (!_killHook.Prepare(PlayerKilled != null, rpc, rpc.OnKillMessageS2CServerCallBackAsync,
-                    o => rpc.OnKillMessageS2CServerCallBackAsync = o)) return;
-
-            var original = _killHook.Original;
-            Core.Net.KillMessageS2CRPC.OnKillMessageS2CServerDelegate wrapped = (model, errId, isDispatch) =>
-            {
-                try
+            if (net.KillMessageS2C == null) return;
+            SyncHubObserver<Core.Net.KillMessageS2CRPC, KillMessageS2C>(
+                ref _killSub,
+                PlayerKilled != null,
+                (model, errId, isDispatch) =>
                 {
                     if (errId == 0 && model != null) Emit(PlayerKilled, model.DefenderId, model.AttackerId);
-                }
-                catch { }
-                if (original != null) return original(model, errId, isDispatch);
-                return UniTask.CompletedTask;
-            };
-            rpc.OnKillMessageS2CServerCallBackAsync = wrapped;
-            _killHook.Installed(wrapped);
-            SdkLog.Write("EVENTS", "[挂钩] KillMessageS2C");
+                },
+                "KillMessageS2C");
         }
 
         // ---------- 匹配 / 选人(战斗之外) ----------
@@ -1043,22 +852,12 @@ namespace CesiumLoader.SDK.Gameplay
 
         private static void HookGameFinish(Core.Net.RPCMsgManager net)
         {
-            var rpc = net.GameFinishS2C;
-            if (rpc == null) return;
-
-            if (!_gameFinishHook.Prepare(MatchSettled != null || GameFinishReceived != null, rpc, rpc.OnGameFinishS2CServerCallBackAsync,
-                    o => rpc.OnGameFinishS2CServerCallBackAsync = o)) return;
-
-            var original = _gameFinishHook.Original;
-            Core.Net.GameFinishS2CRPC.OnGameFinishS2CServerDelegate wrapped = (model, errId, isDispatch) =>
-            {
-                ModCallbackGuard.Run("EVENTS/" + nameof(OnGameFinish), () => OnGameFinish(model, errId));
-                if (original != null) return original(model, errId, isDispatch);
-                return UniTask.CompletedTask;
-            };
-            rpc.OnGameFinishS2CServerCallBackAsync = wrapped;
-            _gameFinishHook.Installed(wrapped);
-            SdkLog.Write("EVENTS", "[挂钩] GameFinishS2C");
+            if (net.GameFinishS2C == null) return;
+            SyncHubObserver<Core.Net.GameFinishS2CRPC, GameFinishS2C>(
+                ref _gameFinishSub,
+                MatchSettled != null || GameFinishReceived != null,
+                (model, errId, isDispatch) => OnGameFinish(model, errId),
+                "GameFinishS2C");
         }
 
         private static void OnGameFinish(GameFinishS2C model, int errId)

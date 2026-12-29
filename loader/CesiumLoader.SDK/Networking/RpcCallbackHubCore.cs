@@ -13,6 +13,9 @@ namespace CesiumLoader.SDK.Networking
     /// </summary>
     public sealed class RpcCallbackContext<TModel>
     {
+        private Action _notifyObservers;
+        private int _observersNotified;
+
         /// <summary>服务端下发的协议载荷。</summary>
         public TModel Model { get; }
 
@@ -22,11 +25,43 @@ namespace CesiumLoader.SDK.Networking
         /// <summary>是否为服务端主动推送（true 为推送，false 为请求回包）。</summary>
         public bool IsDispatch { get; }
 
+        /// <summary>是否已标记跳过游戏原回调（保留观察者与拦截器链继续执行）。</summary>
+        public bool OriginalSuppressed { get; private set; }
+
+        /// <summary>当前消息的只读观察者是否已经被触发过。</summary>
+        public bool ObserversNotified => Interlocked.CompareExchange(ref _observersNotified, 0, 0) != 0;
+
         internal RpcCallbackContext(TModel model, int errorId, bool isDispatch)
+            : this(model, errorId, isDispatch, null)
+        {
+        }
+
+        internal RpcCallbackContext(TModel model, int errorId, bool isDispatch, Action notifyObservers)
         {
             Model = model;
             ErrorId = errorId;
             IsDispatch = isDispatch;
+            _notifyObservers = notifyObservers;
+        }
+
+        /// <summary>
+        /// 标记跳过最底层的游戏原回调，但允许后续拦截器与全部只读观察者（含 <c>GameEvents</c>）继续收到本次下行消息。
+        /// 适用于“以跳过动画/替代演出方式接管原回调，但不吞掉其他模组观测事件”的场景。
+        /// </summary>
+        public void SuppressOriginal()
+        {
+            OriginalSuppressed = true;
+        }
+
+        /// <summary>
+        /// 幂等触发当前槽位全部只读观察者（最多执行一次）。
+        /// 若拦截器决定提前短路返回（不调用 <c>next()</c>），但仍希望 <c>GameEvents</c> 等只读观察者收到本次消息，可先调用本方法。
+        /// </summary>
+        public void NotifyObservers()
+        {
+            if (Interlocked.Exchange(ref _observersNotified, 1) != 0) return;
+            Action notify = Interlocked.Exchange(ref _notifyObservers, null);
+            notify?.Invoke();
         }
     }
 
@@ -613,32 +648,39 @@ namespace CesiumLoader.SDK.Networking
                     return prevInvoker != null ? prevInvoker(model, errId, isDispatch) : UniTask.CompletedTask;
                 }
 
-                var ctx = new RpcCallbackContext<TModel>(model, errId, isDispatch);
-                return ExecuteInterceptorAt(0, interceptors, observers, ctx, prevInvoker);
+                RpcCallbackContext<TModel> ctx = null;
+                ctx = new RpcCallbackContext<TModel>(
+                    model,
+                    errId,
+                    isDispatch,
+                    () => InvokeObservers(observers, ctx.Model, ctx.ErrorId, ctx.IsDispatch));
+                return ExecuteInterceptorAt(0, interceptors, ctx, prevInvoker);
             }
 
             private static UniTask ExecuteInterceptorAt(
                 int index,
                 InterceptorEntry<TModel>[] interceptors,
-                ObserverEntry<TModel>[] observers,
                 RpcCallbackContext<TModel> ctx,
                 Func<TModel, int, bool, UniTask> prevInvoker)
             {
                 if (index >= interceptors.Length)
                 {
-                    InvokeObservers(observers, ctx.Model, ctx.ErrorId, ctx.IsDispatch);
+                    ctx.NotifyObservers();
+                    if (ctx.OriginalSuppressed)
+                    {
+                        return UniTask.CompletedTask;
+                    }
                     return prevInvoker != null
                         ? prevInvoker(ctx.Model, ctx.ErrorId, ctx.IsDispatch)
                         : UniTask.CompletedTask;
                 }
 
-                return RunSingleInterceptorAsync(index, interceptors, observers, ctx, prevInvoker);
+                return RunSingleInterceptorAsync(index, interceptors, ctx, prevInvoker);
             }
 
             private static async UniTask RunSingleInterceptorAsync(
                 int index,
                 InterceptorEntry<TModel>[] interceptors,
-                ObserverEntry<TModel>[] observers,
                 RpcCallbackContext<TModel> ctx,
                 Func<TModel, int, bool, UniTask> prevInvoker)
             {
@@ -649,7 +691,7 @@ namespace CesiumLoader.SDK.Networking
                 {
                     if (nextCalled) return UniTask.CompletedTask;
                     nextCalled = true;
-                    return ExecuteInterceptorAt(index + 1, interceptors, observers, ctx, prevInvoker);
+                    return ExecuteInterceptorAt(index + 1, interceptors, ctx, prevInvoker);
                 };
 
                 try

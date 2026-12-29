@@ -2,6 +2,13 @@
 
 欢迎您使用 **CesiumLoader** 模组加载器，衷心感谢您的信任与支持！如果您在游戏或模组加载过程中遇到任何异常、兼容问题或有改进建议，非常欢迎前往 [GitHub Issues](https://github.com/higashitaniyume/CesiumLoader/issues) 反馈，也可以加入企鹅三群 **1071939984**（主群）、一群 **1078464597**（[点击加群](https://qm.qq.com/cgi-bin/qm/qr?k=tYrqev4U2Xr2PPAA4EkILA0NKmP3zgeU&jump_from=webapi&authKey=jHiIqsg0jEV53dBtQ9V3qXohKKHwLDGmfWprcrg7gueM9pU9iz+ST/QHR6d1j3wa)）、二群 **1132381330**（[点击加群](https://qm.qq.com/cgi-bin/qm/qr?k=hdNymhlWG6hpneJRaz_KQBWwhDUoDsTN&jump_from=webapi&authKey=Z0K81bVlJ0c0wN4pO2EKOmudeBnc+AC3aR1UiYY3UXObTHdfvrnJIxfE+KxDyfZX)）或 [Discord 频道](https://discord.gg/SZaYSwGX94) 与我们联系交流，我们会认真倾听并尽力协助处理。
 
+## [4.13.0] - 2026-12-29
+
+### SDK
+
+- `RpcCallbackContext<TModel>` 新增 `SuppressOriginal()` 与幂等 `NotifyObservers()`（及 `OriginalSuppressed` / `ObserversNotified` 属性），支持拦截器在跳过游戏原版回调时仍向只读观察者与内层拦截器正常分发消息；未调用时保持既有短路行为不变。
+- `GameEvents` 的 17 个纯观察下行 RPC 槽位（16 个战斗 RPC 与 `GameFinishS2C`）统一迁入 `RpcCallbackHub.Subscribe`，共享单层委托包装，避免与外部拦截器抢占槽位顺序。
+
 ## [4.12.0] - 2026-12-29
 
 ### 内置模组
