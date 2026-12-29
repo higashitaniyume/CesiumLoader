@@ -1,0 +1,15 @@
+<Project>
+  <Import Project="$([MSBuild]::GetPathOfFileAbove('Directory.Build.props', '$(MSBuildThisFileDirectory)../'))" />
+
+  <PropertyGroup>
+    <TargetFramework>netstandard2.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Deterministic>true</Deterministic>
+    <CesiumSdkDll Condition="'$(CesiumSdkDll)' == ''">$(MSBuildThisFileDirectory)..\..\loader\CesiumLoader.SDK\bin\Release\netstandard2.0\CesiumLoader.SDK.dll</CesiumSdkDll>
+    <GameRefs Condition="'$(GameRefs)' == ''">$(GameRefsDir)</GameRefs>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Reference Include="UnityEngine.CoreModule"><HintPath>$(GameRefs)/UnityEngine.CoreModule.dll</HintPath><Private>false</Private></Reference>
+  </ItemGroup>
+</Project>

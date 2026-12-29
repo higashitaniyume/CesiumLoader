@@ -93,7 +93,7 @@ jobs:
           # 2) 托管侧: 构建出货用的 csproj (loader/SDK/bootstrap/mods/CLI)。
           # tests\ 与 smoke\ 是测试与冒烟 harness, 只编不跑且不进 dist, 别浪费时间编它们。
           $projects = @(Get-ChildItem -Recurse -File -Filter *.csproj |
-            Where-Object { $_.FullName -notmatch '\\(obj|bin|artifacts|staging|sdk-staging|tests|smoke)\\' } |
+            Where-Object { $_.FullName -notmatch '\\(obj|bin|artifacts|staging|sdk-staging|tests|smoke|mobile)\\' } |
             Sort-Object FullName)
           if ($projects.Count -lt 20) { throw "只找到 $($projects.Count) 个 csproj, 检出内容不完整?" }
           $failed = @()
@@ -493,12 +493,113 @@ jobs:
           retention-days: 1
 
   # =========================================================================
+  # 流程二点五: 构建移动端托管载荷与统一 Patcher NuGet 包
+  # =========================================================================
+  build-mobile:
+    name: Build Mobile Payload & Patcher
+    needs: [build-loader]
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Download loader artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: loader-artifacts
+          path: loaderpkg
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Resolve version
+        id: version
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            version="${GITHUB_REF_NAME#modloader-}"
+            nuget_version="$version"
+          else
+            version="manual-${GITHUB_RUN_NUMBER}"
+            nuget_version="0.0.0-${version}"
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "nuget_version=$nuget_version" >> "$GITHUB_OUTPUT"
+
+      - name: Unpack loader zip
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="${{ steps.version.outputs.version }}"
+          unzip -q "loaderpkg/cesium-loader-${version}.zip" -d loaderpkg/unpacked
+          ls -l loaderpkg/unpacked/AstralParty_ModLoader/sdk/CesiumLoader.SDK.dll
+
+      - name: Build CesiumLoader.Mobile.Bootstrap
+        run: dotnet build mobile/CesiumLoader.Mobile.Bootstrap -c Release --nologo
+
+      - name: Test and pack CesiumLoader.Mobile.Patcher
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p mobile-out
+          dotnet test mobile/CesiumLoader.Mobile.Patcher.Tests -c Release --nologo
+          dotnet pack mobile/CesiumLoader.Mobile.Patcher -c Release \
+            -p:Version="${{ steps.version.outputs.nuget_version }}" \
+            -o mobile-out --nologo
+          ls -l mobile-out/CesiumLoader.Mobile.Patcher.*.nupkg
+
+      - name: Build mobile API, overlay, and adapted mods
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 mobile/tools/build-mobile-mods.py \
+            --refs refs/game \
+            --sdk loaderpkg/unpacked/AstralParty_ModLoader/sdk/CesiumLoader.SDK.dll \
+            --out build/mobile-overlay/assets
+
+      - name: Package cesium-loader-mobile-managed
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="${{ steps.version.outputs.version }}"
+          out="mobile-out/cesium-loader-mobile-managed-${version}.zip"
+          python3 mobile/tools/stage-mobile-managed.py \
+            --loader-zip "loaderpkg/cesium-loader-${version}.zip" \
+            --sdk loaderpkg/unpacked/AstralParty_ModLoader/sdk/CesiumLoader.SDK.dll \
+            --bootstrap mobile/CesiumLoader.Mobile.Bootstrap/bin/Release/netstandard2.0/CesiumLoader.Mobile.Bootstrap.dll \
+            --overlay-assets build/mobile-overlay/assets \
+            --out-zip "$out"
+          cp "$out" mobile-out/cesium-loader-mobile-managed.zip
+          sha256sum mobile-out/cesium-loader-mobile-managed.zip | awk '{print $1 "  cesium-loader-mobile-managed.zip"}' > mobile-out/cesium-loader-mobile-managed.zip.sha256
+          ls -l mobile-out/
+
+      - name: Upload mobile artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: mobile-artifacts
+          path: |
+            mobile-out/cesium-loader-mobile-managed*.zip
+            mobile-out/cesium-loader-mobile-managed*.zip.sha256
+            mobile-out/CesiumLoader.Mobile.Patcher.*.nupkg
+          if-no-files-found: error
+          retention-days: 1
+
+  # =========================================================================
   # 流程三: 汇总发布 GitHub Release & NuGet (Release & Publish)
   # =========================================================================
   release:
     name: Create release & publish NuGet
     if: github.ref_type == 'tag'   # 手动 dispatch 只构建打包, 不创建 release
-    needs: [build-loader, build-cli]
+    needs: [build-loader, build-cli, build-mobile]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -517,6 +618,12 @@ jobs:
           name: cli-artifacts
           path: artifacts
 
+      - name: Download mobile artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: mobile-artifacts
+          path: artifacts
+
       - name: Generate version manifest (version.json)
         shell: bash
         run: |
@@ -525,9 +632,13 @@ jobs:
           tag="${GITHUB_REF_NAME}"
           repo="higashitaniyume/CesiumLoader"
           zip="artifacts/cesium-loader-${version}.zip"
+          mobile_zip="artifacts/cesium-loader-mobile-managed-${version}.zip"
           test -s "$zip"
+          test -s "$mobile_zip"
           sha256="$(sha256sum "$zip" | cut -d' ' -f1)"
           size="$(stat -c %s "$zip")"
+          mobile_sha256="$(sha256sum "$mobile_zip" | cut -d' ' -f1)"
+          mobile_size="$(stat -c %s "$mobile_zip")"
           date="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
           cat > artifacts/version.json <<EOF
           {
@@ -541,6 +652,12 @@ jobs:
                 "url": "https://github.com/${repo}/releases/download/${tag}/cesium-loader-${version}.zip",
                 "sha256": "${sha256}",
                 "size": ${size}
+              },
+              "loaderManaged": {
+                "fileName": "cesium-loader-mobile-managed-${version}.zip",
+                "url": "https://github.com/${repo}/releases/download/${tag}/cesium-loader-mobile-managed-${version}.zip",
+                "sha256": "${mobile_sha256}",
+                "size": ${mobile_size}
               }
             }
           }
@@ -553,10 +670,12 @@ jobs:
           set -euo pipefail
           ls -la artifacts/
           version="${GITHUB_REF_NAME#modloader-}"
-          for package in cesium-loader cesium-loader-debug cesium-default-skins cesium-sdk-tools; do
+          for package in cesium-loader cesium-loader-debug cesium-default-skins cesium-sdk-tools cesium-loader-mobile-managed; do
             test -s "artifacts/$package.zip"
             test -s "artifacts/$package-$version.zip"
           done
+          test -s "artifacts/cesium-loader-mobile-managed-$version.zip.sha256"
+          test -s "artifacts/CesiumLoader.Mobile.Patcher.$version.nupkg"
           test -s "artifacts/apcsm.$version.nupkg"
           test -s "artifacts/version.json"
           test -s "artifacts/CHANGELOG.md"
@@ -597,6 +716,16 @@ jobs:
         shell: bash
         run: |
           dotnet nuget push artifacts/apcsm.*.nupkg \
+            --source https://api.nuget.org/v3/index.json \
+            --api-key "${{ steps.nuget-login.outputs.NUGET_API_KEY }}" \
+            --skip-duplicate
+
+      - name: Publish CesiumLoader.Mobile.Patcher to NuGet.org
+        if: github.ref_name != 'modloader-3.6.0' && github.ref_name != 'modloader-3.7.1' && github.ref_name != 'modloader-4.1.0' && github.ref_name != 'modloader-4.2.6'
+        continue-on-error: true
+        shell: bash
+        run: |
+          dotnet nuget push artifacts/CesiumLoader.Mobile.Patcher.*.nupkg \
             --source https://api.nuget.org/v3/index.json \
             --api-key "${{ steps.nuget-login.outputs.NUGET_API_KEY }}" \
             --skip-duplicate
