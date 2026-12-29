@@ -1,0 +1,2 @@
+{"id":"LanguageUnlockMod","name":"多语言支持","version":"1.1.0","author":"CesiumLoader","description":"国服（PC / 安卓国服）与安卓日服默认保持原生语言，可在「设置→屏幕→语言」切换简中、英文、日文和繁中，确认后重新登录。Steam 国际服原生支持，不介入。","permissions":0,"sdkVersion":"2.8.10","platforms":["windows","android"],"dependencies":[]}
+

@@ -1,0 +1,36 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Library</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <AssemblyName>CesiumLoader.Mobile.Patcher</AssemblyName>
+    <RootNamespace>CesiumLoader.Mobile.Patcher</RootNamespace>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <IsAotCompatible>true</IsAotCompatible>
+    <IsTrimmable>true</IsTrimmable>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <NoWarn>$(NoWarn);1591</NoWarn>
+
+    <!-- NuGet package metadata (CI overrides Version from modloader-* tag) -->
+    <PackageId>CesiumLoader.Mobile.Patcher</PackageId>
+    <Version>4.13.0</Version>
+    <Authors>higashitaniyume, ClassicByte</Authors>
+    <Company>Hiynet.com</Company>
+    <Description>Unified Mono.Cecil assembly patcher and __CesiumAssetHooks weaver for CesiumLoader mobile hosts (Android and iOS).</Description>
+    <PackageLicenseExpression>AGPL-3.0-only</PackageLicenseExpression>
+    <PackageProjectUrl>https://github.com/higashitaniyume/CesiumLoader</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/higashitaniyume/CesiumLoader.git</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PackageTags>astralparty;modding;cesium;mobile;patcher</PackageTags>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Mono.Cecil" Version="0.11.6" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="CesiumLoader.Mobile.Patcher.Tests" />
+  </ItemGroup>
+
+</Project>

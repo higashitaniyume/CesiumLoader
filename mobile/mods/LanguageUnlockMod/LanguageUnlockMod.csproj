@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Nullable>disable</Nullable>
+    <Version>1.1.0</Version>
+    <AssemblyName>LanguageUnlockMod</AssemblyName>
+    <RootNamespace>LanguageUnlockMod</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="CesiumLoader.SDK"><HintPath>$(CesiumSdkDll)</HintPath><Private>false</Private></Reference>
+    <Reference Include="AstralParty.Runtime"><HintPath>$(GameRefs)/AstralParty.Runtime.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Google.Protobuf.Runtime"><HintPath>$(GameRefs)/Google.Protobuf.Runtime.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="UniTask"><HintPath>$(GameRefs)/UniTask.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Unity.Addressables"><HintPath>$(GameRefs)/Unity.Addressables.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Unity.ResourceManager"><HintPath>$(GameRefs)/Unity.ResourceManager.dll</HintPath><Private>false</Private></Reference>
+    <None Update="LanguageUnlockMod.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Remove="data\**\*" />
+    <Content Include="data\**\*" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

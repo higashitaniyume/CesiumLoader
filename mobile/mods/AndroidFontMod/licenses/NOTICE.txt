@@ -1,0 +1,5 @@
+AndroidFontMod is derived from CesiumLoader FontMod 1.1.0.
+Upstream: https://github.com/higashitaniyume/CesiumLoader/tree/2fc16f67cde03eb302f7a8ddbca0069700395e85/mods/FontMod
+Upstream authors: CesiumLoader contributors.
+Android port distributed under the GNU Affero General Public License, version 3.
+See AGPL-3.0.txt for the license text.

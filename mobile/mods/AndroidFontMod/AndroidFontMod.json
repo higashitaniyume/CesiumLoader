@@ -1,0 +1,11 @@
+{
+  "id": "AndroidFontMod",
+  "name": "手机字体（安卓）",
+  "version": "1.0.0",
+  "author": "CesiumLoader",
+  "description": "跟随 Android 手机主题字体或所选字库，替换游戏界面字体；在工具箱「自定义 → 字体」里选择。",
+  "permissions": 16,
+  "sdkVersion": "3.8.0",
+  "platforms": ["android"],
+  "dependencies": []
+}
