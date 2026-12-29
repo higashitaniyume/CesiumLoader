@@ -2,6 +2,15 @@
 
 欢迎您使用 **CesiumLoader** 模组加载器，衷心感谢您的信任与支持！如果您在游戏或模组加载过程中遇到任何异常、兼容问题或有改进建议，非常欢迎前往 [GitHub Issues](https://github.com/higashitaniyume/CesiumLoader/issues) 反馈，也可以加入企鹅三群 **1071939984**（主群）、一群 **1078464597**（[点击加群](https://qm.qq.com/cgi-bin/qm/qr?k=tYrqev4U2Xr2PPAA4EkILA0NKmP3zgeU&jump_from=webapi&authKey=jHiIqsg0jEV53dBtQ9V3qXohKKHwLDGmfWprcrg7gueM9pU9iz+ST/QHR6d1j3wa)）、二群 **1132381330**（[点击加群](https://qm.qq.com/cgi-bin/qm/qr?k=hdNymhlWG6hpneJRaz_KQBWwhDUoDsTN&jump_from=webapi&authKey=Z0K81bVlJ0c0wN4pO2EKOmudeBnc+AC3aR1UiYY3UXObTHdfvrnJIxfE+KxDyfZX)）或 [Discord 频道](https://discord.gg/SZaYSwGX94) 与我们联系交流，我们会认真倾听并尽力协助处理。
 
+## [5.0.1] - 2026-12-29
+
+### 内置模组
+
+- `CombatOddsMod`（`3.3.0`）：
+  - 剩余手牌数与技能冷却移至星币条正下方，改为分体切角微标（手牌左刃随槽位色，冷却保留分色并增加底部充能进度条）。
+  - 棋盘角色头顶（含自己）改为复用原生 `UICom_AttrInfo` 信息条，常显攻防与自身 Buff，点击可看 Buff 详情。
+- `PinnedRelicsMod`（`1.4.0`）：默认停靠位置移至玩家昵称条正上方（默认 `iconSize: 28`、`offsetY: -1`），为新副栏让位。
+
 ## [5.0.0] - 2026-12-29
 
 ### 架构与移动端整合
