@@ -75,6 +75,7 @@ namespace CombatOddsMod
         private static MegasBombardmentOverlay _megasDamage;
         private static ZhaoPursuitOverlay _zhaoPursuit;
         private static PlayerAttrOverlay _playerAttrOverlay;
+        private static TileDistanceOverlay _tileDistanceOverlay;
         private static DefenseChoiceOverlay _defenseChoice;
         private static object _atkPropBound;        // 已挂监听的 ATK 属性(用于换绑/解绑)
         private static Action<int> _atkListener;    // 保活引用, 便于 RemoveListener
@@ -122,6 +123,8 @@ namespace CombatOddsMod
                         configChanged |= c.SetDefault("ShowDefenseChoiceButtons", d.ShowDefenseChoiceButtons);
                         configChanged |= c.SetDefault("DefenseChoiceFontSize", d.DefenseChoiceFontSize);
                         configChanged |= c.SetDefault("DefenseChoiceOffsetY", d.DefenseChoiceOffsetY);
+                        configChanged |= c.SetDefault("AlwaysShowTileDistance", d.AlwaysShowTileDistance);
+                        configChanged |= c.SetDefault("ToggleTileDistanceKey", d.ToggleTileDistanceKey);
                     }
                     _cfg.Enabled               = c.GetBool("Enabled", d.Enabled);
                     _cfg.ShowForOthers         = c.GetBool("ShowForOthers", d.ShowForOthers);
@@ -169,6 +172,10 @@ namespace CombatOddsMod
                     _cfg.MonsterCdOffsetY      = c.GetDouble("MonsterCdOffsetY", d.MonsterCdOffsetY);
                     _cfg.ShowMonsterKillGold   = c.GetBool("ShowMonsterKillGold", d.ShowMonsterKillGold);
                     _cfg.ShowOfflineTeammate   = c.GetBool("ShowOfflineTeammate", d.ShowOfflineTeammate);
+                    _cfg.AlwaysShowTileDistance = c.GetBool("AlwaysShowTileDistance", d.AlwaysShowTileDistance);
+                    _cfg.ToggleTileDistanceKey = c.Has("ToggleTileDistanceKey")
+                        ? TileDistancePolicy.NormalizeToggleKey(c.GetString("ToggleTileDistanceKey", d.ToggleTileDistanceKey))
+                        : d.ToggleTileDistanceKey;
                     // Debug 构建(deploy-combatodds.ps1 部署的那份)默认打开 CD 明细日志, 免去改配置。
 #if COMBATODDS_DEBUG_PROBES
                     _cfg.LogCdDetail       = c.GetBool("LogCdDetail", true);
@@ -281,6 +288,11 @@ namespace CombatOddsMod
             if (_offlineTeammate != null)
             {
                 _offlineTeammate.SetEnabled(_cfg.ShowOfflineTeammate);
+            }
+            if (_tileDistanceOverlay != null)
+            {
+                _tileDistanceOverlay.SetEnabled(_cfg.AlwaysShowTileDistance);
+                _tileDistanceOverlay.SetToggleKey(_cfg.ToggleTileDistanceKey);
             }
             if (_megasDamage != null)
             {
@@ -448,6 +460,16 @@ namespace CombatOddsMod
             }
             catch (Exception e) { SdkLog.Warn("CombatOdds", "棋盘玩家攻防覆盖层初始化失败: " + e.Message); }
 
+            // 以自己为中心常显所有地块步数距离（默认开启，复用原生测距算法与原生组件，PC 可按热键切换并写回配置）。
+            try
+            {
+                _tileDistanceOverlay = new TileDistanceOverlay(OnTileDistanceToggleRequested);
+                _tileDistanceOverlay.SetEnabled(_cfg.AlwaysShowTileDistance);
+                _tileDistanceOverlay.SetToggleKey(_cfg.ToggleTileDistanceKey);
+                _tileDistanceOverlay.Start();
+            }
+            catch (Exception e) { SdkLog.Warn("CombatOdds", "地块距离常显覆盖层初始化失败: " + e.Message); }
+
             // 登记覆盖层 + OnGUI 回调(有渲染后端时会被画出; 无后端时仅登记, 不影响控制台输出)。
             if (!_uiRegistered) try
             {
@@ -458,6 +480,26 @@ namespace CombatOddsMod
             catch (Exception e) { SdkLog.Warn("CombatOdds", "UI 登记失败(不影响控制台输出): " + e.Message); }
 
             SdkLog.Info("CombatOdds", "已订阅战斗事件, 等待打怪/PK。判定骰面数=" + JudgeFaces());
+        }
+
+        private static void OnTileDistanceToggleRequested(bool enabled)
+        {
+            if (_disposed || _cfg == null) return;
+            _cfg.AlwaysShowTileDistance = enabled;
+            _tileDistanceOverlay?.SetEnabled(enabled);
+            try
+            {
+                var c = _ctx?.Config;
+                if (c != null)
+                {
+                    c.Set("AlwaysShowTileDistance", enabled);
+                    if (!c.Save()) SdkLog.Warn("CombatOdds", "地块距离常显配置未能保存，请检查 mod 目录写入权限。");
+                }
+            }
+            catch (Exception e) { SdkLog.Warn("CombatOdds", "保存地块距离常显配置失败: " + e.Message); }
+            string notice = TileDistancePolicy.ToggleNoticeText(enabled);
+            SdkLog.Info("CombatOdds", notice);
+            try { UiService.Notify(notice, UiNotificationLevel.Info, 1.5f, _ctx); } catch { }
         }
 
         private static float _lastOverlaySyncAt;

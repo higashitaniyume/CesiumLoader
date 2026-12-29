@@ -244,6 +244,16 @@ namespace CombatOddsMod
                 "玩家斷線時將左側暱稱顯示為黑白並在頭像下緣顯示「離線」標記，重連後自動恢復（支援對局、回放與觀戰）。",
                 "When a player disconnects, show their name in grayscale and display an OFFLINE badge at the bottom of their portrait while keeping the avatar in color; restores automatically on reconnect (works in live matches, replays, and spectator mode).",
                 "プレイヤーが切断した時、左側の名前をモノクロ化してアイコン下端に「オフライン」バッジを表示します（アイコン自体はカラーのまま、再接続で自動復帰、対局・リプレイ・観戦に対応）。"));
+            changed |= config.Describe("AlwaysShowTileDistance", D(
+                "常显以自己为中心到所有地块的步数距离（默认开启；拖动放大镜测距或选牌点数提示时自动暂时避让，自己脚下格不显示 0）。",
+                "常顯以自己為中心到所有地塊的步數距離（預設開啟；拖動放大鏡測距或選牌點數提示時自動暫時避讓，自己腳下格不顯示 0）。",
+                "Always display step distances from yourself to every tile using the native distance calculation (on by default; automatically yields to the native magnifier/dice-select distance overlay and hides 0 on your own tile).",
+                "自分を中心とした全マスまでの歩数距離を常時表示します（既定オン。虫眼鏡の測距や出目選択ヒントの表示中は自動で譲り、自分の足元の 0 は非表示）。"));
+            changed |= config.Describe("ToggleTileDistanceKey", D(
+                "PC 端快速切换「地块距离常显」开关的热键（默认 F6，填 None 禁用）。切换后自动保存配置。",
+                "PC 端快速切換「地塊距離常顯」開關的熱鍵（預設 F6，填 None 停用）。切換後自動儲存設定。",
+                "PC hotkey to toggle the always-on tile distance overlay and save the updated setting (default F6; set to None to disable).",
+                "PC でマス距離の常時表示を切り替えて設定へ保存するホットキー（既定 F6、None で無効）。"));
             return changed;
         }
 

@@ -47,6 +47,7 @@ namespace CombatOddsMod
             try { _megasDamage?.Dispose(); } catch { }
             try { _zhaoPursuit?.Dispose(); } catch { }
             try { _playerAttrOverlay?.Dispose(); } catch { }
+            try { _tileDistanceOverlay?.Dispose(); } catch { }
             _overlay = null;
             _fightSync = null;
             _hudBonus = null;
@@ -60,6 +61,7 @@ namespace CombatOddsMod
             _megasDamage = null;
             _zhaoPursuit = null;
             _playerAttrOverlay = null;
+            _tileDistanceOverlay = null;
             _hud = null;
             _lastOverlayText = null;
             _challengePreviewActive = false;
