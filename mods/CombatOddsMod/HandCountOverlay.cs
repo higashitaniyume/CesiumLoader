@@ -7,8 +7,8 @@ using Tools;
 namespace CombatOddsMod
 {
     /// <summary>
-    /// 左上角玩家头像卡片右侧的「剩余手牌」原生胶囊（复用游戏原生灰底/黑边/Com_Icon_Card 图标与 SHOWG_TMP 字体），
-    /// 紧排在技能 CD 胶囊右侧形成横向并排栏；当未开启 CD 显示或处于回放模式时自动左对齐贴靠头像边缘。
+    /// 左上角玩家星币条正下方左侧的「剩余手牌」切角战术微标（左刃随玩家槽位色，空手牌切换暖珊瑚警示色），
+    /// 与右侧技能 CD 充能微标保持 6px 透空呼吸缝；当 CD 隐藏或回放时独立停靠在头像右缘下方。
     /// </summary>
     internal sealed class HandCountOverlay
     {
@@ -17,13 +17,14 @@ namespace CombatOddsMod
         private sealed class SlotView
         {
             public UI.UICom_PlayerInfo Info;
-            public PlayerSidePill Pill;
+            public PlayerTacticalChip Chip;
             public long PlayerId;
+            public int SlotIndex = -1;
             public int Shown = int.MinValue;
+            public float RightX;
         }
 
         private readonly SlotView[] _slots = new SlotView[4];
-        private readonly SkillCooldownOverlay _cd;
         private UI.UIBattleInfoPanel _panel;
         private bool _enabled = true;
         private bool _started;
@@ -35,9 +36,20 @@ namespace CombatOddsMod
         private NTexture _fallbackIconTexture;
         private bool _fallbackIconResolved;
 
-        internal HandCountOverlay(SkillCooldownOverlay cd)
+        internal HandCountOverlay()
         {
-            _cd = cd;
+        }
+
+        /// <summary>某槽位当前手牌微标的右边缘 X（供右侧 CD 充能微标紧挨排布）；未显示时返回 0。</summary>
+        internal bool TryGetVisibleRightX(int index, out float rightX)
+        {
+            rightX = 0f;
+            if (index < 0 || index >= _slots.Length) return false;
+            var view = _slots[index];
+            if (view == null || view.Chip == null || view.Chip.IsDisposed || !view.Chip.Host.visible || view.RightX <= 0f)
+                return false;
+            rightX = view.RightX;
+            return true;
         }
 
         public void Start()
@@ -78,9 +90,13 @@ namespace CombatOddsMod
             for (int i = 0; i < _slots.Length; i++)
             {
                 var view = _slots[i];
-                if (view != null && view.Pill != null && !view.Pill.IsDisposed)
+                if (view != null)
                 {
-                    view.Pill.SetVisible(false);
+                    view.RightX = 0f;
+                    if (view.Chip != null && !view.Chip.IsDisposed)
+                    {
+                        view.Chip.SetVisible(false);
+                    }
                 }
             }
         }
@@ -138,9 +154,10 @@ namespace CombatOddsMod
             }
 
             int count = ReadCount(player);
+            int slotIndex = player.player.Slot;
             var view = _slots[index];
-            if (view == null || view.Pill == null || view.Pill.IsDisposed ||
-                !ReferenceEquals(view.Info, info) || view.Pill.Host.parent != info)
+            if (view == null || view.Chip == null || view.Chip.IsDisposed ||
+                !ReferenceEquals(view.Info, info) || view.Chip.Host.parent != info)
             {
                 DisposeSlot(index);
                 view = CreateSlot(index, info, player.player.Id);
@@ -149,35 +166,31 @@ namespace CombatOddsMod
 
             bool samePlayer = view.PlayerId == player.player.Id;
             int prevShown = samePlayer ? view.Shown : int.MinValue;
-            bool changed = prevShown != count;
+            bool changed = prevShown != count || view.SlotIndex != slotIndex;
 
             string text = HandCountRules.Format(count);
-            var palette = PlayerSideHudStyle.GetHandCountPalette(count);
+            var palette = PlayerSideHudStyle.GetHandChipPalette(count, slotIndex);
+            PlayerTacticalChip.MeasureSubRowAnchor(info, out float startX, out float topY);
+            var layout = PlayerSideHudStyle.ComputeHandChipLayout(startX, topY, text);
 
-            if (changed)
+            view.PlayerId = player.player.Id;
+            view.SlotIndex = slotIndex;
+            view.Shown = count;
+            view.Chip.ApplyContent(palette, layout, text);
+
+            if (changed && _logDetail)
             {
-                view.PlayerId = player.player.Id;
-                view.Shown = count;
-                view.Pill.ApplyStyle(palette, text);
-                if (_logDetail)
-                {
-                    SdkLog.Info("CombatOdds", "[手牌] slot=" + index + " player=" + player.player.Id
-                        + " 剩余=" + count);
-                }
+                SdkLog.Info("CombatOdds", "[手牌] slot=" + index + " player=" + player.player.Id
+                    + " 剩余=" + count);
             }
 
-            PlayerSidePill.MeasureHeaderRowAnchor(info, out float startX, out float topY);
-            float cdRightX = 0f;
-            bool hasVisibleCd = _cd != null && _cd.TryGetVisibleRightX(index, out cdRightX);
-            var layout = PlayerSideHudStyle.ComputeHandLayout(startX, topY, hasVisibleCd, cdRightX, text);
-            view.Pill.ApplyLayout(layout, palette);
-
             bool show = hudVisible && slot.visible && info.visible;
-            view.Pill.SetVisible(show, pulseOnReveal: true);
+            view.Chip.SetVisible(show, pulseOnReveal: true);
+            view.RightX = show ? layout.Right : 0f;
 
             if (show && changed && prevShown != int.MinValue)
             {
-                view.Pill.PlayPulse(1.09f, 0.18f);
+                view.Chip.PlayPulse(1.09f, 0.18f);
             }
         }
 
@@ -213,14 +226,16 @@ namespace CombatOddsMod
                     fallbackTex = _fallbackIconTexture;
                 }
 
-                var pill = PlayerSidePill.Create("cesium-hand-count", info, cardIcon, fallbackTex, baseFontSize: 30);
-                if (pill == null) return null;
+                var chip = PlayerTacticalChip.Create("cesium-hand-count", info, cardIcon, fallbackTex,
+                    baseFontSize: 18, showProgressBar: false);
+                if (chip == null) return null;
 
                 var view = new SlotView
                 {
                     Info = info,
-                    Pill = pill,
+                    Chip = chip,
                     PlayerId = playerId,
+                    SlotIndex = -1,
                     Shown = int.MinValue
                 };
                 _slots[index] = view;
@@ -236,14 +251,18 @@ namespace CombatOddsMod
         private void HideSlot(int index)
         {
             var view = _slots[index];
-            if (view != null && view.Pill != null && !view.Pill.IsDisposed) view.Pill.SetVisible(false);
+            if (view != null)
+            {
+                view.RightX = 0f;
+                if (view.Chip != null && !view.Chip.IsDisposed) view.Chip.SetVisible(false);
+            }
         }
 
         private void DisposeSlot(int index)
         {
             var view = _slots[index];
             _slots[index] = null;
-            if (view != null && view.Pill != null) view.Pill.Dispose();
+            if (view != null && view.Chip != null) view.Chip.Dispose();
         }
 
         private void WarnOnce(Exception e)

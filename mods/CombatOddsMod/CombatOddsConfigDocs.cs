@@ -120,30 +120,15 @@ namespace CombatOddsMod
                 "Next to the main HUD attack, show one icon per attack-boosting chip with +N in its corner; when off, show only the boosted total.",
                 "メイン HUD の攻撃力の横に、攻撃力を上げるチップごとにアイコンを表示し右下に +N を書きます。オフなら加算後の合計のみ表示します。"));
             changed |= config.Describe("LabelBackground", D(
-                "棋盘上的头顶攻防、怪物技能 CD 后面垫一块深色底，压在地图上也看得清。",
-                "棋盤上的頭頂攻防、怪物技能 CD 後面墊一塊深色底，壓在地圖上也看得清。",
-                "Draw a dark backdrop behind the on-board attack/defense and monster skill cooldown labels so they stay readable over the map.",
-                "盤面上の頭上の攻防・モンスターのスキル CD の後ろに暗い下地を敷き、マップ上でも読みやすくします。"));
+                "棋盘上的怪物技能 CD 后面垫一块深色底，压在地图上也看得清。",
+                "棋盤上的怪物技能 CD 後面墊一塊深色底，壓在地圖上也看得清。",
+                "Draw a dark backdrop behind on-board monster skill cooldown labels so they stay readable over the map.",
+                "盤面上のモンスターのスキル CD の後ろに暗い下地を敷き、マップ上でも読みやすくします。"));
             changed |= config.Describe("ShowBoardPlayerAttrs", D(
-                "在棋盘上每个玩家头顶显示实时攻击/防御。",
-                "在棋盤上每個玩家頭頂顯示即時攻擊/防禦。",
-                "Show each player's current attack/defense above their board avatar.",
-                "盤面上の各プレイヤーの頭上に現在の攻撃力/防御力を表示します。"));
-            changed |= config.Describe("PlayerAttrOffsetX", D(
-                "玩家头顶攻防标签相对角色头顶的水平偏移（像素，正数右移）。",
-                "玩家頭頂攻防標籤相對角色頭頂的水平偏移（像素，正數右移）。",
-                "Horizontal offset of the board attack/defense label from the character's head (pixels, positive moves right).",
-                "盤面上の攻撃力/防御力ラベルの、キャラクターの頭からの水平オフセット（ピクセル、正で右へ）。"));
-            changed |= config.Describe("PlayerAttrOffsetY", D(
-                "玩家头顶攻防标签相对角色头顶的垂直偏移（像素，正数下移）。",
-                "玩家頭頂攻防標籤相對角色頭頂的垂直偏移（像素，正數下移）。",
-                "Vertical offset of the board attack/defense label from the character's head (pixels, positive moves down).",
-                "盤面上の攻撃力/防御力ラベルの、キャラクターの頭からの垂直オフセット（ピクセル、正で下へ）。"));
-            changed |= config.Describe("PlayerAttrFontSize", D(
-                "玩家头顶攻防标签的字号，范围 12–64，默认 28。",
-                "玩家頭頂攻防標籤的字級，範圍 12–64，預設 28。",
-                "Font size of the board attack/defense label (12–64, default 28).",
-                "盤面上の攻撃力/防御力ラベルの文字サイズ（12～64、既定 28）。"));
+                "在棋盘上为所有角色（含自己）复用原生怪物风格头顶信息条：常显攻防（含筹码加攻，悬停看明细）、血量、额外移速与自身 Buff，点击可查看 Buff 详情。",
+                "在棋盤上為所有角色（含自己）復用原生怪物風格頭頂資訊條：常顯攻防（含籌碼加攻，懸停看明細）、血量、額外移速與自身 Buff，點擊可查看 Buff 詳情。",
+                "Reuse the native monster-style overhead info bar for all heroes (including yourself): always shows ATK/DEF (with relic bonuses and hover breakdown), HP, extra move, and buffs with click-to-inspect details.",
+                "盤面上の全キャラクター（自分を含む）にネイティブのモンスター風頭上情報バーを表示します：攻防（チップ加算・ホバー内訳あり）、HP、追加移動、バフ（クリックで詳細表示）を常時表示します。"));
             changed |= config.Describe("LogAtkBonusDetail", D(
                 "把攻击力加成明细写入加载器日志。",
                 "把攻擊力加成明細寫入載入器日誌。",
@@ -155,20 +140,20 @@ namespace CombatOddsMod
                 "Write each battle odds readout to the loader log (off by default).",
                 "各戦闘の勝率表示をローダーログへ出力します（既定オフ）。"));
             changed |= config.Describe("ShowSkillCooldown", D(
-                "在左上角玩家头像右侧显示原生样式主动技能冷却（按就绪/即将就绪/冷却中分色）。",
-                "在左上角玩家頭像右側顯示原生樣式主動技能冷卻（按就緒/即將就緒/冷卻中分色）。",
-                "Show native-styled active skill cooldown pills beside player avatars (color-coded by readiness).",
-                "左上のプレイヤーアイコン横にネイティブ風のアクティブスキルCDを表示します（準備完了／残り1／冷却中で色分け）。"));
+                "在左上角玩家星币条正下方右侧显示切角充能样式主动技能冷却（按就绪/即将就绪/冷却中分色并带充能进度条）。",
+                "在左上角玩家星幣條正下方右側顯示切角充能樣式主動技能冷卻（按就緒/即將就緒/冷卻中分色並帶充能進度條）。",
+                "Show chamfered charge-bar active skill cooldown chips beneath each player's coin bar (color-coded by readiness with progress meter).",
+                "左上の各プレイヤーの星コインバー直下（右）にスキルCDのチャージゲージ付きチップを表示します（準備完了／残り1／冷却中で色分け）。"));
             changed |= config.Describe("LogCdDetail", D(
                 "把技能冷却数据与最终显示值写入日志。",
                 "把技能冷卻資料與最終顯示值寫入日誌。",
                 "Write skill cooldown data and the final displayed values to the log.",
                 "スキルクールダウンのデータと最終表示値をログへ出力します。"));
             changed |= config.Describe("ShowHandCount", D(
-                "在左上角玩家头像右侧显示原生样式剩余手牌数。",
-                "在左上角玩家頭像右側顯示原生樣式剩餘手牌數。",
-                "Show native-styled remaining hand count pills beside player avatars.",
-                "左上のプレイヤーアイコン横にネイティブ風の残り手札数を表示します。"));
+                "在左上角玩家星币条正下方左侧显示切角战术样式剩余手牌数（左刃随槽位色）。",
+                "在左上角玩家星幣條正下方左側顯示切角戰術樣式剩餘手牌數（左刃隨槽位色）。",
+                "Show chamfered tactical remaining hand-count chips beneath each player's coin bar (slot-colored accent edge).",
+                "左上の各プレイヤーの星コインバー直下（左）にスロット色の残り手札チップを表示します。"));
             changed |= config.Describe("LogHandDetail", D(
                 "把手牌数变化写入日志。",
                 "把手牌數變化寫入日誌。",

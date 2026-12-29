@@ -127,11 +127,9 @@ namespace PinnedRelicsMod
             if (player == null) { Hide(index); Diag(index, 10, now); return; }
             if (player.player == null) { Hide(index); Diag(index, 11, now); return; }
             if (player.player.Id == 0) { Hide(index); Diag(index, 12, now); return; }
-            if (gold == null) { Hide(index); Diag(index, 13, now); return; }
-            if (gold.isDisposed) { Hide(index); Diag(index, 14, now); return; }
             if (!Visible(button)) { Hide(index); Diag(index, 15, now); return; }
             if (!Visible(info)) { Hide(index); Diag(index, 16, now); return; }
-            if (!Visible(gold)) { Hide(index); Diag(index, 17, now); return; }
+            if (gold != null && !gold.isDisposed && !Visible(gold)) { Hide(index); Diag(index, 17, now); return; }
 
             // Same public inventory used by the game's own relic information window.
             int count = RelicCatalog.FillOwned(_selection, player.GetRelicIds(), _owned);
@@ -147,12 +145,37 @@ namespace PinnedRelicsMod
                 info.AddChild(slot.Row);
             }
 
-            // The anchor's local coordinates are converted into its actual owner.
-            // No 1920x1080 screen offsets: rows inherit avatar motion and UI scaling.
-            var anchor = info.GlobalToLocal(gold.LocalToGlobal(new UnityEngine.Vector2(0, gold.height)));
-            float x = Math.Max(0, anchor.x + settings.X);
-            float y = anchor.y + settings.Y;
-            float available = Math.Max(0, info.width - x - 4);
+            // Anchor above the player name bar (using the space freed below the previous slot's bottom row).
+            // Com_PlayerInfo baseline (290×118, pitch 141px): com_Head right=137, name bar n79 top=25, coin bar right=308.
+            float headRight = 0f;
+            float nameBarTop = 0f;
+            try
+            {
+                if (info.com_Head != null && info.com_Head.width > 0f)
+                {
+                    headRight = info.com_Head.x + info.com_Head.width;
+                }
+            }
+            catch { }
+            try
+            {
+                if (info.numChildren > 13)
+                {
+                    var n79 = info.GetChildAt(13);
+                    if (n79 != null && n79.width > 100f) nameBarTop = n79.y;
+                }
+                if (nameBarTop <= 0f && info.txt_PlayerName != null && !info.txt_PlayerName.isDisposed)
+                {
+                    nameBarTop = info.txt_PlayerName.y;
+                }
+            }
+            catch { }
+            float startX = headRight > 120f ? Math.Max(136f, headRight - 1f) : 136f;
+            float baseTopY = nameBarTop > 15f ? nameBarTop : 25f;
+            float x = Math.Max(0f, startX + settings.X);
+            float y = baseTopY - settings.Size + settings.Y;
+            float maxRight = Math.Max(info.width, 308f);
+            float available = Math.Max(0f, maxRight - x - 4f);
             float scale = RelicCatalog.FitScale(count, settings.Size, settings.Gap, available);
             slot.Row.SetXY(x, y);
             slot.Row.SetScale(scale, scale);

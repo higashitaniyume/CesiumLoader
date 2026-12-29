@@ -1,18 +1,18 @@
 {
-  // 总开关：玩家持有名单内筹码时，在对应玩家星币下方显示图标
+  // 总开关：玩家持有名单内筹码时，在对应玩家昵称条正上方显示图标
   "enabled": true,
   // 条件型筹码未生效时显示灰色，生效时显示原色；无条件筹码始终原色
   "grayInactive": true,
   // 置顶筹码中文名，按输入顺序显示；用逗号、顿号、分号或换行分隔，留空全部不显示
   "pinnedRelicNames": "肾上腺素-高效,磨刀石,友情徽章,安全气囊,紫色飞星,金色飞星,美工刀-初级,美工刀-锋利",
-  // 图标边长，默认 30，范围 16～64；一行空间不足时自动缩小
-  "iconSize": 30,
+  // 图标边长，默认 28，范围 16～64；一行空间不足时自动缩小
+  "iconSize": 28,
   // 图标间距，默认 3，范围 0～20
   "iconGap": 3,
-  // 相对星币数字左边缘的水平偏移，正数向右
+  // 相对头像右侧（昵称条上方左起点）的水平偏移，正数向右
   "offsetX": 0,
-  // 相对星币数字下边缘的垂直偏移，默认 3，正数向下
-  "offsetY": 3,
+  // 相对昵称条上缘的垂直偏移，默认 -1，正数向下
+  "offsetY": -1,
 
   "_comments": {
     "enabled": {
@@ -34,10 +34,10 @@
       "ja": "中国語のチップ名を表示順に入力し、カンマや改行で区切ります。空欄で非表示。所持中のみ表示。"
     },
     "iconSize": {
-      "zh-Hans": "图标边长，默认 30，范围 16～64；一行空间不足时自动缩小。",
-      "zh-Hant": "圖示邊長，預設 30，範圍 16～64；一行空間不足時自動縮小。",
-      "en": "Icon size, 16–64. Shrinks to keep all icons on one row.",
-      "ja": "アイコンサイズ（16～64）。一列に収まるよう自動縮小。"
+      "zh-Hans": "图标边长，默认 28，范围 16～64；一行空间不足时自动缩小。",
+      "zh-Hant": "圖示邊長，預設 28，範圍 16～64；一行空間不足時自動縮小。",
+      "en": "Icon size, 16–64 (default 28). Shrinks to keep all icons on one row.",
+      "ja": "アイコンサイズ（16～64、既定 28）。一列に収まるよう自動縮小。"
     },
     "iconGap": {
       "zh-Hans": "图标间距，默认 3，范围 0～20。",
@@ -46,16 +46,16 @@
       "ja": "アイコン間隔（0～20）。"
     },
     "offsetX": {
-      "zh-Hans": "相对星币数字左边缘的水平偏移，正数向右。",
-      "zh-Hant": "相對星幣數字左緣的水平偏移，正數向右。",
-      "en": "Horizontal offset from the coin number; positive moves right.",
-      "ja": "星コイン数字からの横位置。正数は右。"
+      "zh-Hans": "相对头像右侧（昵称条上方左起点）的水平偏移，正数向右。",
+      "zh-Hant": "相對頭像右側（暱稱條上方左起點）的水平偏移，正數向右。",
+      "en": "Horizontal offset from the right edge of the avatar above the name bar; positive moves right.",
+      "ja": "名前バー上方のアイコン右端基準の横位置。正数は右。"
     },
     "offsetY": {
-      "zh-Hans": "相对星币数字下边缘的垂直偏移，默认 3，正数向下。",
-      "zh-Hant": "相對星幣數字下緣的垂直偏移，預設 3，正數向下。",
-      "en": "Vertical gap below the coin number; positive moves down.",
-      "ja": "星コイン数字の下端からの縦位置。正数は下。"
+      "zh-Hans": "相对昵称条上缘的垂直偏移，默认 -1，正数向下。",
+      "zh-Hant": "相對暱稱條上緣的垂直偏移，預設 -1，正數向下。",
+      "en": "Vertical offset relative to the top edge of the name bar (default -1); positive moves down.",
+      "ja": "名前バー上端からの縦位置（既定 -1）。正数は下。"
     }
   }
 }

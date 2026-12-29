@@ -7,22 +7,28 @@ using Tools;
 namespace CombatOddsMod
 {
     /// <summary>
-    /// 左上角玩家头像卡片右侧的主动技能冷却胶囊（复用游戏原生灰底/黑边/时间图标与 SHOWG_TMP 字体），
-    /// 并以不同颜色直观区分「技能已就绪（绿）」「下回合就绪（琥珀金）」「冷却中（珊瑚红）」。
+    /// 左上角玩家星币条正下方右侧的「主动技能冷却」切角充能微标（复用原生时钟图标与 SHOWG_TMP 字体）：
+    /// 按「技能已就绪（绿）」「剩 1 回合（琥珀金）」「冷却中（珊瑚红）」给左刃、边框、图标与剩余数字分色，
+    /// 并在底部内嵌实时充能进度条。紧排在左侧手牌微标右侧 6px。
     /// </summary>
     internal sealed class SkillCooldownOverlay
     {
         private readonly SkillCooldownTracker _cooldowns = new SkillCooldownTracker();
+        private readonly HandCountOverlay _hand;
         private UI.UIBattleInfoPanel _panel;
-        private readonly PlayerSidePill[] _pills = new PlayerSidePill[4];
+        private readonly PlayerTacticalChip[] _chips = new PlayerTacticalChip[4];
         private readonly UI.UICom_PlayerInfo[] _infos = new UI.UICom_PlayerInfo[4];
         private readonly long[] _playerIds = new long[4];
         private readonly int[] _lastShown = { -1, -1, -1, -1 };
         private readonly int[] _lastTotal = { -1, -1, -1, -1 };
-        private readonly float[] _pillRightX = new float[4];
         private bool _enabled = true;
         private bool _started;
         private bool _warned;
+
+        internal SkillCooldownOverlay(HandCountOverlay hand = null)
+        {
+            _hand = hand;
+        }
 
         public void Start()
         {
@@ -36,17 +42,6 @@ namespace CombatOddsMod
         {
             _enabled = enabled;
             _cooldowns.SetEnabled(enabled);
-        }
-
-        /// <summary>某槽位当前 CD 胶囊的右边缘 X（供手牌胶囊紧挨在其右侧）；未显示时返回 0。</summary>
-        internal bool TryGetVisibleRightX(int index, out float rightX)
-        {
-            rightX = 0f;
-            if (index < 0 || index >= _pills.Length) return false;
-            var pill = _pills[index];
-            if (pill == null || pill.IsDisposed || !pill.Host.visible || _pillRightX[index] <= 0f) return false;
-            rightX = _pillRightX[index];
-            return true;
         }
 
         /// <summary>把每条 CD 数据与最终显示值写进日志(排查显示问题用)。</summary>
@@ -65,7 +60,7 @@ namespace CombatOddsMod
 
         private void Reset()
         {
-            for (int i = 0; i < _pills.Length; i++)
+            for (int i = 0; i < _chips.Length; i++)
             {
                 DisposeSlot(i);
             }
@@ -74,24 +69,22 @@ namespace CombatOddsMod
 
         private void DisposeSlot(int i)
         {
-            if (_pills[i] != null)
+            if (_chips[i] != null)
             {
-                _pills[i].Dispose();
-                _pills[i] = null;
+                _chips[i].Dispose();
+                _chips[i] = null;
             }
             _infos[i] = null;
             _playerIds[i] = 0;
             _lastShown[i] = -1;
             _lastTotal[i] = -1;
-            _pillRightX[i] = 0f;
         }
 
         private void HideAll()
         {
-            for (int i = 0; i < _pills.Length; i++)
+            for (int i = 0; i < _chips.Length; i++)
             {
-                if (_pills[i] != null && !_pills[i].IsDisposed) _pills[i].SetVisible(false);
-                _pillRightX[i] = 0f;
+                if (_chips[i] != null && !_chips[i].IsDisposed) _chips[i].SetVisible(false);
             }
         }
 
@@ -137,8 +130,7 @@ namespace CombatOddsMod
                     try { RefreshSlot(i, slots[i], hudVisible); }
                     catch (Exception e)
                     {
-                        if (_pills[i] != null && !_pills[i].IsDisposed) _pills[i].SetVisible(false);
-                        _pillRightX[i] = 0f;
+                        if (_chips[i] != null && !_chips[i].IsDisposed) _chips[i].SetVisible(false);
                         WarnOnce(e);
                     }
                 }
@@ -157,13 +149,12 @@ namespace CombatOddsMod
         {
             var player = slot != null ? slot.PlayerData : null;
             var info = slot != null ? slot.com_player as UI.UICom_PlayerInfo : null;
-            var pill = _pills[index];
+            var chip = _chips[index];
 
             if (player == null || player.player == null || player.Property == null ||
                 info == null || info.isDisposed)
             {
-                if (pill != null && !pill.IsDisposed) pill.SetVisible(false);
-                _pillRightX[index] = 0f;
+                if (chip != null && !chip.IsDisposed) chip.SetVisible(false);
                 return;
             }
 
@@ -172,8 +163,7 @@ namespace CombatOddsMod
             if (skillId == 0 || StaticConfigure.Skill == null ||
                 !StaticConfigure.Skill.InfoDict.TryGetValue(skillId, out skill))
             {
-                if (pill != null && !pill.IsDisposed) pill.SetVisible(false);
-                _pillRightX[index] = 0f;
+                if (chip != null && !chip.IsDisposed) chip.SetVisible(false);
                 return;
             }
 
@@ -182,8 +172,7 @@ namespace CombatOddsMod
             if (!_cooldowns.TryGetRemaining(player.player.Id, out remaining) ||
                 !SkillCooldownRules.IsPlausible(remaining))
             {
-                if (pill != null && !pill.IsDisposed) pill.SetVisible(false);
-                _pillRightX[index] = 0f;
+                if (chip != null && !chip.IsDisposed) chip.SetVisible(false);
                 return;
             }
             remaining = Math.Max(0, remaining);
@@ -193,13 +182,14 @@ namespace CombatOddsMod
             if (_cooldowns.TryGetCap(player.player.Id, skillId, out int trackedCap)) total = trackedCap;
             if (total < remaining) total = remaining;
 
-            if (pill == null || pill.IsDisposed || !ReferenceEquals(info, _infos[index]) || pill.Host.parent != info)
+            if (chip == null || chip.IsDisposed || !ReferenceEquals(info, _infos[index]) || chip.Host.parent != info)
             {
                 DisposeSlot(index);
                 var clockIcon = PlayerSidePill.TryCreateImage(PlayerSidePill.NativeClockUrl);
-                pill = PlayerSidePill.Create("cesium-skill-cooldown", info, clockIcon, null, baseFontSize: 30);
-                if (pill == null) return;
-                _pills[index] = pill;
+                chip = PlayerTacticalChip.Create("cesium-skill-cooldown", info, clockIcon, null,
+                    baseFontSize: 18, showProgressBar: true);
+                if (chip == null) return;
+                _chips[index] = chip;
                 _infos[index] = info;
                 _playerIds[index] = player.player.Id;
             }
@@ -211,31 +201,35 @@ namespace CombatOddsMod
             bool justBecameReady = prevShown > 0 && remaining == 0;
 
             string text = SkillCooldownText.FormatCompact(remaining, total);
+            string primary = remaining.ToString();
+            string secondary = "/" + Math.Max(0, total);
             var state = PlayerSideHudStyle.ClassifyCooldown(remaining);
-            var palette = PlayerSideHudStyle.GetCooldownPalette(state);
+            var palette = PlayerSideHudStyle.GetCooldownChipPalette(state);
+            float progress = PlayerSideHudStyle.ComputeCooldownProgress(remaining, total);
+
+            PlayerTacticalChip.MeasureSubRowAnchor(info, out float startX, out float topY);
+            float handRightX = 0f;
+            bool hasVisibleHand = _hand != null && _hand.TryGetVisibleRightX(index, out handRightX);
+            var layout = PlayerSideHudStyle.ComputeCooldownChipLayout(startX, topY, hasVisibleHand, handRightX, text);
+
+            _playerIds[index] = player.player.Id;
+            _lastShown[index] = remaining;
+            _lastTotal[index] = total;
+            chip.ApplyContent(palette, layout, primary, secondary, progress);
 
             if (valueChanged)
             {
-                _playerIds[index] = player.player.Id;
-                _lastShown[index] = remaining;
-                _lastTotal[index] = total;
-                pill.ApplyStyle(palette, text);
                 _cooldowns.Log("CD显示 slot=" + index + " player=" + player.player.Id + " skill=" + skillId +
                     " value=" + remaining + "/" + total + " state=" + state);
             }
 
-            PlayerSidePill.MeasureHeaderRowAnchor(info, out float startX, out float topY);
-            var layout = PlayerSideHudStyle.ComputeCooldownLayout(startX, topY, text);
-            pill.ApplyLayout(layout, palette);
-
             bool show = hudVisible && slot.visible && info.visible;
-            pill.SetVisible(show, pulseOnReveal: true);
-            _pillRightX[index] = show ? layout.Right : 0f;
+            chip.SetVisible(show, pulseOnReveal: true);
 
             if (show && valueChanged && prevShown >= 0)
             {
                 // 技能转好时播放更明显的弹跳提示，其它 CD 变化播放轻脉冲
-                pill.PlayPulse(justBecameReady ? 1.14f : 1.07f, justBecameReady ? 0.24f : 0.16f);
+                chip.PlayPulse(justBecameReady ? 1.14f : 1.07f, justBecameReady ? 0.24f : 0.16f);
             }
         }
     }

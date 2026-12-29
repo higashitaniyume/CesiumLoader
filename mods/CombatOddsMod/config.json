@@ -41,27 +41,21 @@
   "OverlayOffsetY": 0.0,
   // 在主 HUD 的攻击力后显示筹码提供的攻击加成。
   "ShowRelicAtkBonus": true,
-  // 在棋盘上每个玩家头顶显示实时攻击/防御。
+  // 在棋盘上为所有角色（含自己）复用原生怪物风格头顶信息条：常显攻防（含筹码加攻，悬停看明细）、血量、额外移速与自身 Buff，点击可查看 Buff 详情。
   "ShowBoardPlayerAttrs": true,
-  // 棋盘上的头顶攻防、怪物技能 CD 后面垫一块深色底，压在地图上也看得清。
+  // 棋盘上的怪物技能 CD 后面垫一块深色底，压在地图上也看得清。
   "LabelBackground": true,
   // 主界面攻击力旁边，每个加攻筹码显示一个图标，右下角写 +N；关闭则只显示加成后的总攻击。
   "AtkBonusIcons": true,
-  // 玩家头顶攻防标签相对角色头顶的水平偏移（像素，正数右移）。
-  "PlayerAttrOffsetX": 0.0,
-  // 玩家头顶攻防标签相对角色头顶的垂直偏移（像素，正数下移）。
-  "PlayerAttrOffsetY": 0.0,
-  // 玩家头顶攻防标签的字号，范围 12–64，默认 28。
-  "PlayerAttrFontSize": 28.0,
   // 把攻击力加成明细写入加载器日志。
   "LogAtkBonusDetail": false,
   // 把每次战斗读数写入加载器日志；默认关闭。
   "LogBattleOdds": false,
-  // 在左上角玩家头像右侧显示原生样式主动技能冷却（按就绪/即将就绪/冷却中分色）。
+  // 在左上角玩家星币条正下方右侧显示切角充能样式主动技能冷却（按就绪/即将就绪/冷却中分色并带充能进度条）。
   "ShowSkillCooldown": true,
   // 把技能冷却数据与最终显示值写入日志。
   "LogCdDetail": false,
-  // 在左上角玩家头像右侧显示原生样式剩余手牌数。
+  // 在左上角玩家星币条正下方左侧显示切角战术样式剩余手牌数（左刃随槽位色）。
   "ShowHandCount": true,
   // 把手牌数变化写入日志。
   "LogHandDetail": false,
@@ -226,40 +220,22 @@
       "ja": "メイン HUD の攻撃力の後ろにチップによる攻撃ボーナスを表示します。"
     },
     "ShowBoardPlayerAttrs": {
-      "zh-Hans": "在棋盘上每个玩家头顶显示实时攻击/防御。",
-      "zh-Hant": "在棋盤上每個玩家頭頂顯示即時攻擊/防禦。",
-      "en": "Show each player's current attack/defense above their board avatar.",
-      "ja": "盤面上の各プレイヤーの頭上に現在の攻撃力/防御力を表示します。"
+      "zh-Hans": "在棋盘上为所有角色（含自己）复用原生怪物风格头顶信息条：常显攻防（含筹码加攻，悬停看明细）、血量、额外移速与自身 Buff，点击可查看 Buff 详情。",
+      "zh-Hant": "在棋盤上為所有角色（含自己）復用原生怪物風格頭頂資訊條：常顯攻防（含籌碼加攻，懸停看明細）、血量、額外移速與自身 Buff，點擊可查看 Buff 詳情。",
+      "en": "Reuse the native monster-style overhead info bar for all heroes (including yourself): always shows ATK/DEF (with relic bonuses and hover breakdown), HP, extra move, and buffs with click-to-inspect details.",
+      "ja": "盤面上の全キャラクター（自分を含む）にネイティブのモンスター風頭上情報バーを表示します：攻防（チップ加算・ホバー内訳あり）、HP、追加移動、バフ（クリックで詳細表示）を常時表示します。"
     },
     "LabelBackground": {
-      "zh-Hans": "棋盘上的头顶攻防、怪物技能 CD 后面垫一块深色底，压在地图上也看得清。",
-      "zh-Hant": "棋盤上的頭頂攻防、怪物技能 CD 後面墊一塊深色底，壓在地圖上也看得清。",
-      "en": "Draw a dark backdrop behind the on-board attack/defense and monster skill cooldown labels so they stay readable over the map.",
-      "ja": "盤面上の頭上の攻防・モンスターのスキル CD の後ろに暗い下地を敷き、マップ上でも読みやすくします。"
+      "zh-Hans": "棋盘上的怪物技能 CD 后面垫一块深色底，压在地图上也看得清。",
+      "zh-Hant": "棋盤上的怪物技能 CD 後面墊一塊深色底，壓在地圖上也看得清。",
+      "en": "Draw a dark backdrop behind on-board monster skill cooldown labels so they stay readable over the map.",
+      "ja": "盤面上のモンスターのスキル CD の後ろに暗い下地を敷き、マップ上でも読みやすくします。"
     },
     "AtkBonusIcons": {
       "zh-Hans": "主界面攻击力旁边，每个加攻筹码显示一个图标，右下角写 +N；关闭则只显示加成后的总攻击。",
       "zh-Hant": "主介面攻擊力旁邊，每個加攻籌碼顯示一個圖示，右下角寫 +N；關閉則只顯示加成後的總攻擊。",
       "en": "Next to the main HUD attack, show one icon per attack-boosting chip with +N in its corner; when off, show only the boosted total.",
       "ja": "メイン HUD の攻撃力の横に、攻撃力を上げるチップごとにアイコンを表示し右下に +N を書きます。オフなら加算後の合計のみ表示します。"
-    },
-    "PlayerAttrOffsetX": {
-      "zh-Hans": "玩家头顶攻防标签相对角色头顶的水平偏移（像素，正数右移）。",
-      "zh-Hant": "玩家頭頂攻防標籤相對角色頭頂的水平偏移（像素，正數右移）。",
-      "en": "Horizontal offset of the board attack/defense label from the character's head (pixels, positive moves right).",
-      "ja": "盤面上の攻撃力/防御力ラベルの、キャラクターの頭からの水平オフセット（ピクセル、正で右へ）。"
-    },
-    "PlayerAttrOffsetY": {
-      "zh-Hans": "玩家头顶攻防标签相对角色头顶的垂直偏移（像素，正数下移）。",
-      "zh-Hant": "玩家頭頂攻防標籤相對角色頭頂的垂直偏移（像素，正數下移）。",
-      "en": "Vertical offset of the board attack/defense label from the character's head (pixels, positive moves down).",
-      "ja": "盤面上の攻撃力/防御力ラベルの、キャラクターの頭からの垂直オフセット（ピクセル、正で下へ）。"
-    },
-    "PlayerAttrFontSize": {
-      "zh-Hans": "玩家头顶攻防标签的字号，范围 12–64，默认 28。",
-      "zh-Hant": "玩家頭頂攻防標籤的字級，範圍 12–64，預設 28。",
-      "en": "Font size of the board attack/defense label (12–64, default 28).",
-      "ja": "盤面上の攻撃力/防御力ラベルの文字サイズ（12～64、既定 28）。"
     },
     "LogAtkBonusDetail": {
       "zh-Hans": "把攻击力加成明细写入加载器日志。",
@@ -274,10 +250,10 @@
       "ja": "各戦闘の勝率表示をローダーログへ出力します（既定オフ）。"
     },
     "ShowSkillCooldown": {
-      "zh-Hans": "在左上角玩家头像右侧显示原生样式主动技能冷却（按就绪/即将就绪/冷却中分色）。",
-      "zh-Hant": "在左上角玩家頭像右側顯示原生樣式主動技能冷卻（按就緒/即將就緒/冷卻中分色）。",
-      "en": "Show native-styled active skill cooldown pills beside player avatars (color-coded by readiness).",
-      "ja": "左上のプレイヤーアイコン横にネイティブ風のアクティブスキルCDを表示します（準備完了／残り1／冷却中で色分け）。"
+      "zh-Hans": "在左上角玩家星币条正下方右侧显示切角充能样式主动技能冷却（按就绪/即将就绪/冷却中分色并带充能进度条）。",
+      "zh-Hant": "在左上角玩家星幣條正下方右側顯示切角充能樣式主動技能冷卻（按就緒/即將就緒/冷卻中分色並帶充能進度條）。",
+      "en": "Show chamfered charge-bar active skill cooldown chips beneath each player's coin bar (color-coded by readiness with progress meter).",
+      "ja": "左上の各プレイヤーの星コインバー直下（右）にスキルCDのチャージゲージ付きチップを表示します（準備完了／残り1／冷却中で色分け）。"
     },
     "LogCdDetail": {
       "zh-Hans": "把技能冷却数据与最终显示值写入日志。",
@@ -286,10 +262,10 @@
       "ja": "スキルクールダウンのデータと最終表示値をログへ出力します。"
     },
     "ShowHandCount": {
-      "zh-Hans": "在左上角玩家头像右侧显示原生样式剩余手牌数。",
-      "zh-Hant": "在左上角玩家頭像右側顯示原生樣式剩餘手牌數。",
-      "en": "Show native-styled remaining hand count pills beside player avatars.",
-      "ja": "左上のプレイヤーアイコン横にネイティブ風の残り手札数を表示します。"
+      "zh-Hans": "在左上角玩家星币条正下方左侧显示切角战术样式剩余手牌数（左刃随槽位色）。",
+      "zh-Hant": "在左上角玩家星幣條正下方左側顯示切角戰術樣式剩餘手牌數（左刃隨槽位色）。",
+      "en": "Show chamfered tactical remaining hand-count chips beneath each player's coin bar (slot-colored accent edge).",
+      "ja": "左上の各プレイヤーの星コインバー直下（左）にスロット色の残り手札チップを表示します。"
     },
     "LogHandDetail": {
       "zh-Hans": "把手牌数变化写入日志。",

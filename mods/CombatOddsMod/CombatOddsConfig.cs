@@ -42,28 +42,22 @@ namespace CombatOddsMod
         public double OverlayOffsetY = 0;
         /// <summary>是否在主 HUD(左下角)的攻击力后面追加显示星币锤/手电筒/美工刀带来的攻击力加成。</summary>
         public bool ShowRelicAtkBonus = true;
-        /// <summary>是否在棋盘上每个玩家头顶显示实时攻击/防御, 悬停查看详情。</summary>
+        /// <summary>是否在棋盘上为所有角色（含自己）复用原生怪物风格头顶信息条 UICom_AttrInfo（常显攻防、血量、额外移速与自身 Buff）。</summary>
         public bool ShowBoardPlayerAttrs = true;
-        /// <summary>棋盘上的小标签（头顶攻防、怪物技能 CD）后面垫深色底，压在地图上也看得清。</summary>
+        /// <summary>棋盘上的小标签（怪物技能 CD）后面垫深色底，压在地图上也看得清。</summary>
         public bool LabelBackground = true;
         /// <summary>主 HUD 攻击力旁：每个加攻筹码显示一个图标、右下角写 +N（关掉则和原来一样只显示加成后的总攻击）。</summary>
         public bool AtkBonusIcons = true;
-        /// <summary>玩家头顶攻防标签相对角色头顶的水平微调(像素, 正=右移)。</summary>
-        public double PlayerAttrOffsetX = 0;
-        /// <summary>玩家头顶攻防标签相对角色头顶的垂直微调(像素, 正=下移)。</summary>
-        public double PlayerAttrOffsetY = 0;
-        /// <summary>玩家头顶攻防标签的字号(12–64, 默认 28)。</summary>
-        public double PlayerAttrFontSize = 28;
         /// <summary>把每次攻击的攻击力加成明细打进加载器日志(星币/治愈/星光/血量/持有筹码 + 各筹码加成), 便于与结算伤害对拍。</summary>
         public bool LogAtkBonusDetail = false;
         /// <summary>是否把每次战斗读数(多行框)写进加载器日志。默认关闭: 读数已经显示在战斗窗口面板与通知里,
         /// 排障时再打开。</summary>
         public bool LogBattleOdds = false;
-        /// <summary>在左侧 HUD 所有玩家昵称上方显示各自的主动技能剩余冷却/总冷却。</summary>
+        /// <summary>在左侧 HUD 所有玩家星币条正下方显示各自的主动技能剩余冷却/总冷却（切角充能微标）。</summary>
         public bool ShowSkillCooldown = true;
         /// <summary>把技能 CD 的数据与最终显示值打进日志, 便于排查显示问题。</summary>
         public bool LogCdDetail = false;
-        /// <summary>在左侧 HUD 玩家技能 CD 右侧显示剩余手牌数(游戏自己的卡牌图标 + 数字)。</summary>
+        /// <summary>在左侧 HUD 玩家星币条正下方左侧显示剩余手牌数（切角战术微标）。</summary>
         public bool ShowHandCount = true;
         /// <summary>把每名玩家的手牌数变化写进日志, 便于排查显示问题。</summary>
         public bool LogHandDetail = false;

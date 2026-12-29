@@ -293,38 +293,6 @@ namespace CombatOddsMod
             catch { }
         }
 
-        internal static void MeasureHeaderRowAnchor(UI.UICom_PlayerInfo info, out float startX, out float topY)
-        {
-            float headRight = 0f;
-            float nameBarTop = 0f;
-            if (info != null && !info.isDisposed)
-            {
-                try
-                {
-                    if (info.com_Head != null && info.com_Head.width > 0f)
-                    {
-                        headRight = info.com_Head.x + info.com_Head.width;
-                    }
-                }
-                catch { }
-                try
-                {
-                    if (info.numChildren > 13)
-                    {
-                        var n79 = info.GetChildAt(13);
-                        if (n79 != null && n79.width > 100f) nameBarTop = n79.y;
-                    }
-                    if (nameBarTop <= 0f && info.txt_PlayerName != null)
-                    {
-                        nameBarTop = info.txt_PlayerName.y;
-                    }
-                }
-                catch { }
-            }
-            startX = PlayerSideHudStyle.ResolveStartX(headRight);
-            topY = PlayerSideHudStyle.ResolveTopY(nameBarTop);
-        }
-
         internal static GImage TryCreateImage(string url)
         {
             try { return UIPackage.CreateObjectFromURL(url) as GImage; }

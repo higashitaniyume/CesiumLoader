@@ -100,10 +100,10 @@ namespace PinnedRelicsMod.Tests
                 Assert.True(settings.Enabled);
                 Assert.True(settings.GrayInactive, "grayInactive should default to on");
                 Assert.True(config.Has("grayInactive"), "Defaults did not add grayInactive");
-                Assert.Equal(30f, settings.Size);
+                Assert.Equal(28f, settings.Size);
                 Assert.Equal(3f, settings.Gap);
                 Assert.Equal(0f, settings.X);
-                Assert.Equal(3f, settings.Y);
+                Assert.Equal(-1f, settings.Y);
                 Assert.True(settings.Selection.Length == 8, "default list did not resolve to eight relics");
                 // 统一布局：配置写进 <加载器目录>/configs/<ModId>.json，不再放模组目录。
                 Assert.True(config.Path != null && File.Exists(config.Path), "Defaults did not persist config.json");

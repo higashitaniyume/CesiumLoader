@@ -150,9 +150,6 @@ namespace CombatOddsMod
                     _cfg.ShowBoardPlayerAttrs  = c.GetBool("ShowBoardPlayerAttrs", d.ShowBoardPlayerAttrs);
                     _cfg.LabelBackground       = c.GetBool("LabelBackground", d.LabelBackground);
                     _cfg.AtkBonusIcons         = c.GetBool("AtkBonusIcons", d.AtkBonusIcons);
-                    _cfg.PlayerAttrOffsetX     = c.GetDouble("PlayerAttrOffsetX", d.PlayerAttrOffsetX);
-                    _cfg.PlayerAttrOffsetY     = c.GetDouble("PlayerAttrOffsetY", d.PlayerAttrOffsetY);
-                    _cfg.PlayerAttrFontSize    = c.GetDouble("PlayerAttrFontSize", d.PlayerAttrFontSize);
                     _cfg.LogAtkBonusDetail     = c.GetBool("LogAtkBonusDetail", d.LogAtkBonusDetail);
                     _cfg.LogBattleOdds         = c.GetBool("LogBattleOdds", d.LogBattleOdds);
                     _cfg.ShowSkillCooldown     = c.GetBool("ShowSkillCooldown", d.ShowSkillCooldown);
@@ -186,7 +183,7 @@ namespace CombatOddsMod
                     // 仅初始化时补齐缺失键, 避免热重载写坏外部文件。
                     // 已有配置也补: 新版本新增的显示项(如 ShowHandCount)要在 Toys 配置页里能看到。
                     if (isInitial && (!c.Has("Enabled") || !c.Has("ShowPreBattlePreview") || !c.Has("ShowHandCount") || !c.Has("LogHandDetail") ||
-                        !c.Has("ShowMegasDamage") || !c.Has("MegasDamageOffsetX") || !c.Has("PlayerAttrOffsetX") ||
+                        !c.Has("ShowMegasDamage") || !c.Has("MegasDamageOffsetX") ||
                         !c.Has("ShowMonsterSkillCooldown") || !c.Has("ShowMonsterCdForAllMonsters") ||
                         !c.Has("ShowMonsterKillGold") ||
                         !c.Has("ShowOfflineTeammate") ||
@@ -210,9 +207,6 @@ namespace CombatOddsMod
                         c.Set("ShowBoardPlayerAttrs", _cfg.ShowBoardPlayerAttrs);
                         c.Set("LabelBackground", _cfg.LabelBackground);
                         c.Set("AtkBonusIcons", _cfg.AtkBonusIcons);
-                        c.Set("PlayerAttrOffsetX", _cfg.PlayerAttrOffsetX);
-                        c.Set("PlayerAttrOffsetY", _cfg.PlayerAttrOffsetY);
-                        c.Set("PlayerAttrFontSize", _cfg.PlayerAttrFontSize);
                         c.Set("LogAtkBonusDetail", _cfg.LogAtkBonusDetail);
                         c.Set("LogBattleOdds", _cfg.LogBattleOdds);
                         c.Set("ShowSkillCooldown", _cfg.ShowSkillCooldown);
@@ -278,7 +272,6 @@ namespace CombatOddsMod
             if (_playerAttrOverlay != null)
             {
                 _playerAttrOverlay.SetEnabled(_cfg.ShowBoardPlayerAttrs);
-                _playerAttrOverlay.SetLayout(_cfg.PlayerAttrFontSize, _cfg.PlayerAttrOffsetX, _cfg.PlayerAttrOffsetY);
             }
             if (_handCount != null)
             {
@@ -374,9 +367,19 @@ namespace CombatOddsMod
             }
             catch (Exception e) { SdkLog.Warn("CombatOdds", "防御选择按钮提示初始化失败: " + e.Message); }
 
+            // 左侧 HUD 每名玩家星币条正下方左侧的剩余手牌数切角微标(出牌/摸牌/换牌后随实时数据刷新)。
             try
             {
-                _skillCooldown = new SkillCooldownOverlay();
+                _handCount = new HandCountOverlay();
+                _handCount.SetEnabled(_cfg.ShowHandCount);
+                _handCount.SetLogDetail(_cfg.LogHandDetail);
+                _handCount.Start();
+            }
+            catch (Exception e) { SdkLog.Warn("CombatOdds", "手牌计数覆盖层初始化失败: " + e.Message); }
+
+            try
+            {
+                _skillCooldown = new SkillCooldownOverlay(_handCount);
                 _skillCooldown.SetEnabled(_cfg.ShowSkillCooldown);
                 _skillCooldown.SetLogDetail(_cfg.LogCdDetail);
                 _skillCooldown.Start();
@@ -403,16 +406,6 @@ namespace CombatOddsMod
                 _monsterKillGold.Start();
             }
             catch (Exception e) { SdkLog.Warn("CombatOdds", "怪物星币覆盖层初始化失败: " + e.Message); }
-
-            // 左侧 HUD 每名玩家头像上的剩余手牌数(出牌/摸牌/换牌后随实时数据刷新)。
-            try
-            {
-                _handCount = new HandCountOverlay(_skillCooldown);
-                _handCount.SetEnabled(_cfg.ShowHandCount);
-                _handCount.SetLogDetail(_cfg.LogHandDetail);
-                _handCount.Start();
-            }
-            catch (Exception e) { SdkLog.Warn("CombatOdds", "手牌计数覆盖层初始化失败: " + e.Message); }
 
             // 左侧 HUD 队友掉线提示(名字黑白 + 头像下缘「离线」小条, 保持头像彩色, 重连自动恢复)。
             try
@@ -455,10 +448,9 @@ namespace CombatOddsMod
             {
                 _playerAttrOverlay = new PlayerAttrOverlay();
                 _playerAttrOverlay.SetEnabled(_cfg.ShowBoardPlayerAttrs);
-                _playerAttrOverlay.SetLayout(_cfg.PlayerAttrFontSize, _cfg.PlayerAttrOffsetX, _cfg.PlayerAttrOffsetY);
                 _playerAttrOverlay.Start();
             }
-            catch (Exception e) { SdkLog.Warn("CombatOdds", "棋盘玩家攻防覆盖层初始化失败: " + e.Message); }
+            catch (Exception e) { SdkLog.Warn("CombatOdds", "棋盘玩家原生头顶信息条初始化失败: " + e.Message); }
 
             // 以自己为中心常显所有地块步数距离（默认开启，复用原生测距算法与原生组件，PC 可按热键切换并写回配置）。
             try
@@ -522,7 +514,6 @@ namespace CombatOddsMod
             {
                 _lastOverlaySyncAt = now;
                 _playerAttrOverlay.SetEnabled(_cfg.ShowBoardPlayerAttrs);
-                _playerAttrOverlay.SetLayout(_cfg.PlayerAttrFontSize, _cfg.PlayerAttrOffsetX, _cfg.PlayerAttrOffsetY);
             }
         }
 
