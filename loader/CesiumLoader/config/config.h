@@ -178,7 +178,7 @@ struct LoaderConfig
     // 清单地址。默认取 GitHub Release 的 latest/download 静态资产(CI 每次发布都带),
     // 不请求 GitHub REST API —— 无配额、无鉴权。换成自己的地址也能工作, 只要字段同名。
     std::string updateCheckUrl =
-        "https://github.com/higashitaniyume/CesiumLoader/releases/latest/download/version.json";
+        "https://github.com/aspatoys/CesiumLoader/releases/latest/download/version.json";
 
     // 镜像策略(国内直连 GitHub 经常超时):
     //   "auto"(默认) = 优先 CNB 国内镜像(cnb.cool/aspatoys/CesiumLoader), 失败后回退直连与 https://gh-proxy.com/

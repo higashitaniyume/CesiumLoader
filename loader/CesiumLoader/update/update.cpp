@@ -70,12 +70,16 @@ constexpr int kDefaultTimeoutSec = 8;
 constexpr char kDefaultMirrorPrefix[] = "https://gh-proxy.com/";
 
 constexpr char kDefaultManifestUrl[] =
+    "https://github.com/aspatoys/CesiumLoader/releases/latest/download/version.json";
+
+// 旧版 doorstop_config.json 里可能落盘了迁移前的默认地址，归一化为当前默认地址以保留 CNB 优先。
+constexpr char kLegacyDefaultManifestUrl[] =
     "https://github.com/higashitaniyume/CesiumLoader/releases/latest/download/version.json";
 
 constexpr char kCnbManifestUrl[] =
     "https://cnb.cool/aspatoys/CesiumLoader/-/releases/latest/download/version.json";
 
-constexpr char kRepo[] = "higashitaniyume/CesiumLoader";
+constexpr char kRepo[] = "aspatoys/CesiumLoader";
 
 // ---------- 配置副本 ----------
 
@@ -616,7 +620,11 @@ bool http_get(const std::string& url, unsigned timeout_sec, std::string& body, s
 bool fetch_manifest(std::string& body, std::string& source, std::string& error)
 {
     const UpdateState& st = ustate();
-    const std::string direct = st.settings.url.empty() ? std::string(kDefaultManifestUrl) : st.settings.url;
+    const std::string configured = trim_copy(st.settings.url);
+    const bool is_legacy_default = (lower_ascii(configured) == lower_ascii(kLegacyDefaultManifestUrl));
+    const std::string direct = (configured.empty() || is_legacy_default)
+        ? std::string(kDefaultManifestUrl)
+        : configured;
     const bool is_default_url = (lower_ascii(direct) == lower_ascii(kDefaultManifestUrl));
 
     std::vector<std::pair<std::string, std::string>> candidates;   // {url, source}

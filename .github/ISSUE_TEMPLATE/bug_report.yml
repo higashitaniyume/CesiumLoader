@@ -11,7 +11,7 @@ body:
 
         > **分流与隐私提示**：
         > - **第三方市场模组自身 Bug**：请先尝试停用该模组做排查，若仅该模组单独报错请优先联系对应模组作者；若涉及与加载器/内置模组的兼容冲突，请在此如实列出涉事模组与版本。
-        > - **安全漏洞**请勿公开提交，请走 [私密漏洞上报通道](https://github.com/higashitaniyume/CesiumLoader/security/advisories/new)。
+        > - **安全漏洞**请勿公开提交，请走 [私密漏洞上报通道](https://github.com/aspatoys/CesiumLoader/security/advisories/new)。
         > - **严禁公开上传**手动开启 `crashDumpFullMemory` 生成的完整内存转储 `.dmp`（可能包含进程内会话信息）以及个人账号凭据。
 
   - type: checkboxes

@@ -24,7 +24,7 @@ namespace CesiumLoader.SDK.Updates
     public static class UpdateCheck
     {
         /// <summary>没有可用状态时的兜底发布页（与加载器默认清单同源）。</summary>
-        public const string FallbackReleasePage = "https://github.com/higashitaniyume/CesiumLoader/releases/latest";
+        public const string FallbackReleasePage = "https://github.com/aspatoys/CesiumLoader/releases/latest";
 
         private static readonly object _lock = new object();
         private static Socket _socket;

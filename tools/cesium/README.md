@@ -98,5 +98,5 @@ apcsm works sync-docs MyMod --overwrite
 
 ## 开源协议
 
-本项目基于 [AGPL-3.0](https://github.com/higashitaniyume/CesiumLoader/blob/master/LICENSE) 开源。
-更多开发文档请参阅 [GitHub 仓库](https://github.com/higashitaniyume/CesiumLoader)。
+本项目基于 [AGPL-3.0](https://github.com/aspatoys/CesiumLoader/blob/master/LICENSE) 开源。
+更多开发文档请参阅 [GitHub 仓库](https://github.com/aspatoys/CesiumLoader)。

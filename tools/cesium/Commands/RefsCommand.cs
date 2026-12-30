@@ -8,7 +8,7 @@ namespace Apcsm.Commands
 {
     internal static class RefsCommand
     {
-        private const string RepoSlug = "higashitaniyume/CesiumLoader";
+        private const string RepoSlug = "aspatoys/CesiumLoader";
         private const string DefaultMirror = "https://gh-proxy.com/";
 
         private static readonly string[] CoreGameAssemblies =

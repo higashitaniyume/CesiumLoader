@@ -19,8 +19,8 @@
     <Company>Hiynet.com</Company>
     <Description>Unified Mono.Cecil assembly patcher and __CesiumAssetHooks weaver for CesiumLoader mobile hosts (Android and iOS).</Description>
     <PackageLicenseExpression>AGPL-3.0-only</PackageLicenseExpression>
-    <PackageProjectUrl>https://github.com/higashitaniyume/CesiumLoader</PackageProjectUrl>
-    <RepositoryUrl>https://github.com/higashitaniyume/CesiumLoader.git</RepositoryUrl>
+    <PackageProjectUrl>https://github.com/aspatoys/CesiumLoader</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/aspatoys/CesiumLoader.git</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
     <PackageTags>astralparty;modding;cesium;mobile;patcher</PackageTags>
   </PropertyGroup>

@@ -247,12 +247,12 @@ namespace Apcsm.Commands
                     - **RPC 回调协作（`CESIUM003` / `CESIUM006`）**：不要直接覆写 `GameEvents` 已接管的 20 个回调槽位；监听其他下行 `*S2CRPC` 槽位时使用 `RpcCallbackHub.Subscribe` / `Intercept`。
                     - **Unity ECall 隔离（`CESIUM004`）**：不要在含 `try/catch` 的同一方法里直接调用 `Time.*` / `Camera.*` / `Transform.*` / `GameObject.Find` 等 Unity ECall；改用 SDK 服务或拆到 `[MethodImpl(MethodImplOptions.NoInlining)]` 独立方法。
                     - **全量 API 兼容性与开发 Skill**：
-                      - 模组开发 Skill：https://github.com/higashitaniyume/CesiumLoader/blob/master/skills/cesium-mod-dev/SKILL.md
-                      - API 兼容性总览与全量可用/不可用清单：https://github.com/higashitaniyume/CesiumLoader/blob/master/docs/API-Compatibility-Overview.md
+                      - 模组开发 Skill：https://github.com/aspatoys/CesiumLoader/blob/master/skills/cesium-mod-dev/SKILL.md
+                      - API 兼容性总览与全量可用/不可用清单：https://github.com/aspatoys/CesiumLoader/blob/master/docs/API-Compatibility-Overview.md
 
                     ## 运行时稳定性、审核准则与发布市场
                     - **模组市场投稿发布**：https://forge.hiynet.com
-                    - **完整开发与审核准则**：https://forge.hiynet.com/guidelines （仓库镜像：https://github.com/higashitaniyume/CesiumLoader/blob/master/docs/MOD-REVIEW-CHECKLIST.md）
+                    - **完整开发与审核准则**：https://forge.hiynet.com/guidelines （仓库镜像：https://github.com/aspatoys/CesiumLoader/blob/master/docs/MOD-REVIEW-CHECKLIST.md）
                     - **启动门与单例**：`ModBase.Run(...)` 保持默认启动上限（30000ms），不要传入极短超时绕过 `StartupGate`；访问延迟初始化的游戏单例（如 `SimpleSingletonProvider<T>`）前先检查 `.hasInstance`。
                     - **对象契约与资源释放**：复用/借用游戏对象池、UI 或组件时遵守原版释放契约（如特效池走 `ReleaseEffect()`）；所有模组自建的原生资源（`Material`/`Texture2D`/`DontDestroyOnLoad` 等）、独立 UI、协程与句柄须在替换、切场及 `ModBase.OnUnload()` 时显式清理；重试逻辑须设上限。
                     - **线程、性能与跨局**：`ModBase.OnUpdate()` 已在主线程运行，勿再冗余调用 `MainThread.Post`；优先用 `OnSceneLoaded`/`OnSceneUnloaded` 和 `GameEvents` 驱动状态与跨局重置，避免高频全树遍历与无缓存反射；真实时间计时一律用 `DateTime.UtcNow`。

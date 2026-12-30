@@ -85,4 +85,4 @@ Unity 的 timeScale 不会改变 unscaledDeltaTime，因此必须分别处理独
 FairyGUI 与 CRI 的接入依赖游戏程序集里的字段与类型名；游戏版本变化后相关功能可能需要更新。
 
 保留 CesiumLoader 原版权和 NOTICE，按 AGPL-3.0 分发；完整许可证随包提供。
-上游：https://github.com/higashitaniyume/CesiumLoader
+上游：https://github.com/aspatoys/CesiumLoader

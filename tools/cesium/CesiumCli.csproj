@@ -18,8 +18,8 @@
     <Company>Hiynet.com</Company>
     <Description>CesiumLoader CLI tool (apcsm) for Astral Party mod development, validation, deployment, and packaging.</Description>
     <PackageLicenseExpression>AGPL-3.0-only</PackageLicenseExpression>
-    <PackageProjectUrl>https://github.com/higashitaniyume/CesiumLoader</PackageProjectUrl>
-    <RepositoryUrl>https://github.com/higashitaniyume/CesiumLoader.git</RepositoryUrl>
+    <PackageProjectUrl>https://github.com/aspatoys/CesiumLoader</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/aspatoys/CesiumLoader.git</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
     <PackageTags>astralparty;modding;cesium;dotnet-tool</PackageTags>
     <PackageReadmeFile>README.md</PackageReadmeFile>

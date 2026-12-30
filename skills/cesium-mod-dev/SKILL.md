@@ -10,7 +10,7 @@ description: Develop, debug, test, package, and prepare Astral Party (吉星派�
 - **模组市场与发布平台**：[https://forge.hiynet.com](https://forge.hiynet.com)
 - **审核与合规准则**：[https://forge.hiynet.com/guidelines](https://forge.hiynet.com/guidelines)
 - **官方仓库（GitHub / CNB 镜像）**：
-  - GitHub：`https://github.com/higashitaniyume/CesiumLoader`
+  - GitHub：`https://github.com/aspatoys/CesiumLoader`
   - CNB 镜像：`https://cnb.cool/aspatoys/CesiumLoader`
 
 ---
@@ -92,13 +92,13 @@ apcsm package -c Release -o dist --stable-alias
   - HybridCLR 裁剪与替代速查：[references/hybridclr-api-cheatsheet.md](references/hybridclr-api-cheatsheet.md)
   - 模组市场发布前自检清单：[references/forge-publish-checklist.md](references/forge-publish-checklist.md)
 - **在线全量参考（按需查询具体重载或第三方库成员）**：
-  - API 兼容性总览：`https://github.com/higashitaniyume/CesiumLoader/blob/master/docs/API-Compatibility-Overview.md`
+  - API 兼容性总览：`https://github.com/aspatoys/CesiumLoader/blob/master/docs/API-Compatibility-Overview.md`
     （CNB 镜像：`https://cnb.cool/aspatoys/CesiumLoader/-/blob/master/docs/API-Compatibility-Overview.md`）
-  - 国际服（INT）与国服（CN）API 裁剪差异清单：`https://github.com/higashitaniyume/CesiumLoader/blob/master/docs/api-reference/cn-vs-int-diff.md`
-  - `netstandard 2.0` 全量可用成员（国服 1,417 类 / 12,893 成员；双服交集 1,397 类 / 12,741 成员）：`https://github.com/higashitaniyume/CesiumLoader/blob/master/docs/api-reference/netstandard20-usable.md`
-  - `netstandard 2.0` 全量被裁剪成员：`https://github.com/higashitaniyume/CesiumLoader/blob/master/docs/api-reference/netstandard20-stripped.md`
-  - 游戏内置 42 个可用第三方库全量 API：`https://github.com/higashitaniyume/CesiumLoader/blob/master/docs/api-reference/third-party-libraries-usable.md`
-  - 40 个存活与 29 个被裁剪 `UnityEngine` 模块全量 API：`https://github.com/higashitaniyume/CesiumLoader/blob/master/docs/api-reference/unity-modules-usable-and-stripped.md`
+  - 国际服（INT）与国服（CN）API 裁剪差异清单：`https://github.com/aspatoys/CesiumLoader/blob/master/docs/api-reference/cn-vs-int-diff.md`
+  - `netstandard 2.0` 全量可用成员（国服 1,417 类 / 12,893 成员；双服交集 1,397 类 / 12,741 成员）：`https://github.com/aspatoys/CesiumLoader/blob/master/docs/api-reference/netstandard20-usable.md`
+  - `netstandard 2.0` 全量被裁剪成员：`https://github.com/aspatoys/CesiumLoader/blob/master/docs/api-reference/netstandard20-stripped.md`
+  - 游戏内置 42 个可用第三方库全量 API：`https://github.com/aspatoys/CesiumLoader/blob/master/docs/api-reference/third-party-libraries-usable.md`
+  - 40 个存活与 29 个被裁剪 `UnityEngine` 模块全量 API：`https://github.com/aspatoys/CesiumLoader/blob/master/docs/api-reference/unity-modules-usable-and-stripped.md`
   - 审核准则原文：`https://forge.hiynet.com/guidelines`
 
 ---

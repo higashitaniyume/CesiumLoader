@@ -52,13 +52,13 @@ namespace CesiumLoader.SDK.Tests
   ""currentVersion"": ""3.8.4"",
   ""downloadSha256"": ""abc123"",
   ""downloadSize"": 4567,
-  ""downloadUrl"": ""https://github.com/higashitaniyume/CesiumLoader/releases/download/modloader-3.8.5/cesium-loader-3.8.5.zip"",
+  ""downloadUrl"": ""https://github.com/aspatoys/CesiumLoader/releases/download/modloader-3.8.5/cesium-loader-3.8.5.zip"",
   ""error"": """",
   ""latestVersion"": ""3.8.5"",
   ""releaseDate"": ""2026-11-20T00:00:00Z"",
   ""releaseNotes"": ""第一行\n第二行"",
   ""releaseTag"": ""modloader-3.8.5"",
-  ""releaseUrl"": ""https://github.com/higashitaniyume/CesiumLoader/releases/tag/modloader-3.8.5"",
+  ""releaseUrl"": ""https://github.com/aspatoys/CesiumLoader/releases/tag/modloader-3.8.5"",
   ""schema"": 1,
   ""source"": ""direct"",
   ""status"": ""update-available""
@@ -164,7 +164,7 @@ namespace CesiumLoader.SDK.Tests
         [Fact]
         public void OpenUrl_SendsOpenDatagram()
         {
-            const string url = "https://github.com/higashitaniyume/CesiumLoader/releases/tag/modloader-3.8.5";
+            const string url = "https://github.com/aspatoys/CesiumLoader/releases/tag/modloader-3.8.5";
 
             Assert.True(UpdateCheck.OpenUrl(url));
             Assert.Equal("open " + url, ReceiveText());

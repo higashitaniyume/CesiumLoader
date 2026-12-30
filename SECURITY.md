@@ -1,6 +1,6 @@
 # 安全策略 / Security Policy
 
-> **English Note:** If you discover a security vulnerability in **CesiumLoader** (loader, SDK, built-in mods, or `apcsm` CLI), please report it privately via [GitHub Private Vulnerability Reporting](https://github.com/higashitaniyume/CesiumLoader/security/advisories/new) rather than opening a public issue.
+> **English Note:** If you discover a security vulnerability in **CesiumLoader** (loader, SDK, built-in mods, or `apcsm` CLI), please report it privately via [GitHub Private Vulnerability Reporting](https://github.com/aspatoys/CesiumLoader/security/advisories/new) rather than opening a public issue.
 
 感谢您关注 **CesiumLoader** 的安全性。我们非常重视加载器、内置模组与开发工具的运行安全，欢迎通过负责任的方式向我们报告安全漏洞。
 
@@ -26,7 +26,7 @@
 
 请通过 GitHub 官方私密漏洞上报通道提交报告：
 
-- **GitHub Private Vulnerability Reporting**：<https://github.com/higashitaniyume/CesiumLoader/security/advisories/new>（或在仓库顶部进入 **Security → Advisories → Report a vulnerability**）
+- **GitHub Private Vulnerability Reporting**：<https://github.com/aspatoys/CesiumLoader/security/advisories/new>（或在仓库顶部进入 **Security → Advisories → Report a vulnerability**）
 
 ### 报告建议包含的信息
 
@@ -72,7 +72,7 @@
 
 ## 用户安全使用建议
 
-- **认准官方构建**：仅通过 [GitHub Releases](https://github.com/higashitaniyume/CesiumLoader/releases)、配套工具 [AstralParty.Toys](https://github.com/higashitaniyume/AstralParty.Toys)、NuGet（`apcsm`）或官方 CNB 镜像获取发布包；
+- **认准官方构建**：仅通过 [GitHub Releases](https://github.com/aspatoys/CesiumLoader/releases)、配套工具 [AstralParty.Toys](https://github.com/aspatoys/AstralParty.Toys)、NuGet（`apcsm`）或官方 CNB 镜像获取发布包；
 - **分享崩溃转储与日志前注意脱敏**：默认最小转储已规避大部分无关内存，但若曾手动开启 `crashDumpFullMemory`，请勿将生成的 `.dmp` 文件上传至公开群组或公开 Issue；
 - **审慎加载第三方模组**：不要将来源不明的 `.dll` 放入 `AstralParty_ModLoader/mods/` 目录；
 - **保持版本更新**：及时更新至最新正式版以获得修复与游戏版本兼容支持。
@@ -83,5 +83,5 @@
 
 如果您发现的问题位于桌面端或 Android 客户端管理工具，请前往对应仓库报告：
 
-- **AstralParty.Toys（Windows 桌面端）**：[higashitaniyume/AstralParty.Toys — SECURITY.md](https://github.com/higashitaniyume/AstralParty.Toys/blob/master/SECURITY.md)
+- **AstralParty.Toys（Windows 桌面端）**：[aspatoys/AstralParty.Toys — SECURITY.md](https://github.com/aspatoys/AstralParty.Toys/blob/master/SECURITY.md)
 - **AstralParty.Toys.Android（Android 客户端）**：[aspatoys/AstralParty.Toys.Android — SECURITY.md](https://github.com/aspatoys/AstralParty.Toys.Android/blob/main/SECURITY.md)

@@ -12,8 +12,8 @@
 
 原生引导 · 托管模组 · 事件 API · 开发工具
 
-[![Release](https://img.shields.io/github/v/release/higashitaniyume/CesiumLoader?style=flat-square&label=release)](https://github.com/higashitaniyume/CesiumLoader/releases)
-[![Release CI](https://img.shields.io/github/actions/workflow/status/higashitaniyume/CesiumLoader/release-modloader.yml?style=flat-square&label=Release%20CI)](https://github.com/higashitaniyume/CesiumLoader/actions/workflows/release-modloader.yml)
+[![Release](https://img.shields.io/github/v/release/aspatoys/CesiumLoader?style=flat-square&label=release)](https://github.com/aspatoys/CesiumLoader/releases)
+[![Release CI](https://img.shields.io/github/actions/workflow/status/aspatoys/CesiumLoader/release-modloader.yml?style=flat-square&label=Release%20CI)](https://github.com/aspatoys/CesiumLoader/actions/workflows/release-modloader.yml)
 [![NuGet](https://img.shields.io/nuget/v/apcsm?style=flat-square&logo=nuget&label=apcsm)](https://www.nuget.org/packages/apcsm)
 [![Loader License](https://img.shields.io/badge/loader-AGPL--3.0-555?style=flat-square)](LICENSE)
 [![SDK License](https://img.shields.io/badge/SDK-MIT-555?style=flat-square)](loader/CesiumLoader.SDK/LICENSE)
@@ -24,7 +24,7 @@
 ![HybridCLR](https://img.shields.io/badge/HybridCLR-555?style=flat-square)
 ![MSVC v145](https://img.shields.io/badge/VS%202026-MSVC%20v145-555?style=flat-square)
 
-[模组市场（forge.hiynet.com）](https://forge.hiynet.com) · [下载加载器](https://github.com/higashitaniyume/CesiumLoader/releases/latest) · [AI 开发 Skill](skills/cesium-mod-dev/SKILL.md) · [SDK 文档](docs/SDK-Overview.md) · [API 兼容性清单](docs/API-Compatibility-Overview.md) · [更新日志](CHANGELOG.md) · [AstralParty.Toys](https://github.com/higashitaniyume/AstralParty.Toys)
+[模组市场（forge.hiynet.com）](https://forge.hiynet.com) · [下载加载器](https://github.com/aspatoys/CesiumLoader/releases/latest) · [AI 开发 Skill](skills/cesium-mod-dev/SKILL.md) · [SDK 文档](docs/SDK-Overview.md) · [API 兼容性清单](docs/API-Compatibility-Overview.md) · [更新日志](CHANGELOG.md) · [AstralParty.Toys](https://github.com/aspatoys/AstralParty.Toys)
 
 </div>
 
@@ -37,14 +37,14 @@
 本仓库提供标准化的模组开发 Skill（[`skills/cesium-mod-dev/SKILL.md`](skills/cesium-mod-dev/SKILL.md)），支持直接安装到 Claude Code、Codex、Cursor、Antigravity 等 AI 编程助手：
 
 ```bash
-npx skills add higashitaniyume/CesiumLoader
+npx skills add aspatoys/CesiumLoader
 ```
 
 或者**直接复制下方提示词发给任意 AI 编程助手**即可开始开发（把最后一行替换为你的想法）：
 
 ```text
 请作为《吉星派对 / Astral Party》CesiumLoader 模组开发助手，先阅读并严格遵循本仓库的模组开发 Skill：
-- GitHub: https://raw.githubusercontent.com/higashitaniyume/CesiumLoader/master/skills/cesium-mod-dev/SKILL.md
+- GitHub: https://raw.githubusercontent.com/aspatoys/CesiumLoader/master/skills/cesium-mod-dev/SKILL.md
 - 国内镜像: https://cnb.cool/aspatoys/CesiumLoader/-/git/raw/master/skills/cesium-mod-dev/SKILL.md
 
 开发与打包完成后，请按模组市场审核准则（https://forge.hiynet.com/guidelines）完成自检，并提醒我前往 CesiumLoader 模组市场（https://forge.hiynet.com）投稿发布。
@@ -54,13 +54,13 @@ npx skills add higashitaniyume/CesiumLoader
 
 ## 安装
 
-推荐使用配套桌面端 [AstralParty.Toys](https://github.com/higashitaniyume/AstralParty.Toys) 一键安装、更新、管理配置并直连 [模组市场（forge.hiynet.com）](https://forge.hiynet.com)：
+推荐使用配套桌面端 [AstralParty.Toys](https://github.com/aspatoys/AstralParty.Toys) 一键安装、更新、管理配置并直连 [模组市场（forge.hiynet.com）](https://forge.hiynet.com)：
 
 ```powershell
 winget install Hiynet.AstralParty.Toys
 ```
 
-手动安装：退出游戏，下载 [cesium-loader.zip](https://github.com/higashitaniyume/CesiumLoader/releases/latest/download/cesium-loader.zip) 解压到游戏主程序目录（确保 `version.dll` 与 `CesiumLoader.dll` 同目录且成对更新；默认卡面皮肤可另行下载 [cesium-default-skins.zip](https://github.com/higashitaniyume/CesiumLoader/releases/latest/download/cesium-default-skins.zip)）。详细目录布局、`doorstop_config.json` 与 Debug Shell 命令见 [配置与 Debug Shell](docs/Configuration-And-Shell.md)。
+手动安装：退出游戏，下载 [cesium-loader.zip](https://github.com/aspatoys/CesiumLoader/releases/latest/download/cesium-loader.zip) 解压到游戏主程序目录（确保 `version.dll` 与 `CesiumLoader.dll` 同目录且成对更新；默认卡面皮肤可另行下载 [cesium-default-skins.zip](https://github.com/aspatoys/CesiumLoader/releases/latest/download/cesium-default-skins.zip)）。详细目录布局、`doorstop_config.json` 与 Debug Shell 命令见 [配置与 Debug Shell](docs/Configuration-And-Shell.md)。
 
 ## 快速开发与发布模组
 

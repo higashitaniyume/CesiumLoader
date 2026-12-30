@@ -7,7 +7,7 @@
     <AssemblyName>CesiumLoader.SDK</AssemblyName>
     <RootNamespace>CesiumLoader.SDK</RootNamespace>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
-    <PackageProjectUrl>https://github.com/higashitaniyume/CesiumLoader</PackageProjectUrl>
+    <PackageProjectUrl>https://github.com/aspatoys/CesiumLoader</PackageProjectUrl>
     <!-- SDK 版本: 与 SdkVersion.Current 保持一致, 发布时同步递增 -->
     <Version>5.0.4</Version>
     <!-- 保持程序集标识 2.5.1.0: 新增 API 是二进制兼容的, 旧 mod 仍按原名/版本解析到本次 SDK

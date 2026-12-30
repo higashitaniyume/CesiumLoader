@@ -124,7 +124,7 @@ CesiumLoader 即表示您接受本协议。
 
 源代码可在以下地址获取：
 
-    https://github.com/higashitaniyume/CesiumLoader
+    https://github.com/aspatoys/CesiumLoader
 
 
 
@@ -342,7 +342,7 @@ this notice.
 
 The source code is available at:
 
-    https://github.com/higashitaniyume/CesiumLoader
+    https://github.com/aspatoys/CesiumLoader
 
 
 

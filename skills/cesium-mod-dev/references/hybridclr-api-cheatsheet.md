@@ -33,10 +33,10 @@
 当需要核对某一个冷门方法重载或第三方库成员是否存活时，查阅仓库全量清单：
 
 - 兼容性总览：
-  - GitHub：`https://github.com/higashitaniyume/CesiumLoader/blob/master/docs/API-Compatibility-Overview.md`
+  - GitHub：`https://github.com/aspatoys/CesiumLoader/blob/master/docs/API-Compatibility-Overview.md`
   - CNB：`https://cnb.cool/aspatoys/CesiumLoader/-/blob/master/docs/API-Compatibility-Overview.md`
-- 国际服（INT）与国服（CN）差异对照：`https://github.com/higashitaniyume/CesiumLoader/blob/master/docs/api-reference/cn-vs-int-diff.md`
-- `netstandard 2.0` 全量可用成员：`https://github.com/higashitaniyume/CesiumLoader/blob/master/docs/api-reference/netstandard20-usable.md`
-- `netstandard 2.0` 全量不可用（被裁剪）成员：`https://github.com/higashitaniyume/CesiumLoader/blob/master/docs/api-reference/netstandard20-stripped.md`
-- 42 个可用第三方库与 Unity 扩展包全量 API：`https://github.com/higashitaniyume/CesiumLoader/blob/master/docs/api-reference/third-party-libraries-usable.md`
-- 40 个存活与 29 个被裁剪 `UnityEngine` 模块全量 API：`https://github.com/higashitaniyume/CesiumLoader/blob/master/docs/api-reference/unity-modules-usable-and-stripped.md`
+- 国际服（INT）与国服（CN）差异对照：`https://github.com/aspatoys/CesiumLoader/blob/master/docs/api-reference/cn-vs-int-diff.md`
+- `netstandard 2.0` 全量可用成员：`https://github.com/aspatoys/CesiumLoader/blob/master/docs/api-reference/netstandard20-usable.md`
+- `netstandard 2.0` 全量不可用（被裁剪）成员：`https://github.com/aspatoys/CesiumLoader/blob/master/docs/api-reference/netstandard20-stripped.md`
+- 42 个可用第三方库与 Unity 扩展包全量 API：`https://github.com/aspatoys/CesiumLoader/blob/master/docs/api-reference/third-party-libraries-usable.md`
+- 40 个存活与 29 个被裁剪 `UnityEngine` 模块全量 API：`https://github.com/aspatoys/CesiumLoader/blob/master/docs/api-reference/unity-modules-usable-and-stripped.md`

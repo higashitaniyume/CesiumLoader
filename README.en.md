@@ -12,8 +12,8 @@
 
 Native Bootstrap · Managed Mods · Event API · Dev Tools
 
-[![Release](https://img.shields.io/github/v/release/higashitaniyume/CesiumLoader?style=flat-square&label=release)](https://github.com/higashitaniyume/CesiumLoader/releases)
-[![Release CI](https://img.shields.io/github/actions/workflow/status/higashitaniyume/CesiumLoader/release-modloader.yml?style=flat-square&label=Release%20CI)](https://github.com/higashitaniyume/CesiumLoader/actions/workflows/release-modloader.yml)
+[![Release](https://img.shields.io/github/v/release/aspatoys/CesiumLoader?style=flat-square&label=release)](https://github.com/aspatoys/CesiumLoader/releases)
+[![Release CI](https://img.shields.io/github/actions/workflow/status/aspatoys/CesiumLoader/release-modloader.yml?style=flat-square&label=Release%20CI)](https://github.com/aspatoys/CesiumLoader/actions/workflows/release-modloader.yml)
 [![NuGet](https://img.shields.io/nuget/v/apcsm?style=flat-square&logo=nuget&label=apcsm)](https://www.nuget.org/packages/apcsm)
 [![Loader License](https://img.shields.io/badge/loader-AGPL--3.0-555?style=flat-square)](LICENSE)
 [![SDK License](https://img.shields.io/badge/SDK-MIT-555?style=flat-square)](loader/CesiumLoader.SDK/LICENSE)
@@ -24,7 +24,7 @@ Native Bootstrap · Managed Mods · Event API · Dev Tools
 ![HybridCLR](https://img.shields.io/badge/HybridCLR-555?style=flat-square)
 ![MSVC v145](https://img.shields.io/badge/VS%202026-MSVC%20v145-555?style=flat-square)
 
-[Mod Market (forge.hiynet.com)](https://forge.hiynet.com) · [Download Loader](https://github.com/higashitaniyume/CesiumLoader/releases/latest) · [AI Dev Skill](skills/cesium-mod-dev/SKILL.md) · [SDK Docs](docs/SDK-Overview.md) · [API Compatibility](docs/API-Compatibility-Overview.md) · [Changelog](CHANGELOG.md) · [AstralParty.Toys](https://github.com/higashitaniyume/AstralParty.Toys)
+[Mod Market (forge.hiynet.com)](https://forge.hiynet.com) · [Download Loader](https://github.com/aspatoys/CesiumLoader/releases/latest) · [AI Dev Skill](skills/cesium-mod-dev/SKILL.md) · [SDK Docs](docs/SDK-Overview.md) · [API Compatibility](docs/API-Compatibility-Overview.md) · [Changelog](CHANGELOG.md) · [AstralParty.Toys](https://github.com/aspatoys/AstralParty.Toys)
 
 </div>
 
@@ -37,14 +37,14 @@ Windows x64 mod loader and `netstandard2.0` development SDK for **Astral Party**
 This repository includes a standardized Agent Skill ([`skills/cesium-mod-dev/SKILL.md`](skills/cesium-mod-dev/SKILL.md)) that installs directly into Claude Code, Codex, Cursor, Antigravity, and other AI coding agents:
 
 ```bash
-npx skills add higashitaniyume/CesiumLoader
+npx skills add aspatoys/CesiumLoader
 ```
 
 Or **copy and paste the prompt below into any AI coding agent** (replace the last line with your mod idea):
 
 ```text
 Act as an Astral Party CesiumLoader mod developer. First read and strictly follow the repository's mod development skill:
-- GitHub: https://raw.githubusercontent.com/higashitaniyume/CesiumLoader/master/skills/cesium-mod-dev/SKILL.md
+- GitHub: https://raw.githubusercontent.com/aspatoys/CesiumLoader/master/skills/cesium-mod-dev/SKILL.md
 - CN Mirror: https://cnb.cool/aspatoys/CesiumLoader/-/git/raw/master/skills/cesium-mod-dev/SKILL.md
 
 Once development and packaging are complete, run a self-check against the Mod Market guidelines (https://forge.hiynet.com/guidelines) and remind me to publish the mod on the CesiumLoader Mod Market (https://forge.hiynet.com).
@@ -54,13 +54,13 @@ The mod feature I want to build is: [Describe your mod idea here]
 
 ## Installation
 
-Install, update, configure mods, and browse the [Mod Market (forge.hiynet.com)](https://forge.hiynet.com) directly with the companion desktop app [AstralParty.Toys](https://github.com/higashitaniyume/AstralParty.Toys):
+Install, update, configure mods, and browse the [Mod Market (forge.hiynet.com)](https://forge.hiynet.com) directly with the companion desktop app [AstralParty.Toys](https://github.com/aspatoys/AstralParty.Toys):
 
 ```powershell
 winget install Hiynet.AstralParty.Toys
 ```
 
-Manual installation: close the game, download [cesium-loader.zip](https://github.com/higashitaniyume/CesiumLoader/releases/latest/download/cesium-loader.zip), and extract it into the game executable directory (keep `version.dll` and `CesiumLoader.dll` side by side and update them together; default card skins are available separately in [cesium-default-skins.zip](https://github.com/higashitaniyume/CesiumLoader/releases/latest/download/cesium-default-skins.zip)). For directory layout, `doorstop_config.json`, and Debug Shell usage, see [Configuration & Debug Shell](docs/Configuration-And-Shell.md).
+Manual installation: close the game, download [cesium-loader.zip](https://github.com/aspatoys/CesiumLoader/releases/latest/download/cesium-loader.zip), and extract it into the game executable directory (keep `version.dll` and `CesiumLoader.dll` side by side and update them together; default card skins are available separately in [cesium-default-skins.zip](https://github.com/aspatoys/CesiumLoader/releases/latest/download/cesium-default-skins.zip)). For directory layout, `doorstop_config.json`, and Debug Shell usage, see [Configuration & Debug Shell](docs/Configuration-And-Shell.md).
 
 ## Quick Mod Development & Publishing
 

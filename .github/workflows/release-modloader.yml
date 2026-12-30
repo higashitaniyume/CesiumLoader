@@ -271,7 +271,7 @@ jobs:
             name      = "CesiumLoader"
             version   = "${{ steps.version.outputs.version }}"
             tag       = "${{ github.ref_name }}"
-            repo      = "higashitaniyume/CesiumLoader"
+            repo      = "aspatoys/CesiumLoader"
             layout    = "game-dir"
             built_at  = (Get-Date).ToUniversalTime().ToString("o")
             files     = $fileMap
@@ -630,7 +630,7 @@ jobs:
           set -euo pipefail
           version="${GITHUB_REF_NAME#modloader-}"
           tag="${GITHUB_REF_NAME}"
-          repo="higashitaniyume/CesiumLoader"
+          repo="aspatoys/CesiumLoader"
           zip="artifacts/cesium-loader-${version}.zip"
           mobile_zip="artifacts/cesium-loader-mobile-managed-${version}.zip"
           test -s "$zip"
