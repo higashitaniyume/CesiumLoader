@@ -97,8 +97,8 @@ namespace CombatOddsMod
         public bool ShowMonsterKillGold = true;
         /// <summary>玩家掉线时将左侧昵称显示为黑白并在头像下缘显示「离线」标记，重连后自动恢复（支持对局、回放与观战）。</summary>
         public bool ShowOfflineTeammate = true;
-        /// <summary>是否常显以自己为中心到所有地块的步数距离（默认开启，放大镜测距/选点提示时自动避让）。</summary>
-        public bool AlwaysShowTileDistance = true;
+        /// <summary>是否常显以自己为中心到所有地块的步数距离（默认关闭，放大镜测距/选点提示时自动避让）。</summary>
+        public bool AlwaysShowTileDistance = false;
         /// <summary>PC 端切换地块距离常显的快捷键（默认 F6，填 None 禁用）。</summary>
         public string ToggleTileDistanceKey = TileDistancePolicy.DefaultToggleKey;
     }

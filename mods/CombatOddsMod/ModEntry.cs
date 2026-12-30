@@ -467,7 +467,7 @@ namespace CombatOddsMod
             }
             catch (Exception e) { SdkLog.Warn("CombatOdds", "棋盘玩家原生头顶信息条初始化失败: " + e.Message); }
 
-            // 以自己为中心常显所有地块步数距离（默认开启，复用原生测距算法与原生组件，PC 可按热键切换并写回配置）。
+            // 以自己为中心常显所有地块步数距离（默认关闭，复用原生测距算法与原生组件，PC 可按热键切换并写回配置）。
             try
             {
                 _tileDistanceOverlay = new TileDistanceOverlay(OnTileDistanceToggleRequested);

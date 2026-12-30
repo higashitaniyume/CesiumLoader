@@ -56,7 +56,7 @@ namespace CombatOddsMod
         private UIBattleInfoPanel _panel;
 
         private bool _started;
-        private bool _enabled = true;
+        private bool _enabled = false;
         private KeyCode _toggleKey = KeyCode.F6;
         private bool _toggleKeyWarned;
 

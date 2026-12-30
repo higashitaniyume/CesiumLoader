@@ -5,10 +5,10 @@ namespace CombatOddsMod.Tests
     public class TileDistancePolicyTests
     {
         [Fact]
-        public void ConfigDefaultsEnableTileDistanceWithF6()
+        public void ConfigDefaultsDisableTileDistanceWithF6()
         {
             var cfg = new CombatOddsConfig();
-            Assert.True(cfg.AlwaysShowTileDistance);
+            Assert.False(cfg.AlwaysShowTileDistance);
             Assert.Equal("F6", cfg.ToggleTileDistanceKey);
         }
 
