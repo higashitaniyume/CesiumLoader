@@ -62,6 +62,10 @@ winget install Hiynet.AstralParty.Toys
 
 手动安装：退出游戏，下载 [cesium-loader.zip](https://github.com/higashitaniyume/CesiumLoader/releases/latest/download/cesium-loader.zip) 解压到游戏主程序目录（确保 `version.dll` 与 `CesiumLoader.dll` 同目录且成对更新；默认卡面皮肤可另行下载 [cesium-default-skins.zip](https://github.com/higashitaniyume/CesiumLoader/releases/latest/download/cesium-default-skins.zip)）。详细目录布局、`doorstop_config.json` 与 Debug Shell 命令见 [配置与 Debug Shell](docs/Configuration-And-Shell.md)。
 
+## 游戏内模组开关
+
+在游戏中按 **Ctrl + F10** 查看已加载的模组。点击状态按钮可切换支持热开关的模组，再次按快捷键、按 Esc 或点击面板外部即可关闭。见[使用说明与接入方式](docs/ModHotToggle.md)。
+
 ## 快速开发与发布模组
 
 ```powershell

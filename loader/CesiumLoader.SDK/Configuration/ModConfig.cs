@@ -432,6 +432,49 @@ namespace CesiumLoader.SDK.Configuration
             return ok;
         }
 
+        // 只接受实际声明的布尔总开关。TryGet<bool> 也接受字符串、数字，不适合用来识别开关。
+        internal bool TryGetEnableSwitch(out string key, out bool enabled)
+        {
+            key = null;
+            enabled = false;
+            lock (_lock)
+            {
+                foreach (var pair in _data)
+                {
+                    if (!string.Equals(pair.Key, "Enabled", StringComparison.OrdinalIgnoreCase)) continue;
+                    if (key != null || !(pair.Value is bool)) return false;
+                    key = pair.Key;
+                    enabled = (bool)pair.Value;
+                }
+            }
+            return key != null;
+        }
+
+        // 只在主线程点击时写一次。磁盘已有未消费的外部修改时不覆盖，等后台热重载处理。
+        internal bool TrySaveEnableSwitch(string key, bool enabled)
+        {
+            lock (_ioLock)
+            lock (_lock)
+            {
+                object previous;
+                if (!_data.TryGetValue(key, out previous) || !(previous is bool)) return false;
+                if ((bool)previous == enabled) return true;
+                if (File.Exists(Path) && !string.Equals(File.ReadAllText(Path), _lastLoadedText, StringComparison.Ordinal))
+                    return false;
+                bool wasDirty = _dirty;
+                _data[key] = enabled;
+                _dirty = true;
+                if (!Save())
+                {
+                    _data[key] = previous;
+                    _dirty = wasDirty;
+                    return false;
+                }
+            }
+            InvokeChanged();
+            return true;
+        }
+
         private void InvokeChanged()
         {
             var handler = Changed;

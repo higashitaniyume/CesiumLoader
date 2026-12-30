@@ -114,6 +114,7 @@ namespace CesiumLoader.SDK.Mods
             string suffix = string.IsNullOrEmpty(reason) ? "" : " (" + reason + ")";
             SdkLog.Info("ModHost", "开始卸载全部模组" + suffix);
 
+            ModSwitchPanel.Close();
             var contexts = ModRegistry.All;
             int unloaded = 0;
             for (int i = contexts.Count - 1; i >= 0; i--)
@@ -267,6 +268,7 @@ namespace CesiumLoader.SDK.Mods
                 ctx.Mod = mod;
                 ctx.State = ModLifecycleState.Initialized;
             }
+            ModSwitchPanel.RefreshIfOpen();
             BootCoordinator.MarkModInitialized(bootId);
             SdkLog.Info(label, "初始化完成 (状态: Initialized)");
         }
@@ -299,6 +301,7 @@ namespace CesiumLoader.SDK.Mods
         {
             public ModContext Context;
             public ModConfig Config;
+            public long Revision;
             public string Text;
         }
 
@@ -356,15 +359,16 @@ namespace CesiumLoader.SDK.Mods
             {
                 var item = batch[i];
                 if (item.Context == null || item.Context.State == ModLifecycleState.Stopped) continue;
-                if (item.Config != null && item.Config.ApplyExternalText(item.Text))
+                if (item.Config != null && item.Config.Revision == item.Revision && item.Config.ApplyExternalText(item.Text))
                 {
                     NotifyConfigChanged(item.Context);
                 }
             }
         }
 
-        private static void NotifyConfigChanged(ModContext ctx)
+        internal static void NotifyConfigChanged(ModContext ctx)
         {
+            ModSwitchPanel.RefreshIfOpen();
             if (ctx.State == ModLifecycleState.Initialized && ctx.Mod is ModBase mb)
             {
                 SafeOnMain(ctx.ModId, "OnConfigChanged", mb.OnConfigChanged);
@@ -418,6 +422,7 @@ namespace CesiumLoader.SDK.Mods
                 var cfg = ctx.Config;
                 if (cfg == null) continue;
 
+                long revision = cfg.Revision;
                 string text;
                 if (cfg.TryReadPendingExternalChange(out text))
                 {
@@ -427,6 +432,7 @@ namespace CesiumLoader.SDK.Mods
                         {
                             Context = ctx,
                             Config = cfg,
+                            Revision = revision,
                             Text = text
                         };
                         _pendingConfigCount = _pendingConfigReloads.Count;

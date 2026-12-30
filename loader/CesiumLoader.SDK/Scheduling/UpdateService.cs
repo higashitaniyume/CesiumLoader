@@ -139,6 +139,7 @@ namespace CesiumLoader.SDK.Scheduling
         {
             Interlocked.Increment(ref _updateTicks);
             try { ModHost.CheckConfigsOnMainThread(); } catch { }
+            UserInterface.ModSwitchPanel.Tick();
             InvokeAll(_updateSnapshot);
 
             try { UpdateEvents.RaiseUpdate(); }
