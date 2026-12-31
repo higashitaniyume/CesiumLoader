@@ -2,6 +2,27 @@
 
 欢迎您使用 **CesiumLoader** 模组加载器，衷心感谢您的信任与支持！如果您在游戏或模组加载过程中遇到任何异常、兼容问题或有改进建议，非常欢迎前往 [GitHub Issues](https://github.com/aspatoys/CesiumLoader/issues) 反馈，也可以加入企鹅三群 **1071939984**（主群）、一群 **1078464597**（[点击加群](https://qm.qq.com/cgi-bin/qm/qr?k=tYrqev4U2Xr2PPAA4EkILA0NKmP3zgeU&jump_from=webapi&authKey=jHiIqsg0jEV53dBtQ9V3qXohKKHwLDGmfWprcrg7gueM9pU9iz+ST/QHR6d1j3wa)）、二群 **1132381330**（[点击加群](https://qm.qq.com/cgi-bin/qm/qr?k=hdNymhlWG6hpneJRaz_KQBWwhDUoDsTN&jump_from=webapi&authKey=Z0K81bVlJ0c0wN4pO2EKOmudeBnc+AC3aR1UiYY3UXObTHdfvrnJIxfE+KxDyfZX)）或 [Discord 频道](https://discord.gg/SZaYSwGX94) 与我们联系交流，我们会认真倾听并尽力协助处理。
 
+## [5.1.0] - 2027-01-01
+
+### SDK
+
+- `AudioReplacementRule` 新增可选 `Condition`（`Predicate<SoundPlayEventArgs>`）谓词，用于按运行时状态筛选音效替换或静音规则。
+- `AudioService` 新增 `UnregisterReplacement(AudioReplacementRule rule)`，支持按规则实例引用精准注销，不影响同事件 ID 或事件名的其他规则。
+
+### 内置模组
+
+- `ContentPatcherMod`（`1.8.0`）：
+  - **单倍线性倍速同步**：`CharacterAnim:` 新增 `SpeedMode`（`LinearTimeScale` / `WallClock` / `ActorRate`）与 `RespectBattleSpeed`，默认采用 `LinearTimeScale` 按 `wallDt * Time.timeScale` 严格 1.0x 线性推进，同时覆盖阶段覆写动作与原生 `Fight-hit` / `Fight-dodge` 等常规动作，避免与游戏自身播放速率叠乘。
+  - **阶段覆写无缝活循环衔接**：`CharacterAnim:` 新增 `NextLoopAction`（别名 `HoldAction`），非循环阶段覆写动作播完后零毫秒接力目标循环动作并保留子帧溢出时间，在攻击、受击或离开等待窗口时第 0 帧让位。
+  - **战斗入场与斩杀阶段触发**：`TriggerPhase` 新增 `BattleEntered`（支持 `MaxSpeedMultiplier` 限速并在掷骰、选择、出招或受击时自动打断）与 `DefenderDead`。
+  - **动态战斗条件**：规则 `When` 新增运行时条件（`BattleActive`、`BattleHero`、`BattleAttackerHero`、`BattleDefenderHero`、`BattleHeroSkin`、`BattleAttackerSkin`、`BattleDefenderSkin`，支持 `!` 取反与逗号多值）。
+  - **动态战斗舞台背景**：新增 `BattleStage:<HeroId>[:<SkinId>|*]`（并支持在 `VfxTexture:` 上使用运行时 `When`、序列帧/图集、循环 `.usm` 与 `HidePlatform` / `HideBlurBg`），按参战英雄限定动态背景并支持隐藏原版地板圆盘与模糊底图。
+  - **战斗特效多帧图集动画替换**：新增 `VfxAnim:<PrefabName>[/<ChildName>]`，自动剥离 `(Clone)` 后缀，在 URP 渲染前按图集逐帧覆写 `SpriteRenderer.sprite` 并支持对象池复用重置。
+  - **双通道条件音频静音/替换**：`Audio:<EventId>` 支持显式 `Mute: true` 与运行时 `When` 条件，同键多规则按逆序匹配，同时覆盖 Wwise 与 FairyGUI 双通道。
+  - **动态 UI 贴图**：新增 `AnimatedTexture:<Key>`，支持散帧或图集动画，切帧时保持 `Texture2D.name` 与 URL 一致并在 `_materialManagers.Count > 0` 时安全刷新 `NTexture._nativeTexture`。
+  - **棋盘事件声明式角色动作**：新增 `BoardAnimTrigger:<HeroId>[:<SkinId>|*]/<EventName>`，支持 `HandGained`、`CardUsed`、`ShopBought`、`RewardSelected`、`BoardHeal`、`BoardHurt`，仅在非战斗且角色处于 Idle 时按墙钟冷却（默认 `CooldownSec: 1.5`）触发。
+  - **斩杀 KO 自定义 2D 特效与延时音效**：新增 `KoVfx:<HeroId>[:<SkinId>|*]`，按只读坐标快照生成独立 `BurstRing`、`CometTrail`、`SkyFlash`、`Sprite` 特效与 `KoSfx` 延时音效节点，不修改敌方 `BattleActor` 的 Transform / Scale。
+
 ## [5.0.5] - 2026-12-31
 
 ### 仓库与更新源
