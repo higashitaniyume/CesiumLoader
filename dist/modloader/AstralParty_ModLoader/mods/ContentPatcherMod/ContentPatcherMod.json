@@ -1,10 +1,10 @@
 {
   "id": "ContentPatcherMod",
   "name": "Content Patcher",
-  "version": "1.8.0",
+  "version": "1.8.1",
   "author": "CesiumLoader",
   "description": "通用声明式资源补丁引擎：读取内容包目录，统一覆盖 2D 贴图/动态立绘、3D 出生格/动态战斗舞台/特效图集与粒子、配表文本、条件静音与音频、人物动作与棋盘触发、斩杀 KO 特效及 .usm 视频",
-  "sdkVersion": "5.1.0",
+  "sdkVersion": "5.1.1",
   "platforms": [
     "windows",
     "android"

@@ -2,6 +2,18 @@
 
 欢迎您使用 **CesiumLoader** 模组加载器，衷心感谢您的信任与支持！如果您在游戏或模组加载过程中遇到任何异常、兼容问题或有改进建议，非常欢迎前往 [GitHub Issues](https://github.com/aspatoys/CesiumLoader/issues) 反馈，也可以加入企鹅三群 **1071939984**（主群）、一群 **1078464597**（[点击加群](https://qm.qq.com/cgi-bin/qm/qr?k=tYrqev4U2Xr2PPAA4EkILA0NKmP3zgeU&jump_from=webapi&authKey=jHiIqsg0jEV53dBtQ9V3qXohKKHwLDGmfWprcrg7gueM9pU9iz+ST/QHR6d1j3wa)）、二群 **1132381330**（[点击加群](https://qm.qq.com/cgi-bin/qm/qr?k=hdNymhlWG6hpneJRaz_KQBWwhDUoDsTN&jump_from=webapi&authKey=Z0K81bVlJ0c0wN4pO2EKOmudeBnc+AC3aR1UiYY3UXObTHdfvrnJIxfE+KxDyfZX)）或 [Discord 频道](https://discord.gg/SZaYSwGX94) 与我们联系交流，我们会认真倾听并尽力协助处理。
 
+## [5.1.1] - 2027-01-01
+
+### 内置模组
+
+- `ContentPatcherMod`（`1.8.1`）：
+  - **动态战斗舞台背景（`BattleStage`）**：按 `PKMainCamera.cullingMask` 设置渲染层（Layer 6 `"Environment"`），改为相对相机深度定位并兼容透视相机视口尺寸计算；`HidePlatform` / `HideBlurBg` 改为非泛型 `GetComponentsInChildren(typeof(Renderer), true)` 兼容 IL2CPP；多帧 `Frames` 背景改为后台预读并每帧增量上传最多 4 帧。
+  - **斩杀 KO 特效（`KoVfx`）**：为根对象与子节点/拖尾对象同步 `PKMainCamera` 渲染层；增加进入非 `DefenderDead` 状态后的边沿触发守卫并持续缓存击飞前场内站位快照（`|x| < 12`）；触发自定义 KO 视觉元素时临时隐藏 `KillVFXRoot` 下原版黑烟渲染器并在退战/切场/卸载时还原。
+  - **战斗上下文追踪**：收到 `BattleS2C(IsEnd = true)` 时不再提前清空活跃战斗上下文，改为在战斗台关闭或切场时清理；攻击方英雄 ID 为 0 时回退检查 `ChainAttacker`。
+  - **战斗特效图集动画（`VfxAnim`）与贴图替换（`VfxTexture`）**：将泛型 `List<T>` 重载替换为非泛型/数组 AOT 安全重载；扩展扫描至 `director.gameObject`、`actor.gameObject`（排除 `actorRenderer` 子树）及节流活跃 `Effect` / `GameEffect`；`VfxAnim` 同步挂载 `RenderPipelineManager.beginCameraRendering` 与 `Camera.onPreCull` 防止 URP 下写回原帧。
+  - **动态 UI 贴图（`AnimatedTexture`）**：支持显式 `Scale` 或从同 Key 静态 `Texture:<Key>` PNG 的 IHDR 头文件自动继承逻辑显示尺寸，固定写入 `NTexture._originalSize` 与 `_region`（保留 `uvRect` 为 `(0,0,1,1)`），避免半分辨率动态立绘缩水。
+  - **战斗动作触发**：`BattleEntered` 改为先追踪到活跃战斗角色后再入队触发，避免首帧尚未激活时丢失机会；`BattlePhase.Ended` 未收到 `BattleChoiceS2C` 时按 `Defender.Dodge` 兜底补发 `DefenderDodge` / `DefenderDefend`。
+
 ## [5.1.0] - 2027-01-01
 
 ### SDK
