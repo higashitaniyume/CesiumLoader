@@ -1,6 +1,6 @@
 <div align="center">
 
-# CesiumLoader
+# CesiumLoader — 吉星派对（Astral Party）模组加载器与 SDK
 
 **简体中文** ｜ [English](README.en.md)
 
@@ -8,7 +8,7 @@
 
 ### 反馈问题与建议：企鹅群 **1071939984** ｜ [Discord](https://discord.gg/SZaYSwGX94) ｜ [Telegram](https://t.me/+w2DlSFq8qdg1NjRl)
 
-**此仓库是游戏 《Astral Party》的模组加载器与开发 SDK**
+**《吉星派对 / Astral Party》开源模组加载器（Mod Loader）与开发 SDK**
 
 原生引导 · 托管模组 · 事件 API · 开发工具
 

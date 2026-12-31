@@ -1,6 +1,6 @@
 <div align="center">
 
-# CesiumLoader
+# CesiumLoader — Astral Party Mod Loader & SDK
 
 [简体中文](README.md) ｜ **English**
 
@@ -8,7 +8,7 @@
 
 ### Feedback & Community: QQ Group **1071939984** ｜ [Discord](https://discord.gg/SZaYSwGX94) ｜ [Telegram](https://t.me/+w2DlSFq8qdg1NjRl)
 
-**Mod Loader & Development SDK for Astral Party**
+**Open-source Mod Loader & Development SDK for Astral Party (吉星派对)**
 
 Native Bootstrap · Managed Mods · Event API · Dev Tools
 
