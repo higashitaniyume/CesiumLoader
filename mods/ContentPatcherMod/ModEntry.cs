@@ -12,11 +12,11 @@ using UnityEngine.SceneManagement;
 
 [assembly: ModManifest(
     "Content Patcher",
-    "1.7.0",
+    "1.8.0",
     "CesiumLoader",
-    "通用声明式资源补丁引擎：读取内容包目录，统一覆盖 2D 贴图/拼贴、3D 角色出生格与粒子特效贴图、配表文本、音效语音、人物动作图集与 .usm 视频",
+    "通用声明式资源补丁引擎：读取内容包目录，统一覆盖 2D 贴图/动态立绘、3D 出生格/动态战斗舞台/特效图集与粒子、配表文本、条件静音与音频、人物动作与棋盘触发、斩杀 KO 特效及 .usm 视频",
     Permissions = ModPermission.ReadGameState | ModPermission.UI | ModPermission.ModifyGameState | ModPermission.FileWrite,
-    SdkVersion = "4.10.0",
+    SdkVersion = "5.1.0",
     Platforms = ModPlatform.Windows | ModPlatform.Android)]
 
 namespace ContentPatcherMod
@@ -24,11 +24,17 @@ namespace ContentPatcherMod
     public sealed class ModEntry : ModBase
     {
         public override string Name => "Content Patcher";
-        public override string Version => "1.7.0";
+        public override string Version => "1.8.0";
 
+        private readonly BattleContextTracker _battleContext = new BattleContextTracker();
         private TextureApplier _textures;
+        private AnimatedTextureApplier _animatedTextures;
         private BornLandApplier _bornLands;
         private VfxTextureApplier _vfxTextures;
+        private VfxAnimApplier _vfxAnims;
+        private BattleStageApplier _battleStages;
+        private BoardAnimTriggerApplier _boardTriggers;
+        private KoVfxApplier _koVfx;
         private DataApplier _data;
         private AudioApplier _audio;
         private VideoApplier _video;
@@ -60,7 +66,8 @@ namespace ContentPatcherMod
 
                 var plan = CreatePlan(out _startupPackCount);
                 if (plan == null) return;
-                _audio = new AudioApplier(Log);
+                _battleContext.Start();
+                _audio = new AudioApplier(Log, () => _battleContext.Current);
                 _audio.Install(plan);
                 _startupPlan = plan;
             }
@@ -74,11 +81,17 @@ namespace ContentPatcherMod
         public override void OnInitialize()
         {
             AssetGateway.EnsureRuntimeHooks();
+            _battleContext.Start();
+            _animatedTextures = new AnimatedTextureApplier(Log);
             _textures = new TextureApplier(Log);
             _bornLands = new BornLandApplier(Log);
-            _vfxTextures = new VfxTextureApplier(Log);
+            _vfxAnims = new VfxAnimApplier(Log, () => _battleContext.Current);
+            _vfxTextures = new VfxTextureApplier(Log, () => _battleContext.Current, id => _vfxAnims != null && _vfxAnims.IsRendererOwned(id));
+            _battleStages = new BattleStageApplier(Log, () => _battleContext.Current);
+            _boardTriggers = new BoardAnimTriggerApplier(Log, () => _battleContext.Current);
+            _koVfx = new KoVfxApplier(Log, () => _battleContext.Current);
             _data = new DataApplier(Log);
-            _audio ??= new AudioApplier(Log);
+            _audio ??= new AudioApplier(Log, () => _battleContext.Current);
             _video = new VideoApplier(Log);
             _anims = new CharacterAnimApplier(Log);
             _video.HasBlockingPhaseAnim = () => _anims != null && _anims.HasActiveIncompletePhaseOverride();
@@ -107,9 +120,15 @@ namespace ContentPatcherMod
 
         public override void OnSceneLoaded(Scene scene, LoadSceneMode mode)
         {
+            _battleContext.Reset();
+            _animatedTextures?.SyncCache(forceStageOverride: true);
             _textures?.SyncCache(forceStageOverride: true);
             _bornLands?.OnSceneChanged(unloaded: false);
+            _vfxAnims?.OnSceneChanged(unloaded: false);
             _vfxTextures?.OnSceneChanged(unloaded: false);
+            _battleStages?.OnSceneChanged(unloaded: false);
+            _boardTriggers?.OnSceneChanged(unloaded: false);
+            _koVfx?.OnSceneChanged(unloaded: false);
             _anims?.OnSceneChanged(unloaded: false);
             _video?.OnSceneChanged();
             _video?.ScanVisibleCards();
@@ -117,8 +136,13 @@ namespace ContentPatcherMod
 
         public override void OnSceneUnloaded(Scene scene)
         {
+            _battleContext.Reset();
             _bornLands?.OnSceneChanged(unloaded: true);
+            _vfxAnims?.OnSceneChanged(unloaded: true);
             _vfxTextures?.OnSceneChanged(unloaded: true);
+            _battleStages?.OnSceneChanged(unloaded: true);
+            _boardTriggers?.OnSceneChanged(unloaded: true);
+            _koVfx?.OnSceneChanged(unloaded: true);
             _anims?.OnSceneChanged(unloaded: true);
             _video?.OnSceneChanged();
         }
@@ -126,6 +150,7 @@ namespace ContentPatcherMod
         public override void OnUpdate()
         {
             if (!_initialized || !_settings.Enabled) return;
+            _battleContext.RefreshFromMainThread();
             _anims?.OnUpdateFrame();
         }
 
@@ -133,9 +158,15 @@ namespace ContentPatcherMod
         {
             if (!_initialized || !_settings.Enabled) return;
 
+            _battleContext.RefreshFromMainThread();
             _anims?.StepFrame();
             _bornLands?.StepFrame();
+            _vfxAnims?.StepFrame();
             _vfxTextures?.StepFrame();
+            _battleStages?.StepFrame();
+            _boardTriggers?.StepFrame();
+            _koVfx?.StepFrame();
+            _animatedTextures?.StepFrame();
             // 动态卡面仅对已追踪可见卡牌每帧同步解码桥材质，低频扫描新增卡牌并自动暂停空闲解码桥
             _video?.StepFrame();
 
@@ -205,9 +236,14 @@ namespace ContentPatcherMod
         private void ApplyPlan(List<PlannedPatch> plan, int count)
         {
             _data.Install(plan);
-            _textures.Install(plan, _settings.DebugLogging);
+            _animatedTextures.Install(plan);
+            _textures.Install(plan, _settings.DebugLogging, _animatedTextures.RegisteredKeys);
             _bornLands.Install(plan);
+            _vfxAnims.Install(plan);
             _vfxTextures.Install(plan);
+            _battleStages.Install(plan);
+            _boardTriggers.Install(plan);
+            _koVfx.Install(plan);
             _audio.AttachGateway();
             _video.Install(plan, _settings.EnableUsmCardVideos, _settings.CardVideoSelfOnly);
             _anims.Install(
@@ -348,11 +384,16 @@ namespace ContentPatcherMod
         private void UnloadAppliersAndSources()
         {
             _anims?.Dispose();
+            _koVfx?.Dispose();
+            _boardTriggers?.Dispose();
+            _battleStages?.Dispose();
             _vfxTextures?.Dispose();
+            _vfxAnims?.Dispose();
             _bornLands?.Dispose();
             _video?.Dispose();
             _audio?.Dispose();
             _textures?.Dispose();
+            _animatedTextures?.Dispose();
             _data?.Dispose();
             for (int i = 0; i < _openSources.Count; i++)
             {
@@ -366,6 +407,7 @@ namespace ContentPatcherMod
             _startupPlan = null;
             _initialized = false;
             UnloadAppliersAndSources();
+            _battleContext.Dispose();
         }
     }
 }

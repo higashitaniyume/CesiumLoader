@@ -311,5 +311,30 @@ BGM_Map_Phase.Phase4=final.mp3
 ```
 
 - 3D 粒子、Mesh 与拖尾渲染器使用 `MaterialPropertyBlock` 按材质槽无损覆写（自动匹配材质上的 `_MainTex` / `_BaseMap` / `_EmissionMap` 等贴图属性，也可用可选 `"TextureProperty": "_MainTex"` 限定具体属性名）；战斗特效 `SpriteRenderer` 自动按原精灵世界高度与锚点缓存替换 `Sprite`。
+- **单倍线性倍速同步（`SpeedMode` / `RespectBattleSpeed`）**：`CharacterAnim:` 默认采用 `SpeedMode: "LinearTimeScale"`（等价于 `RespectBattleSpeed: true`），严格按 `wallDt * Time.timeScale` 1.0x 线性推进（阶段覆写动作与原生 `Fight-hit` / `Fight-dodge` 等常规动作一致生效，不会与游戏 `PlayableGraph` / `RoleAnimatorSpeed` 叠乘）。也支持显式指定 `SpeedMode: "WallClock"`（真实墙钟 1x）、`SpeedMode: "ActorRate"`（旧版按导演图速率），以及 `MaxSpeedMultiplier`（如入场动作设 `1.5` 防止高倍速过快）。
+- **无停顿活循环衔接（`NextLoopAction` / `HoldAction`）**：非循环阶段覆写动作播完一遍后，若配置 `"NextLoopAction": "Fight-def-hold"`（别名 `HoldAction`）且仍处于等待/保持窗口，将零毫秒衔接目标动作循环播放并继承亚帧溢出时间；一旦进入攻击/受击/闪避/终态，立即在第 0 帧让出。
+- **战斗阶段触发（`TriggerPhase`）**：
+  - `BattleEntered`（别名 `EnterBattle` / `BattleEnter` / `BattleStart`）：刚进入战斗台或攻守换边时触发一次（默认 `Attacker`），允许在 `Fight-fanfare*` 与 `Fight-idle*` 期间完整播放，骰点/守方选择/出招/受击时自动打断，可配合 `MaxSpeedMultiplier` 限制倍速；
+  - `AttackerRolled`：攻方投出战斗骰子时触发（默认 `Attacker`）；
+  - `DefenderDefend` / `DefenderDodge` / `DefenderChosen`：守方选择防御/闪避时触发；
+  - `ForegroundVideoEnded`：战斗顶层闪图结束或开始淡出时触发；
+  - `DefenderDead`（别名 `Ko` / `Kill` / `DefenderKo` / `PkDefenderDead`）：进入斩杀结算阶段时触发（默认 `Attacker`）。
+- **双通道条件音频静音 / 替换**：`Audio:<EventId>` 支持显式 `"Mute": true`（同时拦截 Wwise `AudioManager.SendEvent` / `AkSoundEngine.PostEvent` 与 FairyGUI `Stage.playSoundCallback`）及运行期战斗 `When` 条件（`BattleActive` / `BattleHero` / `BattleAttackerHero` / `BattleDefenderHero` / `BattleHeroSkin` / `BattleAttackerSkin` / `BattleDefenderSkin`，支持 `!` 取反与逗号多值）。例如：
+
+```json
+{
+  "Action": "Load",
+  "Target": "Audio:203",
+  "Mute": true,
+  "When": { "BattleAttackerHero": "120" }
+}
+```
+
+- **动态 UI 贴图（`AnimatedTexture:<Key>`）**：支持散帧 PNG 列表（`Frames`）或图集（`AtlasFile` + `AtlasData` / `Cols`/`Rows`），配合 `Fps`、`Loop` 与可选 `SpeedMode`；底层在 `NTexture._materialManagers.Count > 0` 时原地安全刷新 `NTexture._nativeTexture` 并保持 `Texture2D.name` 与 URL 一致。
+- **动态战斗舞台背景（`BattleStage:<HeroId>[:<SkinId>|*]`）**：支持静态图、序列帧/图集动画及循环 `.usm` 背景视频，可配合 `BattleRole`、`When`、`SortingOrder`、`HidePlatform: true`（隐藏地板圆台）与 `HideBlurBg: true`（隐藏 `blur_bg`）。同样可在 `VfxTexture:` 条目上附带运行期 `When`、序列帧/图集/`.usm` 或 `HidePlatform`/`HideBlurBg`。
+- **战斗特效多帧图集动画（`VfxAnim:<PrefabName>[/<ChildName>]`）**：按 Prefab 名（自动剥离 `(Clone)` 后缀，忽略大小写）在 URP 渲染前覆盖动态实例化的特效 `SpriteRenderer`（支持多页图集、每帧 `pivot`、`Fps`、`Loop`、`SpeedMode`、`SortingOrder` 与运行期 `When`）。
+- **棋盘事件声明式角色动作（`BoardAnimTrigger:<HeroId>[:<SkinId>|*]/<EventName>`）**：支持 `HandGained` / `CardUsed` / `ShopBought` / `RewardSelected` / `BoardHeal` / `BoardHurt`，仅在角色处于 Idle 状态且非战斗演出时调用 `CharacterAnimator.TriggerAnime(AnimeName)`，默认 `CooldownSec: 1.5` 防刷屏，支持 `SelfOnly: true`。
+- **斩杀 KO 自定义 2D 特效与延时音效（`KoVfx:<HeroId>[:<SkinId>|*]`）**：在斩杀结算时按只读敌方坐标快照生成独立 2D 特效（不修改敌方 `BattleActor` 自身 Transform/Scale），支持 `KoEffects`（别名 `Effects`，种类含 `BurstRing` / `CometTrail` / `SkyFlash` / `Sprite`，留空 `Image` 时使用内置轻量程序化纹理）与 `KoSfx` 延时音效节点。
+
 - 支持使用透明 PNG 隐藏原特效，或直接设置 `"Hide": true`（可省略 `FromFile`，内部复用共享 1×1 透明贴图/精灵）。
-- 自动跳过角色动作小人（`CharacterAnim:`）、出生格地块（`BornLand:`）与 CRI 视频载体，切场退局或卸载时完整还原并释放自建资源。
+- 自动跳过角色动作小人（`CharacterAnim:`）、战斗特效图集动画（`VfxAnim:`）、出生格地块（`BornLand:`）与 CRI 视频载体，切场退局或卸载时完整还原并释放自建资源。

@@ -17,6 +17,10 @@ namespace CesiumLoader.ContentPatcher
         DefenderDodge = 4,
         /// <summary>战斗顶层闪图（Foreground: true）结束/开始淡出时触发（用于衔接收刀等收尾动作）。</summary>
         ForegroundVideoEnded = 5,
+        /// <summary>进入战斗（BattleShowDirector 激活 / 攻守换边）时触发一次性入场演出。</summary>
+        BattleEntered = 6,
+        /// <summary>战斗斩杀结算（BattleShowDirector._pkShowProcess == DefenderDead）时触发。</summary>
+        DefenderDead = 7,
     }
 
     /// <summary>CharacterAnim 战斗阶段覆写限定的阵营角色。</summary>
@@ -93,6 +97,23 @@ namespace CesiumLoader.ContentPatcher
                 phase = BattleAnimTriggerPhase.ForegroundVideoEnded;
                 return true;
             }
+            if (string.Equals(token, "BattleEntered", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(token, "EnterBattle", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(token, "BattleEnter", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(token, "BattleStart", StringComparison.OrdinalIgnoreCase))
+            {
+                phase = BattleAnimTriggerPhase.BattleEntered;
+                return true;
+            }
+            if (string.Equals(token, "DefenderDead", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(token, "Ko", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(token, "Kill", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(token, "DefenderKo", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(token, "PkDefenderDead", StringComparison.OrdinalIgnoreCase))
+            {
+                phase = BattleAnimTriggerPhase.DefenderDead;
+                return true;
+            }
             return false;
         }
 
@@ -123,7 +144,10 @@ namespace CesiumLoader.ContentPatcher
         public static BattleAnimRole ResolveEffectiveRole(BattleAnimRole configured, BattleAnimTriggerPhase phase)
         {
             if (configured != BattleAnimRole.Auto) return configured;
-            return (phase == BattleAnimTriggerPhase.AttackerRolled || phase == BattleAnimTriggerPhase.ForegroundVideoEnded)
+            return (phase == BattleAnimTriggerPhase.AttackerRolled
+                    || phase == BattleAnimTriggerPhase.ForegroundVideoEnded
+                    || phase == BattleAnimTriggerPhase.BattleEntered
+                    || phase == BattleAnimTriggerPhase.DefenderDead)
                 ? BattleAnimRole.Attacker
                 : BattleAnimRole.Defender;
         }
@@ -141,6 +165,13 @@ namespace CesiumLoader.ContentPatcher
         {
             return string.IsNullOrEmpty(vanillaAction)
                 || vanillaAction.StartsWith("Fight-idle", StringComparison.OrdinalIgnoreCase);
+        }
+
+        /// <summary>原版战斗小人是否处于战斗入场或待机状态（允许 BattleEntered 在 Fight-fanfare* 期间完整播放）。</summary>
+        public static bool IsBattleEntryOrIdleAction(string vanillaAction)
+        {
+            return IsBattleIdleAction(vanillaAction)
+                || vanillaAction.StartsWith("Fight-fanfare", StringComparison.OrdinalIgnoreCase);
         }
 
         /// <summary>原版战斗小人是否处于冲锋/接近动作（Fight-move / Fight-movestart）。</summary>
@@ -333,11 +364,22 @@ namespace CesiumLoader.ContentPatcher
             double totalSec = frameCount / safeFps;
 
             bool isPostVideo = phase == BattleAnimTriggerPhase.ForegroundVideoEnded;
-            bool effectiveComplete = completeBeforeYield || isPostVideo;
+            bool isBattleEntered = phase == BattleAnimTriggerPhase.BattleEntered;
+            bool isDefenderDead = phase == BattleAnimTriggerPhase.DefenderDead;
+            bool effectiveComplete = completeBeforeYield || isPostVideo || isDefenderDead;
 
             if (!effectiveComplete)
             {
-                if (!IsBattleIdleAction(vanillaAction)) return true;
+                bool allowed = isBattleEntered
+                    ? IsBattleEntryOrIdleAction(vanillaAction)
+                    : IsBattleIdleAction(vanillaAction);
+                if (!allowed) return true;
+                if (clipLoop || holdAfter) return false;
+                return elapsedSec >= totalSec;
+            }
+
+            if (isDefenderDead)
+            {
                 if (clipLoop || holdAfter) return false;
                 return elapsedSec >= totalSec;
             }
@@ -365,6 +407,63 @@ namespace CesiumLoader.ContentPatcher
             return holdAfter ? !inHoldWindow : true;
         }
 
+        /// <summary>
+        /// 判断非循环阶段覆写播完时是否应零毫秒无缝衔接 NextLoopAction 活循环，而非定格或退回待机。
+        /// 仅在仍然处于允许的保持窗口（非受击/闪避/攻击/终态）时才接续活循环；一旦离开窗口第 0 帧立刻让位。
+        /// </summary>
+        public static bool ShouldChainToNextLoop(
+            bool isBattleActor,
+            string vanillaAction,
+            BattleAnimTriggerPhase originPhase,
+            bool clipLoop,
+            bool completeBeforeYield,
+            string nextLoopAction,
+            int frameCount,
+            float fps,
+            double elapsedSec,
+            out double overflowSec)
+        {
+            overflowSec = 0.0;
+            if (!isBattleActor || clipLoop || string.IsNullOrWhiteSpace(nextLoopAction) || frameCount <= 0)
+                return false;
+
+            double safeFps = fps > 0f ? fps : 30.0;
+            double totalSec = frameCount / safeFps;
+            if (elapsedSec < totalSec)
+                return false;
+
+            if (originPhase == BattleAnimTriggerPhase.DefenderDead)
+            {
+                overflowSec = elapsedSec - totalSec;
+                return true;
+            }
+
+            bool isPostVideo = originPhase == BattleAnimTriggerPhase.ForegroundVideoEnded;
+            bool isBattleEntered = originPhase == BattleAnimTriggerPhase.BattleEntered;
+            if (isPostVideo)
+            {
+                if (IsBattleDeadAction(vanillaAction)) return false;
+            }
+            else if (IsBattleTerminalAction(vanillaAction))
+            {
+                return false;
+            }
+
+            bool inHoldWindow;
+            if (completeBeforeYield)
+                inHoldWindow = IsBattleIdleAction(vanillaAction) || IsBattleMoveAction(vanillaAction);
+            else if (isBattleEntered)
+                inHoldWindow = IsBattleEntryOrIdleAction(vanillaAction);
+            else
+                inHoldWindow = IsBattleIdleAction(vanillaAction);
+
+            if (!inHoldWindow)
+                return false;
+
+            overflowSec = elapsedSec - totalSec;
+            return true;
+        }
+
         /// <summary>判断一条 CompleteBeforeYield 阶段覆写动作是否尚未完成首遍播放（用于顶层战斗闪图等待拔刀起手播完）。</summary>
         public static bool IsIncompleteBlockingPhaseOverride(
             BattleAnimTriggerPhase phase,
@@ -375,7 +474,10 @@ namespace CesiumLoader.ContentPatcher
             double elapsedSec)
         {
             if (!completeBeforeYield || clipLoop) return false;
-            if (phase == BattleAnimTriggerPhase.None || phase == BattleAnimTriggerPhase.ForegroundVideoEnded) return false;
+            if (phase == BattleAnimTriggerPhase.None
+                || phase == BattleAnimTriggerPhase.ForegroundVideoEnded
+                || phase == BattleAnimTriggerPhase.DefenderDead)
+                return false;
             if (frameCount <= 0) return false;
             double safeFps = fps > 0f ? fps : 30.0;
             return elapsedSec < (frameCount / safeFps);

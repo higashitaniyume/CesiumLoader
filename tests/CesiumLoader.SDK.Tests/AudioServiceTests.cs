@@ -167,5 +167,27 @@ namespace CesiumLoader.SDK.Tests
             Assert.Same(clip, record.Clip);
             Assert.Equal(pos, record.Position);
         }
+
+        [Fact]
+        public void ReplacementRule_ConditionAndUnregisterByReference_PreserveOtherRules()
+        {
+            var unconditional = AudioReplacementRule.ForConfigId(203, new object(), 0.7f);
+            bool hero120Attacking = false;
+            var conditionalMute = AudioReplacementRule.Mute(203);
+            conditionalMute.Condition = _ => hero120Attacking;
+
+            AudioService.RegisterReplacement(unconditional);
+            AudioService.RegisterReplacement(conditionalMute);
+
+            var hitArgs = new SoundPlayEventArgs(203, "Play_Hit_203", 555u);
+            Assert.Same(unconditional, AudioService.FindMatchingRule(hitArgs));
+
+            hero120Attacking = true;
+            Assert.Same(conditionalMute, AudioService.FindMatchingRule(hitArgs));
+
+            Assert.True(AudioService.UnregisterReplacement(conditionalMute));
+            Assert.False(AudioService.UnregisterReplacement(conditionalMute));
+            Assert.Same(unconditional, AudioService.FindMatchingRule(hitArgs));
+        }
     }
 }

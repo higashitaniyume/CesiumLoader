@@ -26,6 +26,9 @@ namespace CesiumLoader.ContentPatcher
         public Dictionary<string, Dictionary<string, object>> ResolvedEntries { get; set; }
         public Dictionary<string, string> ResolvedStates { get; set; }
         public List<AnimHitCueEntry> ResolvedHitCues { get; set; }
+        public Dictionary<string, string> RuntimeWhen { get; set; }
+        public List<KoVfxElementEntry> ResolvedKoEffects { get; set; }
+        public List<KoSfxCueEntry> ResolvedKoSfx { get; set; }
     }
 
     public static class ContentPackPlanner
@@ -189,11 +192,17 @@ namespace CesiumLoader.ContentPatcher
             {
                 var entry = changes[i];
                 if (entry == null || !entry.Enabled) continue;
-                if (!ContentConditionEvaluator.MatchesWhen(entry.When, ctx)) continue;
+
+                RuntimeConditionLogic.SplitWhenConditions(entry.When, out var staticWhen, out var runtimeWhen);
+                if (!ContentConditionEvaluator.MatchesWhen(staticWhen, ctx)) continue;
 
                 string action = (entry.Action ?? "").Trim();
                 if (string.Equals(action, "Include", StringComparison.OrdinalIgnoreCase))
                 {
+                    if (runtimeWhen != null && runtimeWhen.Count > 0)
+                    {
+                        warnings?.Add($"[{pack.Manifest.Id}] Include 不支持运行期战斗条件，已按静态条件处理: {entry.FromFile}");
+                    }
                     if (depth >= ContentPackRules.MaxIncludeDepth)
                     {
                         warnings?.Add($"[{pack.Manifest.Id}] Include 深度超过 {ContentPackRules.MaxIncludeDepth}，已忽略: {entry.FromFile}");
@@ -243,7 +252,10 @@ namespace CesiumLoader.ContentPatcher
                     ResolvedFields = ResolveFieldMap(entry.Fields, ctx),
                     ResolvedEntries = ResolveEntryMap(entry.Entries, ctx),
                     ResolvedStates = ResolveStringMap(entry.States, ctx),
-                    ResolvedHitCues = ResolveHitCues(entry.HitCues, entry.FrameEvents, ctx)
+                    ResolvedHitCues = ResolveHitCues(entry.HitCues, entry.FrameEvents, ctx),
+                    RuntimeWhen = RuntimeConditionLogic.ResolveRuntimeWhen(runtimeWhen, ctx),
+                    ResolvedKoEffects = ResolveKoEffects(entry.KoEffects, entry.Effects, ctx),
+                    ResolvedKoSfx = ResolveKoSfx(entry.KoSfx, ctx)
                 });
             }
         }
@@ -311,6 +323,68 @@ namespace CesiumLoader.ContentPatcher
                     ShakeDuration = cue.ShakeDuration
                 });
             }
+        }
+
+        private static List<KoVfxElementEntry> ResolveKoEffects(
+            IList<KoVfxElementEntry> koEffects,
+            IList<KoVfxElementEntry> effects,
+            ContentTokenContext ctx)
+        {
+            int total = (koEffects?.Count ?? 0) + (effects?.Count ?? 0);
+            if (total == 0) return null;
+            var res = new List<KoVfxElementEntry>(total);
+            AppendKoEffects(koEffects, ctx, res);
+            AppendKoEffects(effects, ctx, res);
+            return res.Count > 0 ? res : null;
+        }
+
+        private static void AppendKoEffects(IList<KoVfxElementEntry> source, ContentTokenContext ctx, List<KoVfxElementEntry> target)
+        {
+            if (source == null) return;
+            for (int i = 0; i < source.Count; i++)
+            {
+                var item = source[i];
+                if (item == null) continue;
+                target.Add(new KoVfxElementEntry
+                {
+                    Kind = string.IsNullOrWhiteSpace(item.Kind) ? "BurstRing" : ContentConditionEvaluator.ResolveTokens(item.Kind, ctx).Trim(),
+                    Image = string.IsNullOrWhiteSpace(item.Image) ? "" : ContentConditionEvaluator.ResolveTokens(item.Image, ctx).Trim(),
+                    DelaySec = item.DelaySec,
+                    DurationSec = item.DurationSec,
+                    StartOffsetX = item.StartOffsetX,
+                    StartOffsetY = item.StartOffsetY,
+                    EndOffsetX = item.EndOffsetX,
+                    EndOffsetY = item.EndOffsetY,
+                    ArcHeight = item.ArcHeight,
+                    StartScale = item.StartScale,
+                    EndScale = item.EndScale,
+                    StartRotation = item.StartRotation,
+                    EndRotation = item.EndRotation,
+                    Color = string.IsNullOrWhiteSpace(item.Color) ? "#FFFFFF" : ContentConditionEvaluator.ResolveTokens(item.Color, ctx).Trim(),
+                    Alpha = item.Alpha,
+                    SortingOrder = item.SortingOrder,
+                    TrailCount = item.TrailCount
+                });
+            }
+        }
+
+        private static List<KoSfxCueEntry> ResolveKoSfx(IList<KoSfxCueEntry> source, ContentTokenContext ctx)
+        {
+            if (source == null || source.Count == 0) return null;
+            var res = new List<KoSfxCueEntry>(source.Count);
+            for (int i = 0; i < source.Count; i++)
+            {
+                var s = source[i];
+                if (s == null) continue;
+                res.Add(new KoSfxCueEntry
+                {
+                    TimeSec = s.TimeSec,
+                    Sfx = string.IsNullOrWhiteSpace(s.Sfx) ? "" : ContentConditionEvaluator.ResolveTokens(s.Sfx, ctx).Trim(),
+                    Volume = s.Volume,
+                    Channel = string.IsNullOrWhiteSpace(s.Channel) ? "Sfx" : ContentConditionEvaluator.ResolveTokens(s.Channel, ctx).Trim()
+                });
+            }
+            return res.Count > 0 ? res : null;
         }
 
         private static Dictionary<string, Dictionary<string, object>> ResolveEntryMap(

@@ -145,6 +145,15 @@ namespace CesiumLoader.ContentPatcher
         /// <summary>VfxTexture: 可选限定/附加 Shader 贴图属性名（如 _MainTex / _BaseMap / _MaskTex；留空自动匹配全部贴图槽位）。</summary>
         public string TextureProperty { get; set; } = "";
 
+        /// <summary>BattleStage / VfxTexture: 是否自动隐藏原版战斗地板圆台渲染器（仅在规则匹配且战斗台激活期间生效，结束自动还原）。</summary>
+        public bool HidePlatform { get; set; }
+
+        /// <summary>BattleStage / VfxTexture: 是否自动隐藏原版战斗模糊底图（blur_bg，结束自动还原）。</summary>
+        public bool HideBlurBg { get; set; }
+
+        /// <summary>Audio: 显式静音原版事件（同时拦截 Wwise/SendEvent 与 FairyGUI Stage.playSoundCallback；亦可省略 FromFile）。</summary>
+        public bool Mute { get; set; }
+
         // Paired video + voice variants (takes precedence over RandomVideos/RandomVoices when valid).
         public List<VideoVariantEntry> Variants { get; set; }
 
@@ -192,12 +201,20 @@ namespace CesiumLoader.ContentPatcher
         public float PixelsPerUnit { get; set; } = 100f;
         public float Scale { get; set; } = 1f;
         public bool UseOriginalSpriteLayout { get; set; } = true;
-        /// <summary>可选战斗阶段触发：AttackerRolled | DefenderChosen | DefenderDefend | DefenderDodge | ForegroundVideoEnded。</summary>
+        /// <summary>可选战斗阶段触发：AttackerRolled | DefenderChosen | DefenderDefend | DefenderDodge | ForegroundVideoEnded | BattleEntered | DefenderDead。</summary>
         public string TriggerPhase { get; set; } = "";
         /// <summary>可选视频 Key 过滤（配合 TriggerPhase: ForegroundVideoEnded 使用，留空匹配任意顶层战斗闪图）。</summary>
         public string TriggerVideoKey { get; set; } = "";
         /// <summary>可选战斗阵营限定：Attacker | Defender（留空按 TriggerPhase 自动推导）。</summary>
         public string BattleRole { get; set; } = "";
+        /// <summary>动作推进倍速模式：LinearTimeScale（默认，按 wallDt * Time.timeScale 单倍线性推进）| WallClock | ActorRate。</summary>
+        public string SpeedMode { get; set; } = "";
+        /// <summary>可选最大倍速上限（如 BattleEntered 设 1.5 防止 2.5x 倍速下入场动作过快）。</summary>
+        public float? MaxSpeedMultiplier { get; set; }
+        /// <summary>非循环阶段覆写动作播完后无缝接续的活循环动作名（如 Fight-def-hold / Fight-vanilla-hover）。</summary>
+        public string NextLoopAction { get; set; } = "";
+        /// <summary>NextLoopAction 的别名字段。</summary>
+        public string HoldAction { get; set; } = "";
         /// <summary>非循环阶段覆写动作播完后是否停留尾帧，直到原版离开 Fight-idle-*（默认 false，播完即交回原版）。</summary>
         public bool HoldAfter { get; set; }
         /// <summary>阶段覆写是否允许在 Fight-move* 期间继续播放且播满一遍再交回原版（仅在终态 Fight-dead*/Fight-win* 或退战时中断）。</summary>
@@ -210,6 +227,22 @@ namespace CesiumLoader.ContentPatcher
         public List<AnimHitCueEntry> HitCues { get; set; }
         /// <summary>HitCues 的别名字段（与 HitCues 合并后按触发时间排序）。</summary>
         public List<AnimHitCueEntry> FrameEvents { get; set; }
+
+        // 棋盘事件动作触发（BoardAnimTrigger）
+        /// <summary>棋盘事件类型：HandGained | CardUsed | ShopBought | RewardSelected | BoardHeal | BoardHurt。</summary>
+        public string BoardEvent { get; set; } = "";
+        /// <summary>触发的 CharacterAnimator 参数名（如 Cheer / Show / Cry / Hit / Talent）。</summary>
+        public string AnimeName { get; set; } = "";
+        /// <summary>BoardAnimTrigger 的防刷屏冷却时长（秒，默认 1.5）。</summary>
+        public float? CooldownSec { get; set; }
+
+        // 斩杀 KO 自定义 2D 特效与延时音效（KoVfx）
+        /// <summary>KoVfx 2D 特效元素列表（BurstRing / CometTrail / SkyFlash / Sprite）。</summary>
+        public List<KoVfxElementEntry> KoEffects { get; set; }
+        /// <summary>KoEffects 的别名字段。</summary>
+        public List<KoVfxElementEntry> Effects { get; set; }
+        /// <summary>KoVfx 延时音效节点列表。</summary>
+        public List<KoSfxCueEntry> KoSfx { get; set; }
 
         // 视频卡面参数
         public bool FullCard { get; set; }

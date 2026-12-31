@@ -4,16 +4,115 @@ using System.IO;
 
 namespace CesiumLoader.ContentPatcher
 {
+    /// <summary>角色动作 / 特效动画时间推进模式。</summary>
+    public enum CharacterAnimSpeedMode
+    {
+        /// <summary>按 wallDt * Time.timeScale 严格 1.0x 线性推进（避免与 PlayableGraph/RoleAnimatorSpeed 叠乘成 4x）。</summary>
+        LinearTimeScale = 0,
+        /// <summary>按真实未缩放墙钟 1.0x 推进。</summary>
+        WallClock = 1,
+        /// <summary>旧版兼容：按 unityDt * ReadActorRate(a) 推进（仅显式声明 SpeedMode: "ActorRate" 时使用）。</summary>
+        ActorRate = 2,
+    }
+
     /// <summary>
     /// 角色动作动画的纯逻辑工具（无 Unity 依赖，供 ContentPatcherMod 与离线单元测试共用）：
     /// - 精灵名解析（动作名 + 帧号）
     /// - 动作别名与游戏原版拼写差异归一化（如 Fight-idle-defence、Elecitricshock、多段变体后缀）
     /// - 战斗循环判定与时钟复位/帧号推进
+    /// - 速度推进模式解析与单倍线性倍速步进（LinearTimeScale / WallClock / ActorRate）
     /// - UI 外部动画键 / AnimatorController 名称反推 CharacterLabel
     /// - 多页图集路径解析
     /// </summary>
     public static class CharacterAnimLogic
     {
+        public static CharacterAnimSpeedMode ResolveSpeedMode(
+            string rawSpeedMode,
+            bool? useUnscaledTime,
+            bool? respectTimeScale,
+            bool? respectBattleSpeed,
+            CharacterAnimSpeedMode defaultMode = CharacterAnimSpeedMode.LinearTimeScale)
+        {
+            if (!string.IsNullOrWhiteSpace(rawSpeedMode))
+            {
+                string t = rawSpeedMode.Trim();
+                if (string.Equals(t, "LinearTimeScale", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(t, "Linear", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(t, "TimeScale", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(t, "BattleSpeed", StringComparison.OrdinalIgnoreCase))
+                {
+                    return CharacterAnimSpeedMode.LinearTimeScale;
+                }
+                if (string.Equals(t, "WallClock", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(t, "Unscaled", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(t, "RealTime", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(t, "Fixed", StringComparison.OrdinalIgnoreCase))
+                {
+                    return CharacterAnimSpeedMode.WallClock;
+                }
+                if (string.Equals(t, "ActorRate", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(t, "DirectorRate", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(t, "Legacy", StringComparison.OrdinalIgnoreCase))
+                {
+                    return CharacterAnimSpeedMode.ActorRate;
+                }
+            }
+
+            if (useUnscaledTime.HasValue)
+                return useUnscaledTime.Value ? CharacterAnimSpeedMode.WallClock : CharacterAnimSpeedMode.LinearTimeScale;
+            if (respectBattleSpeed.HasValue)
+                return respectBattleSpeed.Value ? CharacterAnimSpeedMode.LinearTimeScale : CharacterAnimSpeedMode.WallClock;
+            if (respectTimeScale.HasValue)
+                return respectTimeScale.Value ? CharacterAnimSpeedMode.LinearTimeScale : CharacterAnimSpeedMode.WallClock;
+            return defaultMode;
+        }
+
+        /// <summary>
+        /// 计算本帧动画推进秒数（严格防负值、防长帧尖刺 &gt; 0.5s、支持暂停与 MaxSpeedMultiplier 上限）。
+        /// LinearTimeScale 严格使用 wallDt * Clamp(timeScale, 0, maxSpeedMultiplier)，绝不与 PlayableGraph/RoleAnimatorSpeed 叠乘。
+        /// </summary>
+        public static double ComputeDeltaSec(
+            CharacterAnimSpeedMode mode,
+            double wallDt,
+            double unityDt,
+            float timeScale,
+            float actorRate,
+            bool isPaused,
+            float? maxSpeedMultiplier)
+        {
+            double maxDt = 0.5;
+            double cap = (maxSpeedMultiplier.HasValue
+                && !float.IsNaN(maxSpeedMultiplier.Value)
+                && !float.IsInfinity(maxSpeedMultiplier.Value)
+                && maxSpeedMultiplier.Value > 0f)
+                ? maxSpeedMultiplier.Value
+                : 0.0;
+
+            if (mode == CharacterAnimSpeedMode.WallClock)
+            {
+                double dt = wallDt < 0.0 ? 0.0 : (wallDt > maxDt ? maxDt : wallDt);
+                return dt;
+            }
+
+            if (isPaused)
+                return 0.0;
+
+            if (mode == CharacterAnimSpeedMode.LinearTimeScale)
+            {
+                double dt = wallDt < 0.0 ? 0.0 : (wallDt > maxDt ? maxDt : wallDt);
+                double ts = (float.IsNaN(timeScale) || float.IsInfinity(timeScale) || timeScale < 0f) ? 0.0 : timeScale;
+                if (cap > 0.0 && ts > cap) ts = cap;
+                return dt * ts;
+            }
+
+            // Legacy ActorRate
+            {
+                double dt = unityDt < 0.0 ? 0.0 : (unityDt > maxDt ? maxDt : unityDt);
+                double rate = (float.IsNaN(actorRate) || float.IsInfinity(actorRate) || actorRate < 0f) ? 0.0 : actorRate;
+                if (cap > 0.0 && rate > cap) rate = cap;
+                return dt * rate;
+            }
+        }
         private static readonly Dictionary<string, string> KnownActionAliases =
             new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
             {

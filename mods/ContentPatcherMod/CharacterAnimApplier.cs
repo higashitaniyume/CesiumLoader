@@ -39,10 +39,12 @@ namespace ContentPatcherMod
             public string ActionName;
             public float Fps;
             public bool Loop;
-            public bool RespectTimeScale = true;
+            public CharacterAnimSpeedMode SpeedMode = CharacterAnimSpeedMode.LinearTimeScale;
+            public float? MaxSpeedMultiplier;
             public BattleAnimTriggerPhase TriggerPhase;
             public BattleAnimRole BattleRole;
             public string TriggerVideoKey;
+            public string NextLoopAction;
             public bool HoldAfter;
             public bool CompleteBeforeYield;
             public int? MinDice;
@@ -111,6 +113,9 @@ namespace ContentPatcherMod
             public int LastParsedOrigIdx = -1;
             public ActionClip LastResolvedClip;
             public ActionClip PhaseOverrideClip;
+            public bool PhaseOverrideInHoldLoop;
+            public BattleAnimTriggerPhase PhaseOverrideOriginPhase;
+            public bool PhaseOverrideCompleteBeforeYield;
             public double PhaseOverrideElapsedSec;
             public float PhaseOverrideLastTime;
             public double PhaseOverrideLastWallSec;
@@ -218,6 +223,8 @@ namespace ContentPatcherMod
         private long _activeDefenderId;
         private bool _firedAttackerRolled;
         private bool _firedDefenderChoice;
+        private bool _firedBattleEntered;
+        private bool _firedDefenderDead;
         private bool _directorWasActive;
         private long _directorAttackerId;
         private long _directorDefenderId;
@@ -291,19 +298,30 @@ namespace ContentPatcherMod
                     hitCueCount += compiledCues.Count;
                 }
 
+                float? maxSpeedMult = p.Entry.MaxSpeedMultiplier.HasValue && p.Entry.MaxSpeedMultiplier.Value > 0f
+                    && !float.IsNaN(p.Entry.MaxSpeedMultiplier.Value) && !float.IsInfinity(p.Entry.MaxSpeedMultiplier.Value)
+                    ? p.Entry.MaxSpeedMultiplier
+                    : null;
+                string nextLoop = !string.IsNullOrWhiteSpace(p.Entry.NextLoopAction)
+                    ? p.Entry.NextLoopAction.Trim()
+                    : (p.Entry.HoldAction ?? "").Trim();
+
                 var clip = new ActionClip
                 {
                     ActionName = actionName,
                     Fps = clipFps,
                     Loop = p.Entry.Loop,
-                    RespectTimeScale = ForegroundVideoTransition.ResolveRespectTimeScale(
+                    SpeedMode = CharacterAnimLogic.ResolveSpeedMode(
+                        p.Entry.SpeedMode,
                         p.Entry.UseUnscaledTime,
                         p.Entry.RespectTimeScale,
                         p.Entry.RespectBattleSpeed,
-                        defaultValue: true),
+                        CharacterAnimSpeedMode.LinearTimeScale),
+                    MaxSpeedMultiplier = maxSpeedMult,
                     TriggerPhase = triggerPhase,
                     BattleRole = battleRole,
                     TriggerVideoKey = (p.Entry.TriggerVideoKey ?? "").Trim(),
+                    NextLoopAction = nextLoop,
                     HoldAfter = p.Entry.HoldAfter,
                     CompleteBeforeYield = p.Entry.CompleteBeforeYield,
                     MinDice = p.Entry.MinDice,
@@ -339,6 +357,17 @@ namespace ContentPatcherMod
                     {
                         b.FallbackIdle = clip;
                         break;
+                    }
+                }
+                if (b.PhaseTriggers != null)
+                {
+                    for (int i = 0; i < b.PhaseTriggers.Count; i++)
+                    {
+                        var pt = b.PhaseTriggers[i];
+                        if (!string.IsNullOrEmpty(pt.NextLoopAction) && ResolveNamedClipInBundle(b, pt.NextLoopAction) == null)
+                        {
+                            _log.Warn($"CharacterAnim ({pt.Patch?.Target}): NextLoopAction '{pt.NextLoopAction}' 未在角色 {b.HeroId} 动作包中找到，将回退普通结束行为");
+                        }
                     }
                 }
             }
@@ -499,6 +528,7 @@ namespace ContentPatcherMod
         {
             if (_actors.Count == 0) return;
             float now = advanceClock ? GetUnityTimeSafe() : -1f;
+            float timeScale = advanceClock ? GetTimeScaleSafe() : 1f;
             double wallNow = advanceClock ? GetWallSeconds() : -1.0;
 
             for (int i = _actors.Count - 1; i >= 0; i--)
@@ -525,6 +555,7 @@ namespace ContentPatcherMod
                 }
                 if (now < 0f) now = GetUnityTimeSafe();
                 if (wallNow < 0.0) wallNow = GetWallSeconds();
+                if (advanceClock && timeScale < 0f) timeScale = GetTimeScaleSafe();
 
                 // 同一原版 Sprite 对象帧间复用解析结果，避免每帧 ECall 读 Sprite.name 分配字符串
                 string action;
@@ -543,50 +574,75 @@ namespace ContentPatcherMod
                 }
 
                 // 战斗阶段覆写优先于普通待机动作：
-                // RespectTimeScale=false 时使用真实墙钟单倍速推进，彻底避免 Time.time(Time.timeScale) x ReadActorRate 双重加速。
+                // 默认 LinearTimeScale 按 wallDt * Time.timeScale 严格 1.0x 线性推进，彻底消除 SpeedHack 2x 叠乘成 4x 的鬼畜现象。
                 var phaseClip = a.PhaseOverrideClip;
                 if (phaseClip != null)
                 {
                     if (!phaseClip.Loaded)
                         LoadActionClip(phaseClip);
 
+                    bool phaseLoop = a.PhaseOverrideInHoldLoop || phaseClip.Loop;
+                    BattleAnimTriggerPhase effectiveOriginPhase = a.PhaseOverrideInHoldLoop ? a.PhaseOverrideOriginPhase : phaseClip.TriggerPhase;
+                    bool effectiveCompleteBeforeYield = a.PhaseOverrideInHoldLoop ? a.PhaseOverrideCompleteBeforeYield : phaseClip.CompleteBeforeYield;
+
                     if (advanceClock)
                     {
-                        if (phaseClip.RespectTimeScale)
-                        {
-                            float ovDt = now - a.PhaseOverrideLastTime;
-                            if (ovDt < 0f) ovDt = 0f;
-                            else if (ovDt > 0.5f) ovDt = 0.5f;
-                            if (ovDt > 0f)
-                                a.PhaseOverrideElapsedSec += ovDt * ReadActorRate(a);
-                        }
-                        else
-                        {
-                            double ovDt = wallNow - a.PhaseOverrideLastWallSec;
-                            if (ovDt < 0.0) ovDt = 0.0;
-                            else if (ovDt > 0.5) ovDt = 0.5;
-                            if (ovDt > 0.0)
-                                a.PhaseOverrideElapsedSec += ovDt;
-                        }
+                        double stepDt = ComputeActorDeltaSec(a, phaseClip.SpeedMode, wallNow - a.PhaseOverrideLastWallSec, now - a.PhaseOverrideLastTime, timeScale, phaseClip.MaxSpeedMultiplier);
+                        if (stepDt > 0.0)
+                            a.PhaseOverrideElapsedSec += stepDt;
                         a.PhaseOverrideLastTime = now;
                         a.PhaseOverrideLastWallSec = wallNow;
                     }
 
                     int ovCount = phaseClip.Sprites?.Count ?? 0;
                     if (advanceClock && phaseClip.HitCues != null && phaseClip.HitCues.Count > 0
-                        && !a.IsUiActor && !BattleAnimTriggerLogic.IsBattleDeadAction(action))
+                        && !a.IsUiActor && (effectiveOriginPhase == BattleAnimTriggerPhase.DefenderDead || !BattleAnimTriggerLogic.IsBattleDeadAction(action)))
                     {
                         double ovDur = ovCount > 0 && phaseClip.Fps > 0f ? ovCount / (double)phaseClip.Fps : 0.0;
-                        DispatchClipHitCues(a, phaseClip, ref a.PhaseOverrideLastCueSec, a.PhaseOverrideElapsedSec, phaseClip.Loop, ovDur);
+                        DispatchClipHitCues(a, phaseClip, ref a.PhaseOverrideLastCueSec, a.PhaseOverrideElapsedSec, phaseLoop, ovDur);
+                    }
+
+                    // 非循环阶段覆写播完时，若配置了 NextLoopAction/HoldAction 且仍处于合法保持窗口，则零毫秒无缝衔接活循环
+                    if (!a.PhaseOverrideInHoldLoop && BattleAnimTriggerLogic.ShouldChainToNextLoop(
+                            a.IsBattleActor,
+                            action,
+                            effectiveOriginPhase,
+                            phaseClip.Loop,
+                            effectiveCompleteBeforeYield,
+                            phaseClip.NextLoopAction,
+                            ovCount,
+                            phaseClip.Fps,
+                            a.PhaseOverrideElapsedSec,
+                            out double overflowSec))
+                    {
+                        var chainedClip = ResolveNamedClipInBundle(a.Bundle, phaseClip.NextLoopAction);
+                        if (chainedClip != null)
+                        {
+                            a.PhaseOverrideClip = chainedClip;
+                            a.PhaseOverrideInHoldLoop = true;
+                            a.PhaseOverrideOriginPhase = effectiveOriginPhase;
+                            a.PhaseOverrideCompleteBeforeYield = effectiveCompleteBeforeYield;
+                            a.PhaseOverrideElapsedSec = overflowSec;
+                            a.PhaseOverrideLastTime = now;
+                            a.PhaseOverrideLastWallSec = wallNow;
+                            a.PhaseOverrideLastCueSec = -1.0;
+                            a.Applied = null;
+
+                            phaseClip = chainedClip;
+                            phaseLoop = true;
+                            if (!phaseClip.Loaded)
+                                LoadActionClip(phaseClip);
+                            ovCount = phaseClip.Sprites?.Count ?? 0;
+                        }
                     }
 
                     if (BattleAnimTriggerLogic.ShouldEndPhaseOverride(
                             a.IsBattleActor,
                             action,
-                            phaseClip.TriggerPhase,
-                            phaseClip.Loop,
-                            phaseClip.HoldAfter,
-                            phaseClip.CompleteBeforeYield,
+                            effectiveOriginPhase,
+                            phaseLoop,
+                            a.PhaseOverrideInHoldLoop ? false : phaseClip.HoldAfter,
+                            effectiveCompleteBeforeYield,
                             ovCount,
                             phaseClip.Fps,
                             a.PhaseOverrideElapsedSec))
@@ -598,7 +654,7 @@ namespace ContentPatcherMod
                         int ovIdx = CharacterAnimLogic.ComputeFrameIndex(
                             ovCount,
                             phaseClip.Fps,
-                            phaseClip.Loop,
+                            phaseLoop,
                             fixFlicker: true,
                             origIdx: -1,
                             elapsedSec: a.PhaseOverrideElapsedSec);
@@ -668,22 +724,9 @@ namespace ContentPatcherMod
                 }
                 else if (advanceClock)
                 {
-                    if (clip.RespectTimeScale)
-                    {
-                        float dt = now - a.LastTime;
-                        if (dt < 0f) dt = 0f;
-                        else if (dt > 0.5f) dt = 0.5f;
-                        if (dt > 0f)
-                            a.ElapsedSec += dt * ReadActorRate(a);
-                    }
-                    else
-                    {
-                        double dt = wallNow - a.LastWallSec;
-                        if (dt < 0.0) dt = 0.0;
-                        else if (dt > 0.5) dt = 0.5;
-                        if (dt > 0.0)
-                            a.ElapsedSec += dt;
-                    }
+                    double stepDt = ComputeActorDeltaSec(a, clip.SpeedMode, wallNow - a.LastWallSec, now - a.LastTime, timeScale, clip.MaxSpeedMultiplier);
+                    if (stepDt > 0.0)
+                        a.ElapsedSec += stepDt;
                     a.LastTime = now;
                     a.LastWallSec = wallNow;
                 }
@@ -744,6 +787,7 @@ namespace ContentPatcherMod
                     _directorWasActive = true;
                     _directorAttackerId = dirAtk;
                     _directorDefenderId = dirDef;
+                    _firedDefenderDead = false;
                     ClearAllBattlePhaseOverrides();
                     if (_hasHitCues)
                         _hitCueFeedback.ResetAllFeedback();
@@ -755,8 +799,36 @@ namespace ContentPatcherMod
                             _activeDefenderId = dirDef;
                             _firedAttackerRolled = false;
                             _firedDefenderChoice = false;
+                            _firedBattleEntered = false;
                             _battleSerial++;
                         }
+                        if (_hasPhaseTriggers && !_firedBattleEntered && (dirAtk != 0 || dirDef != 0))
+                        {
+                            _firedBattleEntered = true;
+                            _pendingTriggers.Enqueue(new PendingBattleTrigger
+                            {
+                                Phase = BattleAnimTriggerPhase.BattleEntered,
+                                SourcePlayerId = dirAtk,
+                                Dice = -1,
+                                BattleSerial = _battleSerial
+                            });
+                        }
+                    }
+                }
+
+                // 侦测 BattleShowDirector._pkShowProcess == DefenderDead（斩杀 KO 触发点，每场战斗严格一次）
+                if (_hasPhaseTriggers && !_firedDefenderDead && BattleContextTracker.IsInDefenderDeadProcess(director))
+                {
+                    _firedDefenderDead = true;
+                    lock (_battleTriggerLock)
+                    {
+                        _pendingTriggers.Enqueue(new PendingBattleTrigger
+                        {
+                            Phase = BattleAnimTriggerPhase.DefenderDead,
+                            SourcePlayerId = dirAtk,
+                            Dice = GameEvents.AttackerPoint,
+                            BattleSerial = _battleSerial
+                        });
                     }
                 }
 
@@ -778,6 +850,7 @@ namespace ContentPatcherMod
             _directorWasActive = false;
             _directorAttackerId = 0;
             _directorDefenderId = 0;
+            _firedDefenderDead = false;
             ClearAllBattlePhaseOverrides();
             if (_hasHitCues)
                 _hitCueFeedback.ResetAllFeedback();
@@ -788,6 +861,7 @@ namespace ContentPatcherMod
                 _activeDefenderId = 0;
                 _firedAttackerRolled = false;
                 _firedDefenderChoice = false;
+                _firedBattleEntered = false;
                 _pendingTriggers.Clear();
                 _battleSerial++;
             }
@@ -806,10 +880,30 @@ namespace ContentPatcherMod
         private static void ClearPhaseOverride(TrackedActor a)
         {
             a.PhaseOverrideClip = null;
+            a.PhaseOverrideInHoldLoop = false;
+            a.PhaseOverrideOriginPhase = BattleAnimTriggerPhase.None;
+            a.PhaseOverrideCompleteBeforeYield = false;
             a.PhaseOverrideElapsedSec = 0;
             a.PhaseOverrideLastCueSec = -1.0;
             a.CurrentAction = "";
             a.LastResolvedClip = null;
+        }
+
+        private static ActionClip ResolveNamedClipInBundle(HeroAnimBundle bundle, string actionName)
+        {
+            if (bundle == null || string.IsNullOrWhiteSpace(actionName)) return null;
+            var hit = CharacterAnimLogic.ResolveAction(bundle.Actions, actionName.Trim(), null);
+            if (hit != null) return hit;
+            if (bundle.PhaseTriggers != null)
+            {
+                for (int i = bundle.PhaseTriggers.Count - 1; i >= 0; i--)
+                {
+                    var pt = bundle.PhaseTriggers[i];
+                    if (pt != null && string.Equals(pt.ActionName, actionName.Trim(), StringComparison.OrdinalIgnoreCase))
+                        return pt;
+                }
+            }
+            return null;
         }
 
         private void DispatchClipHitCues(
@@ -857,11 +951,12 @@ namespace ContentPatcherMod
             for (int i = 0; i < _actors.Count; i++)
             {
                 var a = _actors[i];
-                if (!a.IsBattleActor || a.PhaseOverrideClip == null) continue;
+                if (!a.IsBattleActor || a.PhaseOverrideClip == null || a.PhaseOverrideInHoldLoop) continue;
                 var clip = a.PhaseOverrideClip;
                 if (!clip.CompleteBeforeYield || clip.Loop) continue;
                 if (clip.TriggerPhase == BattleAnimTriggerPhase.None
-                    || clip.TriggerPhase == BattleAnimTriggerPhase.ForegroundVideoEnded)
+                    || clip.TriggerPhase == BattleAnimTriggerPhase.ForegroundVideoEnded
+                    || clip.TriggerPhase == BattleAnimTriggerPhase.DefenderDead)
                     continue;
 
                 if (!clip.Loaded)
@@ -933,6 +1028,7 @@ namespace ContentPatcherMod
                     _activeDefenderId = b.Defender.PlayerId;
                     _firedAttackerRolled = false;
                     _firedDefenderChoice = false;
+                    _firedBattleEntered = false;
                     _battleSerial++;
                     _pendingTriggers.Clear();
                     _clearBattleOverridesPending = true;
@@ -1039,9 +1135,26 @@ namespace ContentPatcherMod
                         a.CampRole,
                         trig.Dice,
                         trig.TriggerVideoKey);
-                    if (matched == null) continue;
+                    if (matched == null)
+                    {
+                        // 骰点 / 守方选择 / 斩杀事件到达时，自动打断未配后续触发器的 BattleEntered 入场演出
+                        if (a.PhaseOverrideClip != null
+                            && (a.PhaseOverrideInHoldLoop ? a.PhaseOverrideOriginPhase : a.PhaseOverrideClip.TriggerPhase) == BattleAnimTriggerPhase.BattleEntered
+                            && (trig.Phase == BattleAnimTriggerPhase.AttackerRolled
+                                || trig.Phase == BattleAnimTriggerPhase.DefenderChosen
+                                || trig.Phase == BattleAnimTriggerPhase.DefenderDefend
+                                || trig.Phase == BattleAnimTriggerPhase.DefenderDodge
+                                || trig.Phase == BattleAnimTriggerPhase.DefenderDead))
+                        {
+                            ClearPhaseOverride(a);
+                        }
+                        continue;
+                    }
 
                     a.PhaseOverrideClip = matched;
+                    a.PhaseOverrideInHoldLoop = false;
+                    a.PhaseOverrideOriginPhase = matched.TriggerPhase;
+                    a.PhaseOverrideCompleteBeforeYield = matched.CompleteBeforeYield;
                     a.PhaseOverrideElapsedSec = 0;
                     a.PhaseOverrideLastTime = now;
                     a.PhaseOverrideLastWallSec = wallNow;
@@ -2197,6 +2310,57 @@ namespace ContentPatcherMod
             _spriteNameCache[id] = new ParsedSpriteInfo { Action = action, FrameIndex = origIdx };
         }
 
+        private static double ComputeActorDeltaSec(
+            TrackedActor a,
+            CharacterAnimSpeedMode speedMode,
+            double wallDt,
+            double unityDt,
+            float timeScale,
+            float? maxSpeedMultiplier)
+        {
+            bool isPaused = false;
+            float actorRate = 1f;
+            if (speedMode == CharacterAnimSpeedMode.LinearTimeScale)
+            {
+                isPaused = IsBattleActorPaused(a);
+            }
+            else if (speedMode == CharacterAnimSpeedMode.ActorRate)
+            {
+                actorRate = ReadActorRate(a);
+                isPaused = actorRate <= 0f;
+            }
+            return CharacterAnimLogic.ComputeDeltaSec(
+                speedMode,
+                wallDt,
+                unityDt,
+                timeScale,
+                actorRate,
+                isPaused,
+                maxSpeedMultiplier);
+        }
+
+        private static bool IsBattleActorPaused(TrackedActor a)
+        {
+            if (a == null || !a.IsBattleActor) return false;
+            try
+            {
+                object director = a.CachedDirector;
+                if (director == null && a.Component is BattleActor ba)
+                {
+                    director = BattleActorPlayerProp?.GetValue(ba, null);
+                    a.CachedDirector = director;
+                }
+                if (director != null)
+                {
+                    EnsureDirectorReflection(director);
+                    if (_directorStateProp != null && _directorStateProp.GetValue(director, null) is PlayState state)
+                        return state == PlayState.Paused;
+                }
+            }
+            catch { }
+            return false;
+        }
+
         private static float ReadActorRate(TrackedActor a)
         {
             try
@@ -2382,6 +2546,7 @@ namespace ContentPatcherMod
             _directorWasActive = false;
             _directorAttackerId = 0;
             _directorDefenderId = 0;
+            _firedDefenderDead = false;
             lock (_battleTriggerLock)
             {
                 _pendingTriggers.Clear();
@@ -2391,6 +2556,7 @@ namespace ContentPatcherMod
                 _activeDefenderId = 0;
                 _firedAttackerRolled = false;
                 _firedDefenderChoice = false;
+                _firedBattleEntered = false;
                 _battleSerial++;
             }
             if (_beforeRenderHooked)
@@ -2451,6 +2617,12 @@ namespace ContentPatcherMod
         {
             try { return GetUnityTimeRaw(); }
             catch { return 0f; }
+        }
+
+        private static float GetTimeScaleSafe()
+        {
+            try { return GetTimeScaleRaw(); }
+            catch { return 1f; }
         }
 
         private static bool IsUnityObjectAlive(UnityEngine.Object obj)
@@ -2567,6 +2739,9 @@ namespace ContentPatcherMod
 
         [MethodImpl(MethodImplOptions.NoInlining)]
         private static float GetUnityTimeRaw() => Time.time;
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static float GetTimeScaleRaw() => Time.timeScale;
 
         [MethodImpl(MethodImplOptions.NoInlining)]
         private static bool IsUnityObjectAliveRaw(UnityEngine.Object obj) => obj != null;

@@ -502,6 +502,22 @@ namespace CesiumLoader.SDK.Audio
         }
 
         /// <summary>
+        /// 按引用精确移除指定替换规则（不影响同一事件 ID 上由其他模组或规则注册的条目）。
+        /// </summary>
+        public static bool UnregisterReplacement(AudioReplacementRule rule)
+        {
+            if (rule == null) return false;
+            bool removed;
+            lock (_ruleLock)
+            {
+                removed = _rules.Remove(rule);
+                _ruleCount = _rules.Count;
+            }
+            if (removed) AudioEvents.NotifyRulesChanged();
+            return removed;
+        }
+
+        /// <summary>
         /// 移除所有与指定配置 ID 关联的替换规则。
         /// </summary>
         public static void UnregisterReplacement(int eventConfigId)

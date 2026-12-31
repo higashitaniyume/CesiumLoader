@@ -30,6 +30,11 @@ namespace CesiumLoader.SDK.Audio
         public string TargetEventName { get; }
         public Predicate<SoundPlayEventArgs> Predicate { get; }
 
+        /// <summary>
+        /// 可选的附加运行期条件（与 ConfigId / EventNameExact / EventNamePrefix 组合为 AND，供按参战角色条件静音/替换使用）。
+        /// </summary>
+        public Predicate<SoundPlayEventArgs> Condition { get; set; }
+
         public object Clip { get; }
         public string AudioFilePath { get; }
         public Func<SoundPlayEventArgs, object> Resolver { get; }
@@ -122,25 +127,34 @@ namespace CesiumLoader.SDK.Audio
         {
             if (args == null) return false;
 
+            bool matched;
             switch (MatchMode)
             {
                 case AudioMatchMode.ConfigId:
-                    return args.EventConfigId == TargetConfigId;
+                    matched = args.EventConfigId == TargetConfigId;
+                    break;
 
                 case AudioMatchMode.EventNameExact:
-                    return !string.IsNullOrEmpty(args.EventName) &&
-                           string.Equals(args.EventName, TargetEventName, StringComparison.OrdinalIgnoreCase);
+                    matched = !string.IsNullOrEmpty(args.EventName) &&
+                              string.Equals(args.EventName, TargetEventName, StringComparison.OrdinalIgnoreCase);
+                    break;
 
                 case AudioMatchMode.EventNamePrefix:
-                    return !string.IsNullOrEmpty(args.EventName) &&
-                           args.EventName.StartsWith(TargetEventName, StringComparison.OrdinalIgnoreCase);
+                    matched = !string.IsNullOrEmpty(args.EventName) &&
+                              args.EventName.StartsWith(TargetEventName, StringComparison.OrdinalIgnoreCase);
+                    break;
 
                 case AudioMatchMode.CustomPredicate:
-                    return Predicate != null && Predicate(args);
+                    matched = Predicate != null && Predicate(args);
+                    break;
 
                 default:
-                    return false;
+                    matched = false;
+                    break;
             }
+
+            if (!matched) return false;
+            return Condition == null || Condition(args);
         }
 
         /// <summary>

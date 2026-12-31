@@ -36,6 +36,7 @@ namespace ContentPatcherMod
             public string CacheKey;
             public string PropertyNameFilter;
             public int PropertyIdFilter;
+            public Dictionary<string, string> RuntimeWhen;
             public Texture2D CachedTexture;
             public bool LoadFailed;
         }
@@ -45,6 +46,7 @@ namespace ContentPatcherMod
             public Renderer Renderer;
             public int MaterialIndex;
             public bool Indexed;
+            public VfxRule Rule;
         }
 
         private sealed class AppliedSprite
@@ -52,6 +54,7 @@ namespace ContentPatcherMod
             public SpriteRenderer Renderer;
             public Sprite OriginalSprite;
             public Sprite ReplacementSprite;
+            public VfxRule Rule;
         }
 
         private readonly struct SpriteCacheKey : IEquatable<SpriteCacheKey>
@@ -99,7 +102,7 @@ namespace ContentPatcherMod
         private static readonly FieldInfo BattlePlatformTimelineEffectsField =
             typeof(BattlePlatform).GetField("_timelineEffects", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
 
-        private readonly Dictionary<string, VfxRule> _rulesByTexName = new Dictionary<string, VfxRule>(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, List<VfxRule>> _rulesByTexName = new Dictionary<string, List<VfxRule>>(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, Texture2D> _sharedTextures = new Dictionary<string, Texture2D>(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<SpriteCacheKey, Sprite> _spriteCache = new Dictionary<SpriteCacheKey, Sprite>();
         private readonly List<Texture2D> _ownedTextures = new List<Texture2D>();
@@ -118,6 +121,10 @@ namespace ContentPatcherMod
         private readonly List<KeyValuePair<int, Texture2D>> _matchedPropsScratch = new List<KeyValuePair<int, Texture2D>>(4);
 
         private readonly ModLogger _log;
+        private readonly Func<BattleRuntimeContext> _battleContextProvider;
+        private readonly Func<int, bool> _isOwnedByVfxAnim;
+        private BattleRuntimeContext _lastBattleContext = BattleRuntimeContext.Inactive;
+        private int _totalRuleCount;
 
         private MaterialPropertyBlock _mpb;
         private Texture2D _transparentTex;
@@ -135,12 +142,17 @@ namespace ContentPatcherMod
         private const long RootEffectScanIntervalTicks = TimeSpan.TicksPerMillisecond * 100;
         private const long PruneIntervalTicks = TimeSpan.TicksPerSecond * 5;
 
-        public VfxTextureApplier(ModLogger log)
+        public VfxTextureApplier(
+            ModLogger log,
+            Func<BattleRuntimeContext> battleContextProvider = null,
+            Func<int, bool> isOwnedByVfxAnim = null)
         {
             _log = log;
+            _battleContextProvider = battleContextProvider;
+            _isOwnedByVfxAnim = isOwnedByVfxAnim;
         }
 
-        public bool HasRules => _rulesByTexName.Count > 0;
+        public bool HasRules => _totalRuleCount > 0;
 
         public void Install(IList<PlannedPatch> plan)
         {
@@ -168,15 +180,30 @@ namespace ContentPatcherMod
                     cacheKey = packId + "\n" + normRel;
                 }
 
+                bool hasAnimatedOrVideo = (p.Entry != null && (p.Entry.Frames != null && p.Entry.Frames.Count > 0 || !string.IsNullOrEmpty(p.Entry.AtlasFile) || BattleStageLogic.IsUsmPath(p.FromFile)));
+                if (hasAnimatedOrVideo)
+                {
+                    // 带序列帧/图集/视频的 VfxTexture（如 FightBG）由 BattleStageApplier 接管动态背景渲染
+                    continue;
+                }
+
                 string propFilter = VfxTextureLogic.NormalizePropertyName(p.Entry?.TextureProperty);
-                _rulesByTexName[normTexName] = new VfxRule
+                var rule = new VfxRule
                 {
                     Patch = p,
                     NormalizedTargetName = normTexName,
                     Hide = hide,
                     CacheKey = cacheKey,
-                    PropertyNameFilter = propFilter
+                    PropertyNameFilter = propFilter,
+                    RuntimeWhen = p.RuntimeWhen
                 };
+                if (!_rulesByTexName.TryGetValue(normTexName, out var list))
+                {
+                    list = new List<VfxRule>();
+                    _rulesByTexName[normTexName] = list;
+                }
+                list.Add(rule);
+                _totalRuleCount++;
             }
 
             if (!HasRules) return;
@@ -184,7 +211,7 @@ namespace ContentPatcherMod
             if (IsInBattleScene())
                 _hasEnteredBattle = true;
 
-            _log.Info($"VfxTextureApplier 就绪: {_rulesByTexName.Count} 项 3D/特效贴图规则");
+            _log.Info($"VfxTextureApplier 就绪: {_totalRuleCount} 项 3D/特效贴图规则");
         }
 
         public void OnSceneChanged(bool unloaded)
@@ -215,6 +242,14 @@ namespace ContentPatcherMod
             if (!HasRules) return;
 
             long nowTicks = DateTime.UtcNow.Ticks;
+            var curBattle = _battleContextProvider != null ? _battleContextProvider() : BattleRuntimeContext.Inactive;
+            if (!curBattle.SameParticipants(_lastBattleContext))
+            {
+                _lastBattleContext = curBattle;
+                RestoreUnmatchedConditionalApplied(curBattle);
+                _unmatchedRenderers.Clear();
+            }
+
             if (nowTicks >= _nextPruneTicks)
             {
                 _nextPruneTicks = nowTicks + PruneIntervalTicks;
@@ -373,6 +408,12 @@ namespace ContentPatcherMod
             if (rendererId == 0) return;
             if (_excludedRenderers.Contains(rendererId)) return;
 
+            if (_isOwnedByVfxAnim != null && _isOwnedByVfxAnim(rendererId))
+            {
+                RestoreAppliedForRenderer(rendererId);
+                return;
+            }
+
             if (renderer is SpriteRenderer sr)
             {
                 ProcessSpriteRenderer(sr, rendererId);
@@ -414,7 +455,8 @@ namespace ContentPatcherMod
                 }
 
                 _matchedPropsScratch.Clear();
-                CollectMatchedMaterialTextures(mat, _matchedPropsScratch);
+                VfxRule matchedRule = null;
+                CollectMatchedMaterialTextures(mat, _matchedPropsScratch, ref matchedRule);
                 if (_matchedPropsScratch.Count == 0) continue;
 
                 matchedAnyMaterial = true;
@@ -424,7 +466,8 @@ namespace ContentPatcherMod
                     {
                         Renderer = renderer,
                         MaterialIndex = matIndex,
-                        Indexed = useIndexed
+                        Indexed = useIndexed,
+                        Rule = matchedRule
                     };
                 }
             }
@@ -435,7 +478,29 @@ namespace ContentPatcherMod
             }
         }
 
-        private void CollectMatchedMaterialTextures(Material mat, List<KeyValuePair<int, Texture2D>> matchesOut)
+        private VfxRule FindMatchingRule(string normName, int propId)
+        {
+            if (!_rulesByTexName.TryGetValue(normName, out var list) || list == null || list.Count == 0)
+                return null;
+            var battle = _battleContextProvider != null ? _battleContextProvider() : BattleRuntimeContext.Inactive;
+            for (int i = list.Count - 1; i >= 0; i--)
+            {
+                var rule = list[i];
+                if (rule.LoadFailed) continue;
+                if (!RuntimeConditionLogic.MatchesBattleContext(rule.RuntimeWhen, battle)) continue;
+                if (propId != 0 && !string.IsNullOrEmpty(rule.PropertyNameFilter))
+                {
+                    if (rule.PropertyIdFilter == 0)
+                        rule.PropertyIdFilter = PropertyToIdSafe(rule.PropertyNameFilter);
+                    if (rule.PropertyIdFilter != 0 && rule.PropertyIdFilter != propId)
+                        continue;
+                }
+                return rule;
+            }
+            return null;
+        }
+
+        private void CollectMatchedMaterialTextures(Material mat, List<KeyValuePair<int, Texture2D>> matchesOut, ref VfxRule firstMatchedRule)
         {
             _propIdsScratch.Clear();
             GetTexturePropertyNameIdsSafe(mat, _propIdsScratch);
@@ -457,20 +522,13 @@ namespace ContentPatcherMod
                 string normName = GetNormalizedTextureNameCached(bound);
                 if (string.IsNullOrEmpty(normName)) continue;
 
-                if (!_rulesByTexName.TryGetValue(normName, out var rule) || rule.LoadFailed)
-                    continue;
-
-                if (!string.IsNullOrEmpty(rule.PropertyNameFilter))
-                {
-                    if (rule.PropertyIdFilter == 0)
-                        rule.PropertyIdFilter = PropertyToIdSafe(rule.PropertyNameFilter);
-                    if (rule.PropertyIdFilter != 0 && rule.PropertyIdFilter != propId)
-                        continue;
-                }
+                var rule = FindMatchingRule(normName, propId);
+                if (rule == null) continue;
 
                 var repTex = ResolveRuleTexture(rule);
                 if (!IsUnityObjectAlive(repTex)) continue;
 
+                if (firstMatchedRule == null) firstMatchedRule = rule;
                 matchesOut.Add(new KeyValuePair<int, Texture2D>(propId, repTex));
             }
         }
@@ -499,8 +557,8 @@ namespace ContentPatcherMod
             string normName = GetNormalizedTextureNameCached(tex);
             if (string.IsNullOrEmpty(normName)) return;
 
-            if (!_rulesByTexName.TryGetValue(normName, out var rule) || rule.LoadFailed)
-                return;
+            var rule = FindMatchingRule(normName, 0);
+            if (rule == null) return;
 
             Texture2D repTex = ResolveRuleTexture(rule);
             if (!IsUnityObjectAlive(repTex)) return;
@@ -513,7 +571,8 @@ namespace ContentPatcherMod
             {
                 Renderer = sr,
                 OriginalSprite = current,
-                ReplacementSprite = repSprite
+                ReplacementSprite = repSprite,
+                Rule = rule
             };
         }
 
@@ -724,6 +783,78 @@ namespace ContentPatcherMod
             }
         }
 
+        private void RestoreUnmatchedConditionalApplied(BattleRuntimeContext battle)
+        {
+            if (_appliedMaterialBlocks.Count > 0)
+            {
+                List<long> toRemove = null;
+                foreach (var kv in _appliedMaterialBlocks)
+                {
+                    var item = kv.Value;
+                    if (item.Rule?.RuntimeWhen == null) continue;
+                    if (!RuntimeConditionLogic.MatchesBattleContext(item.Rule.RuntimeWhen, battle))
+                    {
+                        if (IsUnityObjectAlive(item.Renderer))
+                        {
+                            try
+                            {
+                                if (item.Indexed) SetPropertyBlockIndexedRaw(item.Renderer, null, item.MaterialIndex);
+                                else SetPropertyBlockRaw(item.Renderer, null);
+                            }
+                            catch { }
+                        }
+                        if (toRemove == null) toRemove = new List<long>();
+                        toRemove.Add(kv.Key);
+                    }
+                }
+                if (toRemove != null)
+                {
+                    for (int i = 0; i < toRemove.Count; i++)
+                        _appliedMaterialBlocks.Remove(toRemove[i]);
+                }
+            }
+
+            if (_appliedSprites.Count > 0)
+            {
+                List<int> toRemove = null;
+                foreach (var kv in _appliedSprites)
+                {
+                    var item = kv.Value;
+                    if (item.Rule?.RuntimeWhen == null) continue;
+                    if (!RuntimeConditionLogic.MatchesBattleContext(item.Rule.RuntimeWhen, battle))
+                    {
+                        if (IsUnityObjectAlive(item.Renderer)
+                            && ReferenceEquals(GetSpriteSafe(item.Renderer), item.ReplacementSprite)
+                            && IsUnityObjectAlive(item.OriginalSprite))
+                        {
+                            SetSpriteSafe(item.Renderer, item.OriginalSprite);
+                        }
+                        if (toRemove == null) toRemove = new List<int>();
+                        toRemove.Add(kv.Key);
+                    }
+                }
+                if (toRemove != null)
+                {
+                    for (int i = 0; i < toRemove.Count; i++)
+                        _appliedSprites.Remove(toRemove[i]);
+                }
+            }
+        }
+
+        private void RestoreAppliedForRenderer(int rendererId)
+        {
+            if (_appliedSprites.TryGetValue(rendererId, out var spItem))
+            {
+                if (IsUnityObjectAlive(spItem.Renderer)
+                    && ReferenceEquals(GetSpriteSafe(spItem.Renderer), spItem.ReplacementSprite)
+                    && IsUnityObjectAlive(spItem.OriginalSprite))
+                {
+                    SetSpriteSafe(spItem.Renderer, spItem.OriginalSprite);
+                }
+                _appliedSprites.Remove(rendererId);
+            }
+        }
+
         private void ReleaseGraphicsAndRestore()
         {
             foreach (var kv in _appliedMaterialBlocks)
@@ -756,10 +887,13 @@ namespace ContentPatcherMod
             _excludedRenderers.Clear();
             _texNameCache.Clear();
 
-            foreach (var r in _rulesByTexName.Values)
+            foreach (var list in _rulesByTexName.Values)
             {
-                r.CachedTexture = null;
-                r.LoadFailed = false;
+                for (int i = 0; i < list.Count; i++)
+                {
+                    list[i].CachedTexture = null;
+                    list[i].LoadFailed = false;
+                }
             }
 
             for (int i = 0; i < _ownedSprites.Count; i++)
@@ -790,6 +924,8 @@ namespace ContentPatcherMod
         {
             ReleaseGraphicsAndRestore();
             _rulesByTexName.Clear();
+            _totalRuleCount = 0;
+            _lastBattleContext = BattleRuntimeContext.Inactive;
             _hasEnteredBattle = false;
             _nextPoolScanTicks = 0;
             _nextRootEffectScanTicks = 0;

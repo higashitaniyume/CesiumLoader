@@ -61,7 +61,7 @@ namespace ContentPatcherMod
             _log = log;
         }
 
-        public void Install(IList<PlannedPatch> plan, bool debugLogging = false)
+        public void Install(IList<PlannedPatch> plan, bool debugLogging = false, ICollection<string> excludedKeys = null)
         {
             Dispose();
             _debugLogging = debugLogging;
@@ -70,6 +70,7 @@ namespace ContentPatcherMod
             {
                 var p = plan[i];
                 if (!TryResolveTextureTarget(p.Target, out string assetKey)) continue;
+                if (excludedKeys != null && excludedKeys.Contains(assetKey)) continue;
 
                 if (string.Equals(p.Action, "Load", StringComparison.OrdinalIgnoreCase))
                 {

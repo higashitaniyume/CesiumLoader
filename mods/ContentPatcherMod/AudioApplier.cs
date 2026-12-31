@@ -25,22 +25,25 @@ namespace ContentPatcherMod
             public bool Loop;
             public object Clip;
             public bool MuteOnly;
+            public Dictionary<string, string> RuntimeWhen;
+            public AudioReplacementRule RegisteredRule;
         }
 
-        private readonly Dictionary<int, AudioBinding> _byConfigId = new Dictionary<int, AudioBinding>();
-        private readonly Dictionary<string, AudioBinding> _byName = new Dictionary<string, AudioBinding>(StringComparer.OrdinalIgnoreCase);
-        private readonly Dictionary<uint, AudioBinding> _byWwiseHash = new Dictionary<uint, AudioBinding>();
-        private readonly List<int> _registeredConfigIds = new List<int>();
-        private readonly List<string> _registeredEventNames = new List<string>();
+        private readonly Dictionary<int, List<AudioBinding>> _byConfigId = new Dictionary<int, List<AudioBinding>>();
+        private readonly Dictionary<string, List<AudioBinding>> _byName = new Dictionary<string, List<AudioBinding>>(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<uint, List<AudioBinding>> _byWwiseHash = new Dictionary<uint, List<AudioBinding>>();
+        private readonly List<AudioReplacementRule> _registeredRules = new List<AudioReplacementRule>();
         private readonly Dictionary<string, object> _clipCache = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);
         private readonly ModLogger _log;
+        private readonly Func<BattleRuntimeContext> _battleContextProvider;
         private IDisposable _gatewaySub;
         private readonly PackBgmPlayer _bgm;
+        private int _ruleCount;
 
-
-        public AudioApplier(ModLogger log)
+        public AudioApplier(ModLogger log, Func<BattleRuntimeContext> battleContextProvider = null)
         {
             _log = log;
+            _battleContextProvider = battleContextProvider;
             _bgm = new PackBgmPlayer(log, _clipCache);
         }
 
@@ -61,7 +64,7 @@ namespace ContentPatcherMod
                 var channel = ParseChannel(p.Entry.Channel);
                 object clip = null;
                 string physicalPath = null;
-                bool mute = string.IsNullOrEmpty(p.FromFile);
+                bool mute = (p.Entry != null && p.Entry.Mute) || string.IsNullOrEmpty(p.FromFile);
                 if (!mute)
                 {
                     physicalPath = p.Pack.Source.TryGetPhysicalPath(p.FromFile);
@@ -104,55 +107,85 @@ namespace ContentPatcherMod
                     Volume = volume,
                     Loop = p.Entry.Loop,
                     Clip = clip,
-                    MuteOnly = mute
+                    MuteOnly = mute,
+                    RuntimeWhen = p.RuntimeWhen
                 };
 
                 if (int.TryParse(key, NumberStyles.Integer, CultureInfo.InvariantCulture, out int cfgId) && cfgId > 0)
                 {
                     binding.ConfigId = cfgId;
-                    _byConfigId[cfgId] = binding;
+                    AddBinding(_byConfigId, cfgId, binding);
                 }
                 else
                 {
                     binding.EventName = key;
-                    _byName[key] = binding;
+                    AddBinding(_byName, key, binding);
                     uint hash = AssetGateway.ComputeWwiseEventHash(key);
-                    if (hash != 0u) _byWwiseHash[hash] = binding;
+                    if (hash != 0u) AddBinding(_byWwiseHash, hash, binding);
                 }
+
+                // 注册到 SDK AudioService（覆盖 FairyGUI Stage.playSoundCallback 与 BGM）
+                AudioReplacementRule rule = binding.ConfigId > 0
+                    ? (binding.MuteOnly
+                        ? AudioReplacementRule.Mute(binding.ConfigId)
+                        : AudioReplacementRule.ForConfigId(binding.ConfigId, binding.Clip, binding.Volume, binding.Channel))
+                    : (binding.MuteOnly
+                        ? AudioReplacementRule.MuteByName(binding.EventName)
+                        : AudioReplacementRule.ForEventName(binding.EventName, binding.Clip, binding.Volume, binding.Channel));
+                rule.Loop = binding.Loop;
+                if (binding.RuntimeWhen != null && binding.RuntimeWhen.Count > 0)
+                {
+                    var capturedWhen = binding.RuntimeWhen;
+                    rule.Condition = _ => MatchesRuntimeCondition(capturedWhen);
+                }
+                binding.RegisteredRule = rule;
+                _registeredRules.Add(rule);
+                _ruleCount++;
             }
 
-            if (_byConfigId.Count == 0 && _byName.Count == 0) return;
+            if (_ruleCount == 0) return;
 
             _bgm.Start();
 
-            // 注册到 SDK AudioService（覆盖 UI 音效与 BGM）
-            foreach (var kv in _byConfigId)
-            {
-                var rule = kv.Value.MuteOnly
-                    ? AudioReplacementRule.Mute(kv.Key)
-                    : AudioReplacementRule.ForConfigId(kv.Key, kv.Value.Clip, kv.Value.Volume, kv.Value.Channel);
-                rule.Loop = kv.Value.Loop;
-                AudioService.RegisterReplacement(rule);
-                _registeredConfigIds.Add(kv.Key);
-            }
-            foreach (var kv in _byName)
-            {
-                var rule = kv.Value.MuteOnly
-                    ? AudioReplacementRule.MuteByName(kv.Key)
-                    : AudioReplacementRule.ForEventName(kv.Key, kv.Value.Clip, kv.Value.Volume, kv.Value.Channel);
-                rule.Loop = kv.Value.Loop;
-                AudioService.RegisterReplacement(rule);
-                _registeredEventNames.Add(kv.Key);
-            }
-
+            for (int i = 0; i < _registeredRules.Count; i++)
+                AudioService.RegisterReplacement(_registeredRules[i]);
         }
 
         public void AttachGateway()
         {
-            if (_gatewaySub != null || (_byConfigId.Count == 0 && _byName.Count == 0)) return;
+            if (_gatewaySub != null || _ruleCount == 0) return;
             // 挂载 AssetGateway 拦截游戏直接调用 AudioManager.SendEvent / AkSoundEngine.PostEvent 的语音与技能音
             _gatewaySub = AssetGateway.AddAudioEventInterceptor(OnAudioGatewayEvent);
-            _log.Info($"AudioApplier 就绪: {_byConfigId.Count + _byName.Count} 条音频规则");
+            _log.Info($"AudioApplier 就绪: {_ruleCount} 条音频规则");
+        }
+
+        private static void AddBinding<TKey>(Dictionary<TKey, List<AudioBinding>> map, TKey key, AudioBinding binding)
+        {
+            if (!map.TryGetValue(key, out var list))
+            {
+                list = new List<AudioBinding>();
+                map[key] = list;
+            }
+            list.Add(binding);
+        }
+
+        private bool MatchesRuntimeCondition(Dictionary<string, string> runtimeWhen)
+        {
+            if (runtimeWhen == null || runtimeWhen.Count == 0) return true;
+            var battle = _battleContextProvider != null ? _battleContextProvider() : BattleRuntimeContext.Inactive;
+            return RuntimeConditionLogic.MatchesBattleContext(runtimeWhen, battle);
+        }
+
+        private AudioBinding FindMatchingBinding<TKey>(Dictionary<TKey, List<AudioBinding>> map, TKey key)
+        {
+            if (!map.TryGetValue(key, out var list) || list == null || list.Count == 0) return null;
+            for (int i = list.Count - 1; i >= 0; i--)
+            {
+                var candidate = list[i];
+                if (MatchesRuntimeCondition(candidate.RuntimeWhen))
+                    return candidate;
+            }
+            return null;
         }
 
         private Dictionary<string, string> ResolveStateFileMap(PlannedPatch p, string basePhysicalPath)
@@ -221,14 +254,14 @@ namespace ContentPatcherMod
                 return false;
 
             AudioBinding binding = null;
-            if (ctx.ConfigId > 0) _byConfigId.TryGetValue(ctx.ConfigId, out binding);
+            if (ctx.ConfigId > 0) binding = FindMatchingBinding(_byConfigId, ctx.ConfigId);
             if (binding == null && ctx.ConfigId > 0)
             {
                 if (StaticConfigure.Audio?.EventDict != null && StaticConfigure.Audio.EventDict.TryGetValue(ctx.ConfigId, out var ev) && !string.IsNullOrEmpty(ev.EventName))
-                    _byName.TryGetValue(ev.EventName, out binding);
+                    binding = FindMatchingBinding(_byName, ev.EventName);
             }
             if (binding == null && ctx.WwiseEventId != 0u)
-                _byWwiseHash.TryGetValue(ctx.WwiseEventId, out binding);
+                binding = FindMatchingBinding(_byWwiseHash, ctx.WwiseEventId);
             if (binding == null) return false;
 
             if (!binding.MuteOnly && binding.Clip != null)
@@ -247,7 +280,7 @@ namespace ContentPatcherMod
 
         public void Dispose()
         {
-            if (ModHost.IsQuitting && (_registeredConfigIds.Count > 0 || _registeredEventNames.Count > 0) &&
+            if (ModHost.IsQuitting && _registeredRules.Count > 0 &&
                 AudioService.IsBgmOverrideActive && !AudioService.IsBgmMuteOnly && AudioService.IsBgmPlaying)
             {
                 AudioService.StopBgm(0f);
@@ -255,12 +288,10 @@ namespace ContentPatcherMod
             _bgm.Dispose();
             _gatewaySub?.Dispose();
             _gatewaySub = null;
-            for (int i = 0; i < _registeredConfigIds.Count; i++)
-                AudioService.UnregisterReplacement(_registeredConfigIds[i]);
-            _registeredConfigIds.Clear();
-            for (int i = 0; i < _registeredEventNames.Count; i++)
-                AudioService.UnregisterReplacement(_registeredEventNames[i]);
-            _registeredEventNames.Clear();
+            for (int i = 0; i < _registeredRules.Count; i++)
+                AudioService.UnregisterReplacement(_registeredRules[i]);
+            _registeredRules.Clear();
+            _ruleCount = 0;
             _byConfigId.Clear();
             _byName.Clear();
             _byWwiseHash.Clear();
