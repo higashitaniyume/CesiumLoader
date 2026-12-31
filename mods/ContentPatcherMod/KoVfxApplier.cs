@@ -71,6 +71,15 @@ namespace ContentPatcherMod
         private long _lastAtkId;
         private long _lastDefId;
         private bool _firedThisBattle;
+        private bool _sawNonDefenderDeadProcess;
+        private bool _hasCachedPositions;
+        private Vector3 _cachedVictimPos;
+        private Vector3 _cachedAttackerPos;
+        private bool _hideKillVfxActive;
+        private readonly Dictionary<int, KeyValuePair<Renderer, bool>> _hiddenKillVfxRenderers = new Dictionary<int, KeyValuePair<Renderer, bool>>();
+        private readonly List<Renderer> _killVfxScratch = new List<Renderer>(16);
+        private const int DefaultStageLayer = 6;
+        private const float MaxArenaCoordX = 12f;
 
         public KoVfxApplier(ModLogger log, Func<BattleRuntimeContext> battleContextProvider)
         {
@@ -142,9 +151,13 @@ namespace ContentPatcherMod
 
         public void OnSceneChanged(bool unloaded)
         {
+            RestoreKillVfxRenderers();
             ClearActiveInstances();
             _directorWasActive = false;
             _firedThisBattle = false;
+            _sawNonDefenderDeadProcess = false;
+            _hasCachedPositions = false;
+            _hideKillVfxActive = false;
             if (unloaded)
                 ReleaseGraphics();
         }
@@ -156,8 +169,13 @@ namespace ContentPatcherMod
             bool directorActive = BattleContextTracker.TryGetActiveBattleDirector(out var director);
             if (!directorActive)
             {
+                if (_hideKillVfxActive || _hiddenKillVfxRenderers.Count > 0)
+                    RestoreKillVfxRenderers();
                 _directorWasActive = false;
                 _firedThisBattle = false;
+                _sawNonDefenderDeadProcess = false;
+                _hasCachedPositions = false;
+                _hideKillVfxActive = false;
                 _lastAtkId = 0;
                 _lastDefId = 0;
                 if (_active.Count > 0)
@@ -169,20 +187,52 @@ namespace ContentPatcherMod
             long defId = director.defendeId;
             if (!_directorWasActive || atkId != _lastAtkId || defId != _lastDefId)
             {
+                RestoreKillVfxRenderers();
                 _directorWasActive = true;
                 _lastAtkId = atkId;
                 _lastDefId = defId;
                 _firedThisBattle = false;
+                _sawNonDefenderDeadProcess = false;
+                _hasCachedPositions = false;
+                _hideKillVfxActive = false;
             }
 
-            if (!_firedThisBattle && BattleContextTracker.IsInDefenderDeadProcess(director))
+            bool inDead = BattleContextTracker.IsInDefenderDeadProcess(director);
+            if (!inDead)
+            {
+                _sawNonDefenderDeadProcess = true;
+                // 持续在场内站位阶段缓存快照，避免进入 DefenderDead 当帧敌方已被击飞至场外
+                if (SpriteSequenceLoader.IsUnityObjectAlive(director.victim) && SpriteSequenceLoader.IsUnityObjectAlive(director.attacker))
+                {
+                    Vector3 vp = GetPositionSafe(director.victim);
+                    Vector3 ap = GetPositionSafe(director.attacker);
+                    if (IsFiniteArenaCoord(vp) && IsFiniteArenaCoord(ap)
+                        && Math.Abs(vp.x) < MaxArenaCoordX && Math.Abs(ap.x) < MaxArenaCoordX)
+                    {
+                        _cachedVictimPos = vp;
+                        _cachedAttackerPos = ap;
+                        _hasCachedPositions = true;
+                    }
+                }
+            }
+            else if (!_firedThisBattle && _sawNonDefenderDeadProcess)
             {
                 _firedThisBattle = true;
                 var battle = _battleContextProvider != null ? _battleContextProvider() : BattleRuntimeContext.Inactive;
                 var rule = SelectRule(battle);
                 if (rule != null)
+                {
                     SpawnKoInstance(rule, director);
+                    if (rule.Elements != null && rule.Elements.Count > 0)
+                    {
+                        _hideKillVfxActive = true;
+                        HideKillVfxRenderers(director.BattleEffect);
+                    }
+                }
             }
+
+            if (_hideKillVfxActive)
+                HideKillVfxRenderers(director.BattleEffect);
 
             if (_active.Count > 0)
                 StepActiveInstances();
@@ -212,14 +262,23 @@ namespace ContentPatcherMod
 
         private void SpawnKoInstance(KoRule rule, BattleShowDirector director)
         {
-            // 仅只读读取敌方位置快照，绝对不修改敌方 BattleActor 的 Transform / Scale
+            // 仅只读读取敌方位置快照，绝对不修改敌方 BattleActor 的 Transform / Scale；优先使用击飞前的场内站位缓存
             Vector3 victimPos = Vector3.zero;
             Vector3 attackerPos = Vector3.zero;
-            if (SpriteSequenceLoader.IsUnityObjectAlive(director.victim))
-                victimPos = GetPositionSafe(director.victim);
-            if (SpriteSequenceLoader.IsUnityObjectAlive(director.attacker))
-                attackerPos = GetPositionSafe(director.attacker);
+            if (_hasCachedPositions)
+            {
+                victimPos = _cachedVictimPos;
+                attackerPos = _cachedAttackerPos;
+            }
+            else
+            {
+                if (SpriteSequenceLoader.IsUnityObjectAlive(director.victim))
+                    victimPos = GetPositionSafe(director.victim);
+                if (SpriteSequenceLoader.IsUnityObjectAlive(director.attacker))
+                    attackerPos = GetPositionSafe(director.attacker);
+            }
 
+            int stageLayer = ResolveStageLayerSafe(director);
             float dir = AnimHitCueLogic.ResolveKnockbackDirection(victimPos.x, attackerPos.x);
             double totalDur = 0.0;
 
@@ -236,7 +295,7 @@ namespace ContentPatcherMod
 
             if (rule.Elements != null && rule.Elements.Count > 0)
             {
-                EnsureRoot();
+                EnsureRoot(stageLayer);
                 for (int i = 0; i < rule.Elements.Count; i++)
                 {
                     var el = rule.Elements[i];
@@ -246,7 +305,7 @@ namespace ContentPatcherMod
                     Sprite sp = ResolveElementSprite(rule.Patch, el);
                     if (!SpriteSequenceLoader.IsUnityObjectAlive(sp)) continue;
 
-                    var go = CreateChildObjectRaw(_rootGo, "KoElem_" + el.Kind + "_" + i);
+                    var go = CreateChildObjectRaw(_rootGo, "KoElem_" + el.Kind + "_" + i, stageLayer);
                     var sr = AddSpriteRendererRaw(go);
                     SetSpriteInitRaw(sr, sp, el.SortingOrder);
                     SetGameObjectActiveRaw(go, false);
@@ -258,7 +317,7 @@ namespace ContentPatcherMod
                         node.TrailRenderers = new SpriteRenderer[el.TrailCount];
                         for (int j = 0; j < el.TrailCount; j++)
                         {
-                            var tgo = CreateChildObjectRaw(_rootGo, "KoTrail_" + i + "_" + j);
+                            var tgo = CreateChildObjectRaw(_rootGo, "KoTrail_" + i + "_" + j, stageLayer);
                             var tsr = AddSpriteRendererRaw(tgo);
                             SetSpriteInitRaw(tsr, sp, el.SortingOrder - 1 - j);
                             SetGameObjectActiveRaw(tgo, false);
@@ -468,10 +527,54 @@ namespace ContentPatcherMod
             catch { }
         }
 
-        private void EnsureRoot()
+        private void HideKillVfxRenderers(Core.Unit.BattleEffectManager effectMgr)
         {
-            if (SpriteSequenceLoader.IsUnityObjectAlive(_rootGo)) return;
-            _rootGo = CreateRootRaw("CesiumKoVfxRoot");
+            if (!SpriteSequenceLoader.IsUnityObjectAlive(effectMgr)) return;
+            var root = effectMgr.KillVFXRoot;
+            if (!SpriteSequenceLoader.IsUnityObjectAlive(root)) return;
+
+            _killVfxScratch.Clear();
+            GetChildRenderersSafe(root, _killVfxScratch);
+            for (int i = 0; i < _killVfxScratch.Count; i++)
+            {
+                var r = _killVfxScratch[i];
+                if (!SpriteSequenceLoader.IsUnityObjectAlive(r)) continue;
+                int id = GetInstanceIdSafe(r);
+                if (id == 0) continue;
+                if (!_hiddenKillVfxRenderers.ContainsKey(id))
+                    _hiddenKillVfxRenderers[id] = new KeyValuePair<Renderer, bool>(r, GetRendererEnabledSafe(r));
+                if (GetRendererEnabledSafe(r))
+                    SetRendererEnabledSafe(r, false);
+            }
+        }
+
+        private void RestoreKillVfxRenderers()
+        {
+            foreach (var kv in _hiddenKillVfxRenderers)
+            {
+                var r = kv.Value.Key;
+                if (SpriteSequenceLoader.IsUnityObjectAlive(r))
+                    SetRendererEnabledSafe(r, kv.Value.Value);
+            }
+            _hiddenKillVfxRenderers.Clear();
+            _hideKillVfxActive = false;
+        }
+
+        private static bool IsFiniteArenaCoord(Vector3 p)
+        {
+            return !float.IsNaN(p.x) && !float.IsInfinity(p.x)
+                && !float.IsNaN(p.y) && !float.IsInfinity(p.y)
+                && !float.IsNaN(p.z) && !float.IsInfinity(p.z);
+        }
+
+        private void EnsureRoot(int stageLayer)
+        {
+            if (SpriteSequenceLoader.IsUnityObjectAlive(_rootGo))
+            {
+                SetGameObjectLayerSafe(_rootGo, stageLayer);
+                return;
+            }
+            _rootGo = CreateRootRaw("CesiumKoVfxRoot", stageLayer);
         }
 
         private static void DestroyKoInstance(ActiveKoInstance inst)
@@ -515,6 +618,7 @@ namespace ContentPatcherMod
 
         public void Dispose()
         {
+            RestoreKillVfxRenderers();
             ClearActiveInstances();
             ReleaseGraphics();
             _sfxCache.Clear();
@@ -522,6 +626,8 @@ namespace ContentPatcherMod
             _rules.Clear();
             _directorWasActive = false;
             _firedThisBattle = false;
+            _sawNonDefenderDeadProcess = false;
+            _hasCachedPositions = false;
         }
 
         private static double GetWallSeconds() => DateTime.UtcNow.Ticks / (double)TimeSpan.TicksPerSecond;
@@ -593,18 +699,84 @@ namespace ContentPatcherMod
         [MethodImpl(MethodImplOptions.NoInlining)]
         private static int GetInstanceIdRaw(UnityEngine.Object obj) => obj.GetInstanceID();
 
+        private static int ResolveStageLayerSafe(BattleShowDirector director)
+        {
+            try
+            {
+                var cam = director?.PKCamera?.PKMainCamera;
+                if (!SpriteSequenceLoader.IsUnityObjectAlive(cam)) return DefaultStageLayer;
+                return ResolveStageLayerRaw(cam);
+            }
+            catch { return DefaultStageLayer; }
+        }
+
+        private static void SetGameObjectLayerSafe(GameObject go, int layer)
+        {
+            if (!SpriteSequenceLoader.IsUnityObjectAlive(go)) return;
+            try { SetGameObjectLayerRaw(go, layer); }
+            catch { }
+        }
+
+        private static void GetChildRenderersSafe(Transform root, List<Renderer> output)
+        {
+            try { GetChildRenderersRaw(root, output); }
+            catch { }
+        }
+
+        private static bool GetRendererEnabledSafe(Renderer r)
+        {
+            try { return GetRendererEnabledRaw(r); }
+            catch { return false; }
+        }
+
+        private static void SetRendererEnabledSafe(Renderer r, bool enabled)
+        {
+            try { SetRendererEnabledRaw(r, enabled); }
+            catch { }
+        }
+
         [MethodImpl(MethodImplOptions.NoInlining)]
-        private static GameObject CreateRootRaw(string name)
+        private static int ResolveStageLayerRaw(Camera cam) =>
+            BattleStageLogic.ResolveLayerFromMask(cam.cullingMask, DefaultStageLayer);
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static void SetGameObjectLayerRaw(GameObject go, int layer)
+        {
+            if (go.layer != layer) go.layer = layer;
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static void GetChildRenderersRaw(Transform root, List<Renderer> output)
+        {
+            var comps = root.GetComponentsInChildren(typeof(Renderer), true);
+            if (comps == null) return;
+            for (int i = 0; i < comps.Length; i++)
+            {
+                if (comps[i] is Renderer r)
+                    output.Add(r);
+            }
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static bool GetRendererEnabledRaw(Renderer r) => r.enabled;
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static void SetRendererEnabledRaw(Renderer r, bool enabled) => r.enabled = enabled;
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static GameObject CreateRootRaw(string name, int layer)
         {
             var go = new GameObject(name);
+            go.layer = layer;
             UnityEngine.Object.DontDestroyOnLoad(go);
             return go;
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]
-        private static GameObject CreateChildObjectRaw(GameObject parent, string name)
+        private static GameObject CreateChildObjectRaw(GameObject parent, string name, int layer)
         {
             var go = new GameObject(name);
+            go.layer = layer;
             if (parent != null) go.transform.SetParent(parent.transform, false);
             return go;
         }

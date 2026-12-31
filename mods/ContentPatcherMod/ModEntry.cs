@@ -12,11 +12,11 @@ using UnityEngine.SceneManagement;
 
 [assembly: ModManifest(
     "Content Patcher",
-    "1.8.0",
+    "1.8.1",
     "CesiumLoader",
     "通用声明式资源补丁引擎：读取内容包目录，统一覆盖 2D 贴图/动态立绘、3D 出生格/动态战斗舞台/特效图集与粒子、配表文本、条件静音与音频、人物动作与棋盘触发、斩杀 KO 特效及 .usm 视频",
     Permissions = ModPermission.ReadGameState | ModPermission.UI | ModPermission.ModifyGameState | ModPermission.FileWrite,
-    SdkVersion = "5.1.0",
+    SdkVersion = "5.1.1",
     Platforms = ModPlatform.Windows | ModPlatform.Android)]
 
 namespace ContentPatcherMod
@@ -24,7 +24,7 @@ namespace ContentPatcherMod
     public sealed class ModEntry : ModBase
     {
         public override string Name => "Content Patcher";
-        public override string Version => "1.8.0";
+        public override string Version => "1.8.1";
 
         private readonly BattleContextTracker _battleContext = new BattleContextTracker();
         private TextureApplier _textures;

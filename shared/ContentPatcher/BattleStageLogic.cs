@@ -69,6 +69,48 @@ namespace CesiumLoader.ContentPatcher
             return !string.IsNullOrWhiteSpace(path)
                 && path.Trim().EndsWith(".usm", StringComparison.OrdinalIgnoreCase);
         }
+
+        /// <summary>
+        /// 从相机 cullingMask 解析渲染层索引（如 PKCamera cullingMask=64 → Layer 6）。
+        /// 若掩码为 0 则回退 fallbackLayer；若掩码包含 fallbackLayer 则优先使用它，否则取最低置位层。
+        /// </summary>
+        public static int ResolveLayerFromMask(int cullingMask, int fallbackLayer = 6)
+        {
+            int safeFallback = fallbackLayer >= 0 && fallbackLayer < 32 ? fallbackLayer : 0;
+            if (cullingMask == 0) return safeFallback;
+            if ((cullingMask & (1 << safeFallback)) != 0) return safeFallback;
+            for (int bit = 0; bit < 32; bit++)
+            {
+                if ((cullingMask & (1 << bit)) != 0) return bit;
+            }
+            return safeFallback;
+        }
+
+        /// <summary>计算指定深度处的相机视口世界宽高，同时兼容正交相机与透视相机。</summary>
+        public static void ComputeCameraViewportSize(
+            bool orthographic,
+            float orthographicSize,
+            float fieldOfViewDeg,
+            float distance,
+            float aspect,
+            out float worldW,
+            out float worldH)
+        {
+            float safeAspect = aspect > 0.001f && !float.IsNaN(aspect) && !float.IsInfinity(aspect)
+                ? aspect
+                : (16f / 9f);
+            if (orthographic)
+            {
+                worldH = Math.Max(0.001f, orthographicSize * 2f);
+            }
+            else
+            {
+                float safeDist = Math.Max(0.1f, Math.Abs(distance));
+                float clampedFov = fieldOfViewDeg > 1f && fieldOfViewDeg < 179f ? fieldOfViewDeg : 60f;
+                worldH = 2f * safeDist * (float)Math.Tan(clampedFov * 0.5 * (Math.PI / 180.0));
+            }
+            worldW = worldH * safeAspect;
+        }
     }
 
     /// <summary>VfxAnim:&lt;PrefabName&gt;[/&lt;ChildName&gt;] 的纯逻辑解析与归一化工具。</summary>
@@ -126,6 +168,59 @@ namespace CesiumLoader.ContentPatcher
             if (key.Length == 0) return false;
             assetKey = key;
             return true;
+        }
+
+        /// <summary>仅读取 PNG 文件头 IHDR（前 24 字节）提取原始像素宽高，无需整图解码。</summary>
+        public static bool TryReadPngDimensions(byte[] data, out int width, out int height)
+        {
+            width = 0;
+            height = 0;
+            if (data == null || data.Length < 24) return false;
+            // PNG signature: 89 50 4E 47 0D 0A 1A 0A
+            if (data[0] != 0x89 || data[1] != 0x50 || data[2] != 0x4E || data[3] != 0x47
+                || data[4] != 0x0D || data[5] != 0x0A || data[6] != 0x1A || data[7] != 0x0A)
+                return false;
+            // IHDR chunk type at offset 12..15
+            if (data[12] != 0x49 || data[13] != 0x48 || data[14] != 0x44 || data[15] != 0x52)
+                return false;
+
+            uint w = ((uint)data[16] << 24) | ((uint)data[17] << 16) | ((uint)data[18] << 8) | data[19];
+            uint h = ((uint)data[20] << 24) | ((uint)data[21] << 16) | ((uint)data[22] << 8) | data[23];
+            if (w == 0 || h == 0 || w > int.MaxValue || h > int.MaxValue) return false;
+
+            width = (int)w;
+            height = (int)h;
+            return true;
+        }
+
+        /// <summary>
+        /// 计算动态 UI 贴图在 FairyGUI NTexture 中的逻辑显示尺寸：
+        /// 显式 Scale != 1 优先按 Scale 放大；否则若存在同 Key 静态 PNG 则继承其尺寸；否则使用原帧像素尺寸。
+        /// </summary>
+        public static void ComputeLogicalDisplaySize(
+            int frameW,
+            int frameH,
+            float scale,
+            int inheritedW,
+            int inheritedH,
+            out float dispW,
+            out float dispH)
+        {
+            if (scale > 0f && Math.Abs(scale - 1f) > 0.0001f)
+            {
+                dispW = frameW * scale;
+                dispH = frameH * scale;
+            }
+            else if (inheritedW > 0 && inheritedH > 0)
+            {
+                dispW = inheritedW;
+                dispH = inheritedH;
+            }
+            else
+            {
+                dispW = frameW;
+                dispH = frameH;
+            }
         }
     }
 }

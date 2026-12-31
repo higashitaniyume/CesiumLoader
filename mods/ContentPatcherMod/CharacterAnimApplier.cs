@@ -802,17 +802,6 @@ namespace ContentPatcherMod
                             _firedBattleEntered = false;
                             _battleSerial++;
                         }
-                        if (_hasPhaseTriggers && !_firedBattleEntered && (dirAtk != 0 || dirDef != 0))
-                        {
-                            _firedBattleEntered = true;
-                            _pendingTriggers.Enqueue(new PendingBattleTrigger
-                            {
-                                Phase = BattleAnimTriggerPhase.BattleEntered,
-                                SourcePlayerId = dirAtk,
-                                Dice = -1,
-                                BattleSerial = _battleSerial
-                            });
-                        }
                     }
                 }
 
@@ -832,9 +821,29 @@ namespace ContentPatcherMod
                     }
                 }
 
-                TrackBattleActor(director.attacker, BattleAnimRole.Attacker);
-                TrackBattleActor(director.victim, BattleAnimRole.Defender);
-                TrackBattleActor(director.ChainAttacker, BattleAnimRole.Auto);
+                // 先追踪战斗角色，确保 BattleEntered 入队前已有活跃战斗角色可消费，避免首帧尚未激活时丢弃机会。
+                bool trackedAny = false;
+                trackedAny |= TrackBattleActor(director.attacker, BattleAnimRole.Attacker);
+                trackedAny |= TrackBattleActor(director.victim, BattleAnimRole.Defender);
+                trackedAny |= TrackBattleActor(director.ChainAttacker, BattleAnimRole.Auto);
+
+                if (_hasPhaseTriggers && !_firedBattleEntered && trackedAny && (dirAtk != 0 || dirDef != 0))
+                {
+                    lock (_battleTriggerLock)
+                    {
+                        if (!_firedBattleEntered)
+                        {
+                            _firedBattleEntered = true;
+                            _pendingTriggers.Enqueue(new PendingBattleTrigger
+                            {
+                                Phase = BattleAnimTriggerPhase.BattleEntered,
+                                SourcePlayerId = dirAtk,
+                                Dice = -1,
+                                BattleSerial = _battleSerial
+                            });
+                        }
+                    }
+                }
             }
             catch { }
         }
@@ -1038,21 +1047,43 @@ namespace ContentPatcherMod
 
         private void OnBattlePhaseChanged(Battle b, BattlePhase phase)
         {
-            if (phase != BattlePhase.AttackerRolled) return;
-            int dice = GameEvents.AttackerPoint;
-            long atkId = b?.Attacker?.PlayerId ?? 0;
-            lock (_battleTriggerLock)
+            if (phase == BattlePhase.AttackerRolled)
             {
-                if (_firedAttackerRolled) return;
-                if (atkId != 0 && _activeAttackerId != 0 && atkId != _activeAttackerId) return;
-                _firedAttackerRolled = true;
-                _pendingTriggers.Enqueue(new PendingBattleTrigger
+                int dice = GameEvents.AttackerPoint;
+                long atkId = b?.Attacker?.PlayerId ?? 0;
+                lock (_battleTriggerLock)
                 {
-                    Phase = BattleAnimTriggerPhase.AttackerRolled,
-                    SourcePlayerId = atkId,
-                    Dice = dice,
-                    BattleSerial = _battleSerial
-                });
+                    if (_firedAttackerRolled) return;
+                    if (atkId != 0 && _activeAttackerId != 0 && atkId != _activeAttackerId) return;
+                    _firedAttackerRolled = true;
+                    _pendingTriggers.Enqueue(new PendingBattleTrigger
+                    {
+                        Phase = BattleAnimTriggerPhase.AttackerRolled,
+                        SourcePlayerId = atkId,
+                        Dice = dice,
+                        BattleSerial = _battleSerial
+                    });
+                }
+                return;
+            }
+
+            // 部分 PVE 怪物战斗跳过 BattleChoiceS2C 直接下发 BattleS2C(IsEnd = true)，在此兜底补发守方选择阶段。
+            if (phase == BattlePhase.Ended && b?.Defender != null)
+            {
+                long defId = b.Defender.PlayerId;
+                lock (_battleTriggerLock)
+                {
+                    if (_firedDefenderChoice) return;
+                    if (defId != 0 && _activeDefenderId != 0 && defId != _activeDefenderId) return;
+                    _firedDefenderChoice = true;
+                    _pendingTriggers.Enqueue(new PendingBattleTrigger
+                    {
+                        Phase = b.Defender.Dodge ? BattleAnimTriggerPhase.DefenderDodge : BattleAnimTriggerPhase.DefenderDefend,
+                        SourcePlayerId = defId,
+                        Dice = b.Defender.Point,
+                        BattleSerial = _battleSerial
+                    });
+                }
             }
         }
 
@@ -1164,18 +1195,18 @@ namespace ContentPatcherMod
             }
         }
 
-        private void TrackBattleActor(BattleActor battle, BattleAnimRole campRole)
+        private bool TrackBattleActor(BattleActor battle, BattleAnimRole campRole)
         {
-            if (!IsUnityObjectAlive(battle) || !IsUnityObjectAlive(battle.actorRenderer)) return;
-            if (!IsGameObjectActiveSafe(battle.gameObject)) return;
+            if (!IsUnityObjectAlive(battle) || !IsUnityObjectAlive(battle.actorRenderer)) return false;
+            if (!IsGameObjectActiveSafe(battle.gameObject)) return false;
 
             var data = BattleActorPlayerDataField?.GetValue(battle) as BattlePlayerData;
             var player = data?.player;
-            if (player?.Hero == null || player.standingPainting == null) return;
+            if (player?.Hero == null || player.standingPainting == null) return false;
 
             var bundle = FindBundle(player.Hero.HeroId, player.standingPainting.ItemID);
             var renderer = GetSpriteRendererSafe(battle.actorRenderer);
-            if (!IsUnityObjectAlive(renderer)) return;
+            if (!IsUnityObjectAlive(renderer)) return false;
 
             int id = GetInstanceIdSafe(renderer);
             if (bundle == null)
@@ -1185,7 +1216,7 @@ namespace ContentPatcherMod
                     RestoreActor(existing);
                     RemoveActorById(id);
                 }
-                return;
+                return false;
             }
 
             var actor = RegisterOrUpdateActor(id, battle, renderer, bundle, isBattleActor: true, isUiActor: false, prewarmBundle: true);
@@ -1198,7 +1229,9 @@ namespace ContentPatcherMod
                     if (actor.PhaseOverrideClip != null)
                         ClearPhaseOverride(actor);
                 }
+                return true;
             }
+            return false;
         }
 
         private bool SyncMapActors()

@@ -316,6 +316,7 @@ namespace ContentPatcherMod
         private void ScanBattleActorEffects(BattleActor actor)
         {
             if (!IsUnityObjectAlive(actor)) return;
+            ScanGameObjectTree(GetGameObjectSafe(actor));
             if (IsUnityObjectAlive(actor.effectParent))
                 ScanGameObjectTree(GetGameObjectSafe(actor.effectParent));
         }
@@ -688,7 +689,8 @@ namespace ContentPatcherMod
                 if (HasComponentInParentSafe<CharacterAnimator>(go)) return true;
 
                 var battleActor = GetComponentInParentSafe<BattleActor>(go);
-                if (IsUnityObjectAlive(battleActor) && ReferenceEquals(go, battleActor.actorRenderer))
+                if (IsUnityObjectAlive(battleActor) && IsUnityObjectAlive(battleActor.actorRenderer)
+                    && (ReferenceEquals(go, battleActor.actorRenderer) || IsChildOfSafe(go, battleActor.actorRenderer)))
                     return true;
 
                 return false;
@@ -1016,9 +1018,22 @@ namespace ContentPatcherMod
             catch { }
         }
 
+        private static void ScanGameEffectsCopy(UnityEngine.Object[] raw, List<GameEffect> outList)
+        {
+            for (int i = 0; i < raw.Length; i++)
+                if (raw[i] is GameEffect ge) outList.Add(ge);
+        }
+
         private static GameEffect[] FindActiveGameEffectsSafe()
         {
-            try { return FindActiveGameEffectsRaw(); }
+            try
+            {
+                var raw = FindActiveGameEffectsRaw();
+                if (raw == null || raw.Length == 0) return null;
+                var list = new List<GameEffect>(raw.Length);
+                ScanGameEffectsCopy(raw, list);
+                return list.ToArray();
+            }
             catch { return null; }
         }
 
@@ -1112,6 +1127,12 @@ namespace ContentPatcherMod
             catch { return null; }
         }
 
+        private static bool IsChildOfSafe(GameObject go, GameObject parent)
+        {
+            try { return IsChildOfRaw(go, parent); }
+            catch { return false; }
+        }
+
         [MethodImpl(MethodImplOptions.NoInlining)]
         private static bool IsUnityObjectAliveRaw(UnityEngine.Object obj) => obj != null;
 
@@ -1149,16 +1170,40 @@ namespace ContentPatcherMod
         private static void SetPropertyBlockIndexedRaw(Renderer r, MaterialPropertyBlock mpb, int index) => r.SetPropertyBlock(mpb, index);
 
         [MethodImpl(MethodImplOptions.NoInlining)]
-        private static void GetComponentsInChildrenRenderersRaw(GameObject root, List<Renderer> output) => root.GetComponentsInChildren(false, output);
+        private static void GetComponentsInChildrenRenderersRaw(GameObject root, List<Renderer> output)
+        {
+            var comps = root.GetComponentsInChildren(typeof(Renderer), false);
+            if (comps == null) return;
+            for (int i = 0; i < comps.Length; i++)
+            {
+                if (comps[i] is Renderer r)
+                    output.Add(r);
+            }
+        }
 
         [MethodImpl(MethodImplOptions.NoInlining)]
-        private static GameEffect[] FindActiveGameEffectsRaw() => UnityEngine.Object.FindObjectsOfType<GameEffect>(false);
+        private static UnityEngine.Object[] FindActiveGameEffectsRaw() => UnityEngine.Object.FindObjectsOfType(typeof(GameEffect), false);
 
         [MethodImpl(MethodImplOptions.NoInlining)]
-        private static void GetSharedMaterialsRaw(Renderer r, List<Material> output) => r.GetSharedMaterials(output);
+        private static void GetSharedMaterialsRaw(Renderer r, List<Material> output)
+        {
+            var mats = r.sharedMaterials;
+            if (mats == null) return;
+            for (int i = 0; i < mats.Length; i++)
+                output.Add(mats[i]);
+        }
 
         [MethodImpl(MethodImplOptions.NoInlining)]
-        private static void GetTexturePropertyNameIdsRaw(Material m, List<int> output) => m.GetTexturePropertyNameIDs(output);
+        private static void GetTexturePropertyNameIdsRaw(Material m, List<int> output)
+        {
+            var ids = m.GetTexturePropertyNameIDs();
+            if (ids == null) return;
+            for (int i = 0; i < ids.Length; i++)
+                output.Add(ids[i]);
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static bool IsChildOfRaw(GameObject go, GameObject parent) => go.transform.IsChildOf(parent.transform);
 
         [MethodImpl(MethodImplOptions.NoInlining)]
         private static Texture GetMaterialTextureRaw(Material m, int propId) => m.GetTexture(propId);

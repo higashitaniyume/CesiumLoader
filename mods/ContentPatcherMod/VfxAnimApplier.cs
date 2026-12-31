@@ -9,6 +9,7 @@ using Core;
 using Core.Unit;
 using Tools;
 using UnityEngine;
+using UnityEngine.Rendering;
 
 namespace ContentPatcherMod
 {
@@ -69,6 +70,10 @@ namespace ContentPatcherMod
         private readonly ModLogger _log;
         private readonly Func<BattleRuntimeContext> _battleContextProvider;
         private bool _beforeRenderHooked;
+        private bool _beginCameraRenderHooked;
+        private bool _preCullHooked;
+        private long _nextGlobalEffectScanTicks;
+        private const long GlobalEffectScanIntervalTicks = TimeSpan.TicksPerMillisecond * 100;
         private int _totalRuleCount;
 
         public VfxAnimApplier(ModLogger log, Func<BattleRuntimeContext> battleContextProvider = null)
@@ -148,6 +153,12 @@ namespace ContentPatcherMod
             {
                 ScanDirectorSources(director);
                 ScanEffectManagerPools();
+                long nowTicks = DateTime.UtcNow.Ticks;
+                if (nowTicks >= _nextGlobalEffectScanTicks)
+                {
+                    _nextGlobalEffectScanTicks = nowTicks + GlobalEffectScanIntervalTicks;
+                    ScanActiveEffects();
+                }
             }
 
             ApplyTracked(advanceClock: true);
@@ -159,10 +170,23 @@ namespace ContentPatcherMod
             ApplyTracked(advanceClock: false);
         }
 
+        private void OnBeginCameraRendering(ScriptableRenderContext ctx, Camera cam)
+        {
+            if (!HasRules || _tracked.Count == 0) return;
+            ApplyTracked(advanceClock: false);
+        }
+
+        private void OnCameraPreCull(Camera cam)
+        {
+            if (!HasRules || _tracked.Count == 0) return;
+            ApplyTracked(advanceClock: false);
+        }
+
         private void ScanDirectorSources(BattleShowDirector director)
         {
             try
             {
+                ScanCandidateTree(GetGameObjectSafe(director));
                 if (SpriteSequenceLoader.IsUnityObjectAlive(director.BattleEffect))
                 {
                     var elems = director.BattleEffect.battleElements;
@@ -187,8 +211,24 @@ namespace ContentPatcherMod
         private void ScanActorEffects(BattleActor actor)
         {
             if (!SpriteSequenceLoader.IsUnityObjectAlive(actor)) return;
+            ScanCandidateTree(GetGameObjectSafe(actor));
             if (SpriteSequenceLoader.IsUnityObjectAlive(actor.effectParent))
                 ScanCandidateTree(GetGameObjectSafe(actor.effectParent));
+        }
+
+        private void ScanActiveEffects()
+        {
+            try
+            {
+                var effects = FindActiveEffectsSafe();
+                if (effects == null) return;
+                for (int i = 0; i < effects.Length; i++)
+                {
+                    if (effects[i] is Effect eff && SpriteSequenceLoader.IsUnityObjectAlive(eff))
+                        ScanCandidateTree(GetGameObjectSafe(eff));
+                }
+            }
+            catch { }
         }
 
         private void ScanPlatformTimelineEffects(BattlePlatform platform)
@@ -258,10 +298,11 @@ namespace ContentPatcherMod
                 if (!SpriteSequenceLoader.IsUnityObjectAlive(sr)) continue;
                 int id = GetInstanceIdSafe(sr);
                 if (id == 0 || _trackedById.ContainsKey(id)) continue;
+                if (ShouldExcludeSpriteRenderer(sr)) continue;
 
-                // 向上最多 4 层查找匹配 Prefab 名（覆盖如 120_fight_vfx(Clone)/Sprite 的嵌套结构）
+                // 向上最多 6 层查找匹配 Prefab 名（覆盖如 120_fight_vfx(Clone)/.../AnimationPrefab 的嵌套结构）
                 Transform cur = GetTransformSafe(sr);
-                for (int depth = 0; depth < 4 && SpriteSequenceLoader.IsUnityObjectAlive(cur); depth++)
+                for (int depth = 0; depth < 6 && SpriteSequenceLoader.IsUnityObjectAlive(cur); depth++)
                 {
                     string norm = VfxAnimLogic.NormalizePrefabName(GetUnityNameSafe(cur));
                     if (_rulesByPrefab.TryGetValue(norm, out var rules))
@@ -288,6 +329,7 @@ namespace ContentPatcherMod
                 if (!SpriteSequenceLoader.IsUnityObjectAlive(sr)) continue;
                 int id = GetInstanceIdSafe(sr);
                 if (id == 0 || _trackedById.ContainsKey(id)) continue;
+                if (ShouldExcludeSpriteRenderer(sr)) continue;
 
                 var matched = PickRule(rules, GetUnityNameSafe(sr), battle);
                 if (matched != null)
@@ -471,12 +513,30 @@ namespace ContentPatcherMod
 
         public void Dispose()
         {
-            if (_beforeRenderHooked)
-                UnhookBeforeRenderSafe();
+            UnhookBeforeRenderSafe();
             PruneAndRestoreDeadOrAll(restoreAll: true);
             ReleaseGraphics();
             _rulesByPrefab.Clear();
             _totalRuleCount = 0;
+            _nextGlobalEffectScanTicks = 0;
+        }
+
+        private static bool ShouldExcludeSpriteRenderer(SpriteRenderer sr)
+        {
+            try
+            {
+                var go = GetGameObjectSafe(sr);
+                if (!SpriteSequenceLoader.IsUnityObjectAlive(go)) return true;
+                if (HasComponentInParentSafe<CharacterAnimator>(go)) return true;
+                var ba = GetComponentInParentSafe<BattleActor>(go);
+                if (SpriteSequenceLoader.IsUnityObjectAlive(ba) && SpriteSequenceLoader.IsUnityObjectAlive(ba.actorRenderer))
+                {
+                    if (ReferenceEquals(go, ba.actorRenderer) || IsChildOfSafe(go, ba.actorRenderer))
+                        return true;
+                }
+                return false;
+            }
+            catch { return false; }
         }
 
         private void HookBeforeRenderSafe()
@@ -487,12 +547,37 @@ namespace ContentPatcherMod
                 _beforeRenderHooked = true;
             }
             catch { }
+            try
+            {
+                AddBeginCameraRenderingRaw(OnBeginCameraRendering);
+                _beginCameraRenderHooked = true;
+            }
+            catch { }
+            try
+            {
+                AddCameraPreCullRaw(OnCameraPreCull);
+                _preCullHooked = true;
+            }
+            catch { }
         }
 
         private void UnhookBeforeRenderSafe()
         {
-            try { RemoveBeforeRenderRaw(OnBeforeRender); } catch { }
-            _beforeRenderHooked = false;
+            if (_beforeRenderHooked)
+            {
+                try { RemoveBeforeRenderRaw(OnBeforeRender); } catch { }
+                _beforeRenderHooked = false;
+            }
+            if (_beginCameraRenderHooked)
+            {
+                try { RemoveBeginCameraRenderingRaw(OnBeginCameraRendering); } catch { }
+                _beginCameraRenderHooked = false;
+            }
+            if (_preCullHooked)
+            {
+                try { RemoveCameraPreCullRaw(OnCameraPreCull); } catch { }
+                _preCullHooked = false;
+            }
         }
 
         private static double GetWallSeconds() => DateTime.UtcNow.Ticks / (double)TimeSpan.TicksPerSecond;
@@ -582,11 +667,59 @@ namespace ContentPatcherMod
             catch { }
         }
 
+        private static UnityEngine.Object[] FindActiveEffectsSafe()
+        {
+            try { return FindActiveEffectsRaw(); }
+            catch { return null; }
+        }
+
+        private static bool HasComponentInParentSafe<T>(GameObject go) where T : Component
+        {
+            try { return HasComponentInParentRaw<T>(go); }
+            catch { return false; }
+        }
+
+        private static T GetComponentInParentSafe<T>(GameObject go) where T : Component
+        {
+            try { return GetComponentInParentRaw<T>(go); }
+            catch { return null; }
+        }
+
+        private static bool IsChildOfSafe(GameObject go, GameObject parent)
+        {
+            try { return IsChildOfRaw(go, parent); }
+            catch { return false; }
+        }
+
         [MethodImpl(MethodImplOptions.NoInlining)]
         private static void AddBeforeRenderRaw(UnityEngine.Events.UnityAction handler) => Application.onBeforeRender += handler;
 
         [MethodImpl(MethodImplOptions.NoInlining)]
         private static void RemoveBeforeRenderRaw(UnityEngine.Events.UnityAction handler) => Application.onBeforeRender -= handler;
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static void AddBeginCameraRenderingRaw(Action<ScriptableRenderContext, Camera> handler) => RenderPipelineManager.beginCameraRendering += handler;
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static void RemoveBeginCameraRenderingRaw(Action<ScriptableRenderContext, Camera> handler) => RenderPipelineManager.beginCameraRendering -= handler;
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static void AddCameraPreCullRaw(Camera.CameraCallback handler) => Camera.onPreCull += handler;
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static void RemoveCameraPreCullRaw(Camera.CameraCallback handler) => Camera.onPreCull -= handler;
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static UnityEngine.Object[] FindActiveEffectsRaw() => UnityEngine.Object.FindObjectsOfType(typeof(Effect), false);
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static bool HasComponentInParentRaw<T>(GameObject go) where T : Component => go.GetComponentInParent<T>(true) != null;
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static T GetComponentInParentRaw<T>(GameObject go) where T : Component => go.GetComponentInParent<T>(true);
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static bool IsChildOfRaw(GameObject go, GameObject parent) => go.transform.IsChildOf(parent.transform);
 
         [MethodImpl(MethodImplOptions.NoInlining)]
         private static float GetUnityTimeRaw() => Time.time;
@@ -616,7 +749,16 @@ namespace ContentPatcherMod
         private static int GetInstanceIdRaw(UnityEngine.Object obj) => obj.GetInstanceID();
 
         [MethodImpl(MethodImplOptions.NoInlining)]
-        private static void GetSpriteRenderersInChildrenRaw(GameObject root, List<SpriteRenderer> output) => root.GetComponentsInChildren(false, output);
+        private static void GetSpriteRenderersInChildrenRaw(GameObject root, List<SpriteRenderer> output)
+        {
+            var comps = root.GetComponentsInChildren(typeof(SpriteRenderer), false);
+            if (comps == null) return;
+            for (int i = 0; i < comps.Length; i++)
+            {
+                if (comps[i] is SpriteRenderer sr)
+                    output.Add(sr);
+            }
+        }
 
         [MethodImpl(MethodImplOptions.NoInlining)]
         private static Sprite GetSpriteRaw(SpriteRenderer sr) => sr.sprite;

@@ -2,11 +2,14 @@ using System;
 using System.Collections.Generic;
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using System.Threading;
 using CesiumLoader.ContentPatcher;
+using CesiumLoader.SDK.Assets;
 using CesiumLoader.SDK.Logging;
 using CesiumLoader.SDK.Runtime;
 using Core;
 using Core.Unit;
+using FairyGUI;
 using UnityEngine;
 
 namespace ContentPatcherMod
@@ -41,6 +44,13 @@ namespace ContentPatcherMod
             public bool Loaded;
             public bool LoadFailed;
             public List<Sprite> Sprites;
+            public bool UseIncrementalFrames;
+            public string[] FramePaths;
+            public byte[][] PrefetchedBytes;
+            public int[] PrefetchedState; // 0=pending, 1=ready, -1=failed
+            public int NextUploadIndex;
+            public int LastUploadedIndex = -1;
+            public int TotalFrameCount;
         }
 
         private static readonly FieldInfo CurrentPlatformField =
@@ -94,8 +104,11 @@ namespace ContentPatcherMod
         private MeshRenderer _videoQuadRenderer;
         private Material _videoQuadMaterial;
 
-        private const float DefaultBgWorldZ = 2.0f;
+        private const float DefaultBgDepthOffset = 16.0f;
         private const int DefaultBgSortingOrder = -200;
+        private const int DefaultStageLayer = 6;
+        private const int MaxFrameUploadsPerTick = 4;
+        private int _prefetchEpoch;
 
         public BattleStageApplier(ModLogger log, Func<BattleRuntimeContext> battleContextProvider)
         {
@@ -153,6 +166,26 @@ namespace ContentPatcherMod
                     ? p.Entry.MaxSpeedMultiplier
                     : null;
 
+                bool isFramesSequence = !hasVideo
+                    && p.Entry != null
+                    && string.IsNullOrEmpty(p.Entry.AtlasFile)
+                    && p.Entry.Frames != null
+                    && p.Entry.Frames.Count > 1;
+                string[] normFramePaths = null;
+                if (isFramesSequence)
+                {
+                    var paths = new List<string>(p.Entry.Frames.Count);
+                    for (int fi = 0; fi < p.Entry.Frames.Count; fi++)
+                    {
+                        try { paths.Add(ContentPackRules.NormalizeRelativePath(p.Entry.Frames[fi])); }
+                        catch { }
+                    }
+                    if (paths.Count > 1)
+                        normFramePaths = paths.ToArray();
+                    else
+                        isFramesSequence = false;
+                }
+
                 _rules.Add(new StageRule
                 {
                     Patch = p,
@@ -177,12 +210,23 @@ namespace ContentPatcherMod
                     MaxSpeedMultiplier = maxSpeed,
                     SortingOrder = p.Entry?.SortingOrder ?? DefaultBgSortingOrder,
                     Specificity = (isVfxStage ? 0 : 20) + BattleStageLogic.ComputeSpecificity(heroId, skinId, isWildcard, role)
-                        + (p.RuntimeWhen != null && p.RuntimeWhen.Count > 0 ? 4 : 0)
+                        + (p.RuntimeWhen != null && p.RuntimeWhen.Count > 0 ? 4 : 0),
+                    UseIncrementalFrames = isFramesSequence,
+                    FramePaths = normFramePaths,
+                    TotalFrameCount = normFramePaths?.Length ?? 0
                 });
             }
 
             if (HasRules)
+            {
+                int epoch = Interlocked.CompareExchange(ref _prefetchEpoch, 0, 0);
+                for (int i = 0; i < _rules.Count; i++)
+                {
+                    if (_rules[i].UseIncrementalFrames)
+                        StartFramesPrefetch(_rules[i], epoch);
+                }
                 _log.Info($"BattleStageApplier 就绪: {_rules.Count} 项动态战斗舞台/背景规则");
+            }
         }
 
         public void OnSceneChanged(bool unloaded)
@@ -274,18 +318,152 @@ namespace ContentPatcherMod
                 || !string.IsNullOrEmpty(e.AtlasFile);
         }
 
+        private void StartFramesPrefetch(StageRule rule, int epoch)
+        {
+            if (rule?.FramePaths == null || rule.FramePaths.Length == 0 || rule.Patch?.Pack?.Source == null) return;
+            int count = rule.FramePaths.Length;
+            var bytes = new byte[count][];
+            var states = new int[count];
+            rule.PrefetchedBytes = bytes;
+            rule.PrefetchedState = states;
+            var src = rule.Patch.Pack.Source;
+            var paths = rule.FramePaths;
+
+            ThreadPool.QueueUserWorkItem(_ =>
+            {
+                for (int i = 0; i < count; i++)
+                {
+                    if (Interlocked.CompareExchange(ref _prefetchEpoch, 0, 0) != epoch) return;
+                    try
+                    {
+                        byte[] data = src.ReadBytes(paths[i]);
+                        if (Interlocked.CompareExchange(ref _prefetchEpoch, 0, 0) != epoch) return;
+                        if (data != null && data.Length > 0)
+                        {
+                            bytes[i] = data;
+                            Interlocked.Exchange(ref states[i], 1);
+                        }
+                        else
+                        {
+                            Interlocked.Exchange(ref states[i], -1);
+                        }
+                    }
+                    catch
+                    {
+                        Interlocked.Exchange(ref states[i], -1);
+                    }
+                }
+            });
+        }
+
+        private void PumpIncrementalFrames(StageRule rule, int maxCount)
+        {
+            if (!rule.UseIncrementalFrames || rule.FramePaths == null || rule.Sprites == null) return;
+            var source = rule.Patch?.Pack?.Source;
+            if (source == null) return;
+            var entry = rule.Patch.Entry;
+            float ppu = (entry != null && entry.PixelsPerUnit > 0f ? entry.PixelsPerUnit : 100f)
+                / (entry != null && entry.Scale > 0f ? entry.Scale : 1f);
+            string packId = rule.Patch.Pack.Manifest?.Id ?? "";
+
+            int uploaded = 0;
+            while (uploaded < maxCount && rule.NextUploadIndex < rule.TotalFrameCount)
+            {
+                int i = rule.NextUploadIndex++;
+                uploaded++;
+                byte[] data = null;
+                if (rule.PrefetchedState != null && rule.PrefetchedBytes != null && i < rule.PrefetchedState.Length)
+                {
+                    int st = Interlocked.CompareExchange(ref rule.PrefetchedState[i], 0, 0);
+                    if (st == 1)
+                    {
+                        data = rule.PrefetchedBytes[i];
+                        rule.PrefetchedBytes[i] = null;
+                    }
+                    else if (st == -1)
+                    {
+                        continue;
+                    }
+                }
+
+                if (data == null)
+                {
+                    try { data = source.ReadBytes(rule.FramePaths[i]); }
+                    catch { continue; }
+                }
+
+                Sprite sp = DecodeFrameSpriteSafe(data, packId, rule.FramePaths[i], "stage_f" + i, ppu);
+                if (SpriteSequenceLoader.IsUnityObjectAlive(sp))
+                {
+                    rule.Sprites[i] = sp;
+                    rule.LastUploadedIndex = i;
+                }
+            }
+        }
+
+        private Sprite DecodeFrameSpriteSafe(byte[] bytes, string packId, string normRel, string debugName, float ppu)
+        {
+            if (bytes == null || bytes.Length == 0) return null;
+            try
+            {
+                string cacheKey = packId + "\n" + normRel;
+                if (!_sharedTextures.TryGetValue(cacheKey, out var tex) || !SpriteSequenceLoader.IsUnityObjectAlive(tex))
+                {
+                    var nTex = AssetGateway.CreateNTexture(bytes, debugName, readable: false);
+                    if (!(nTex?.nativeTexture is Texture2D created) || !SpriteSequenceLoader.IsUnityObjectAlive(created))
+                        return null;
+                    nTex.destroyMethod = DestroyMethod.None;
+                    nTex.Dispose();
+                    tex = created;
+                    _sharedTextures[cacheKey] = tex;
+                    _ownedTextures.Add(tex);
+                }
+                var sp = CreateCenteredSpriteRaw(tex, ppu);
+                if (!SpriteSequenceLoader.IsUnityObjectAlive(sp)) return null;
+                _ownedSprites.Add(sp);
+                return sp;
+            }
+            catch (Exception ex)
+            {
+                _log?.Warn($"BattleStage 帧上传失败 ({normRel}): {ex.Message}");
+                return null;
+            }
+        }
+
         private void StepSpriteStage(StageRule rule, Camera pkCam)
         {
+            int stageLayer = ResolveStageLayerSafe(pkCam);
             if (!rule.Loaded)
             {
                 rule.Loaded = true;
-                rule.Sprites = SpriteSequenceLoader.LoadSprites(
-                    rule.Patch, "stage", _log, _sharedTextures, _ownedTextures, _ownedSprites, 0.5f, 0.5f);
-                if (rule.Sprites == null || rule.Sprites.Count == 0)
+                if (rule.UseIncrementalFrames && rule.TotalFrameCount > 0)
                 {
-                    rule.LoadFailed = true;
-                    return;
+                    rule.Sprites = new List<Sprite>(rule.TotalFrameCount);
+                    for (int i = 0; i < rule.TotalFrameCount; i++) rule.Sprites.Add(null);
+                    rule.NextUploadIndex = 0;
+                    rule.LastUploadedIndex = -1;
+                    // 首帧立即可见：进战当帧先上传前 4 帧（含第 0 帧）
+                    PumpIncrementalFrames(rule, MaxFrameUploadsPerTick);
+                    if (rule.LastUploadedIndex < 0 && rule.NextUploadIndex >= rule.TotalFrameCount)
+                    {
+                        rule.LoadFailed = true;
+                        return;
+                    }
                 }
+                else
+                {
+                    rule.Sprites = SpriteSequenceLoader.LoadSprites(
+                        rule.Patch, "stage", _log, _sharedTextures, _ownedTextures, _ownedSprites, 0.5f, 0.5f);
+                    if (rule.Sprites == null || rule.Sprites.Count == 0)
+                    {
+                        rule.LoadFailed = true;
+                        return;
+                    }
+                }
+            }
+            else if (rule.UseIncrementalFrames && rule.NextUploadIndex < rule.TotalFrameCount)
+            {
+                PumpIncrementalFrames(rule, MaxFrameUploadsPerTick);
             }
 
             if (rule.Sprites == null || rule.Sprites.Count == 0) return;
@@ -315,26 +493,40 @@ namespace ContentPatcherMod
             if (idx < 0 || idx >= rule.Sprites.Count) return;
 
             Sprite sp = rule.Sprites[idx];
+            if (!SpriteSequenceLoader.IsUnityObjectAlive(sp) && rule.UseIncrementalFrames)
+            {
+                // 分帧上传尚未到达该索引时回退到最近已就绪帧，避免空白闪断
+                int fallback = Math.Min(idx, rule.LastUploadedIndex);
+                while (fallback >= 0 && !SpriteSequenceLoader.IsUnityObjectAlive(rule.Sprites[fallback]))
+                    fallback--;
+                if (fallback < 0) return;
+                sp = rule.Sprites[fallback];
+            }
             if (!SpriteSequenceLoader.IsUnityObjectAlive(sp)) return;
 
             if (!SpriteSequenceLoader.IsUnityObjectAlive(_bgSpriteGo) || !SpriteSequenceLoader.IsUnityObjectAlive(_bgSpriteRenderer))
             {
-                _bgSpriteGo = CreateStageObjectRaw("CesiumBattleStageBg");
+                _bgSpriteGo = CreateStageObjectRaw("CesiumBattleStageBg", stageLayer);
                 _bgSpriteRenderer = AddSpriteRendererRaw(_bgSpriteGo);
+            }
+            else
+            {
+                SetGameObjectLayerSafe(_bgSpriteGo, stageLayer);
             }
 
             SetSpriteSafe(_bgSpriteRenderer, sp, rule.SortingOrder);
-            FitSpriteCoverCameraSafe(_bgSpriteGo, pkCam, sp, DefaultBgWorldZ);
+            FitSpriteCoverCameraSafe(_bgSpriteGo, pkCam, sp, DefaultBgDepthOffset);
         }
 
         private void StepVideoStage(StageRule rule, Camera pkCam)
         {
             EnsureCriReflection();
             if (_criFileControllerType == null) return;
+            int stageLayer = ResolveStageLayerSafe(pkCam);
 
             if (!SpriteSequenceLoader.IsUnityObjectAlive(_videoDecoderHost) || !SpriteSequenceLoader.IsUnityObjectAlive(_videoController))
             {
-                if (!StartVideoStage(rule))
+                if (!StartVideoStage(rule, stageLayer))
                 {
                     rule.LoadFailed = true;
                     return;
@@ -353,12 +545,16 @@ namespace ContentPatcherMod
 
             if (!SpriteSequenceLoader.IsUnityObjectAlive(_videoQuadGo) || !SpriteSequenceLoader.IsUnityObjectAlive(_videoQuadRenderer))
             {
-                _videoQuadGo = CreateStageObjectRaw("CesiumBattleStageVideoQuad");
+                _videoQuadGo = CreateStageObjectRaw("CesiumBattleStageVideoQuad", stageLayer);
                 var mf = AddMeshFilterRaw(_videoQuadGo);
                 _videoQuadMesh = CreateUnitQuadMeshRaw();
                 SetMeshRaw(mf, _videoQuadMesh);
                 _videoQuadRenderer = AddMeshRendererRaw(_videoQuadGo);
                 SetRendererSortingOrderRaw(_videoQuadRenderer, rule.SortingOrder);
+            }
+            else
+            {
+                SetGameObjectLayerSafe(_videoQuadGo, stageLayer);
             }
 
             if (!SpriteSequenceLoader.IsUnityObjectAlive(_videoQuadMaterial) || GetMaterialShaderSafe(_videoQuadMaterial) != GetMaterialShaderSafe(liveMat))
@@ -374,14 +570,14 @@ namespace ContentPatcherMod
             }
 
             float aspect = ReadVideoAspect(_videoPlayer);
-            FitQuadCoverCameraSafe(_videoQuadGo, pkCam, aspect, DefaultBgWorldZ);
+            FitQuadCoverCameraSafe(_videoQuadGo, pkCam, aspect, DefaultBgDepthOffset);
         }
 
-        private bool StartVideoStage(StageRule rule)
+        private bool StartVideoStage(StageRule rule, int stageLayer)
         {
             try
             {
-                var host = CreateStageObjectRaw("CesiumBattleStageVideoDecoder");
+                var host = CreateStageObjectRaw("CesiumBattleStageVideoDecoder", stageLayer);
                 var renderer = AddMeshRendererRaw(host);
                 SetRendererEnabledSafe(renderer, false);
 
@@ -532,11 +728,16 @@ namespace ContentPatcherMod
 
         private void ReleaseGraphics()
         {
+            Interlocked.Increment(ref _prefetchEpoch);
             for (int i = 0; i < _rules.Count; i++)
             {
                 _rules[i].Loaded = false;
                 _rules[i].LoadFailed = false;
                 _rules[i].Sprites = null;
+                _rules[i].PrefetchedBytes = null;
+                _rules[i].PrefetchedState = null;
+                _rules[i].NextUploadIndex = 0;
+                _rules[i].LastUploadedIndex = -1;
             }
             for (int i = 0; i < _ownedSprites.Count; i++)
                 SpriteSequenceLoader.DestroyUnityObjectSafe(_ownedSprites[i]);
@@ -680,15 +881,28 @@ namespace ContentPatcherMod
             catch { }
         }
 
-        private static void FitSpriteCoverCameraSafe(GameObject go, Camera cam, Sprite sp, float worldZ)
+        private static int ResolveStageLayerSafe(Camera cam)
         {
-            try { FitSpriteCoverCameraRaw(go, cam, sp, worldZ); }
+            try { return ResolveStageLayerRaw(cam); }
+            catch { return DefaultStageLayer; }
+        }
+
+        private static void SetGameObjectLayerSafe(GameObject go, int layer)
+        {
+            if (!SpriteSequenceLoader.IsUnityObjectAlive(go)) return;
+            try { SetGameObjectLayerRaw(go, layer); }
             catch { }
         }
 
-        private static void FitQuadCoverCameraSafe(GameObject go, Camera cam, float aspect, float worldZ)
+        private static void FitSpriteCoverCameraSafe(GameObject go, Camera cam, Sprite sp, float depthOffset)
         {
-            try { FitQuadCoverCameraRaw(go, cam, aspect, worldZ); }
+            try { FitSpriteCoverCameraRaw(go, cam, sp, depthOffset); }
+            catch { }
+        }
+
+        private static void FitQuadCoverCameraSafe(GameObject go, Camera cam, float aspect, float depthOffset)
+        {
+            try { FitQuadCoverCameraRaw(go, cam, aspect, depthOffset); }
             catch { }
         }
 
@@ -766,12 +980,27 @@ namespace ContentPatcherMod
         private static float GetTimeScaleRaw() => Time.timeScale;
 
         [MethodImpl(MethodImplOptions.NoInlining)]
-        private static GameObject CreateStageObjectRaw(string name)
+        private static int ResolveStageLayerRaw(Camera cam) =>
+            BattleStageLogic.ResolveLayerFromMask(cam.cullingMask, DefaultStageLayer);
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static void SetGameObjectLayerRaw(GameObject go, int layer)
+        {
+            if (go.layer != layer) go.layer = layer;
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static GameObject CreateStageObjectRaw(string name, int layer)
         {
             var go = new GameObject(name);
+            go.layer = layer;
             UnityEngine.Object.DontDestroyOnLoad(go);
             return go;
         }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static Sprite CreateCenteredSpriteRaw(Texture2D tex, float ppu) =>
+            Sprite.Create(tex, new Rect(0f, 0f, tex.width, tex.height), new Vector2(0.5f, 0.5f), ppu, 0, SpriteMeshType.FullRect);
 
         [MethodImpl(MethodImplOptions.NoInlining)]
         private static SpriteRenderer AddSpriteRendererRaw(GameObject go) => go.AddComponent<SpriteRenderer>();
@@ -823,32 +1052,57 @@ namespace ContentPatcherMod
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]
-        private static void FitSpriteCoverCameraRaw(GameObject go, Camera cam, Sprite sp, float worldZ)
+        private static void FitSpriteCoverCameraRaw(GameObject go, Camera cam, Sprite sp, float depthOffset)
         {
             Vector3 boundsSize = sp.bounds.size;
             if (boundsSize.x <= 0.001f || boundsSize.y <= 0.001f) return;
-            float camH = cam.orthographicSize * 2f;
-            float camW = camH * cam.aspect;
+            float dist = cam.farClipPlane > 1f ? Mathf.Min(depthOffset, cam.farClipPlane - 1f) : depthOffset;
+            if (dist < 0.1f) dist = 0.1f;
+            BattleStageLogic.ComputeCameraViewportSize(
+                cam.orthographic,
+                cam.orthographicSize,
+                cam.fieldOfView,
+                dist,
+                cam.aspect,
+                out float camW,
+                out float camH);
             float aspect = boundsSize.x / boundsSize.y;
             SkillVideoFit.CoverAspect(camW, camH, aspect, out float worldW, out float worldH);
             Vector3 camPos = cam.transform.position;
-            go.transform.position = new Vector3(camPos.x, camPos.y, worldZ);
+            go.transform.position = new Vector3(camPos.x, camPos.y, camPos.z + dist);
             go.transform.localScale = new Vector3(worldW / boundsSize.x, worldH / boundsSize.y, 1f);
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]
-        private static void FitQuadCoverCameraRaw(GameObject go, Camera cam, float aspect, float worldZ)
+        private static void FitQuadCoverCameraRaw(GameObject go, Camera cam, float aspect, float depthOffset)
         {
-            float camH = cam.orthographicSize * 2f;
-            float camW = camH * cam.aspect;
+            float dist = cam.farClipPlane > 1f ? Mathf.Min(depthOffset, cam.farClipPlane - 1f) : depthOffset;
+            if (dist < 0.1f) dist = 0.1f;
+            BattleStageLogic.ComputeCameraViewportSize(
+                cam.orthographic,
+                cam.orthographicSize,
+                cam.fieldOfView,
+                dist,
+                cam.aspect,
+                out float camW,
+                out float camH);
             SkillVideoFit.CoverAspect(camW, camH, aspect, out float worldW, out float worldH);
             Vector3 camPos = cam.transform.position;
-            go.transform.position = new Vector3(camPos.x, camPos.y, worldZ);
+            go.transform.position = new Vector3(camPos.x, camPos.y, camPos.z + dist);
             go.transform.localScale = new Vector3(worldW, worldH, 1f);
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]
-        private static void GetChildRenderersRaw(GameObject root, List<Renderer> output) => root.GetComponentsInChildren(true, output);
+        private static void GetChildRenderersRaw(GameObject root, List<Renderer> output)
+        {
+            var comps = root.GetComponentsInChildren(typeof(Renderer), true);
+            if (comps == null) return;
+            for (int i = 0; i < comps.Length; i++)
+            {
+                if (comps[i] is Renderer r)
+                    output.Add(r);
+            }
+        }
 
         [MethodImpl(MethodImplOptions.NoInlining)]
         private static GameObject GetGameObjectRaw(Component c) => c.gameObject;

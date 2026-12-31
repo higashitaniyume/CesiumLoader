@@ -28,6 +28,11 @@ namespace ContentPatcherMod
             public bool Loop;
             public CharacterAnimSpeedMode SpeedMode;
             public float? MaxSpeedMultiplier;
+            public float Scale = 1f;
+            public int InheritedWidth;
+            public int InheritedHeight;
+            public float DisplayWidth;
+            public float DisplayHeight;
             public List<Texture2D> Frames;
             public NTexture SharedNTexture;
             public int CurrentFrameIndex = -1;
@@ -72,6 +77,17 @@ namespace ContentPatcherMod
         {
             Dispose();
 
+            var staticTexturePatches = new Dictionary<string, PlannedPatch>(StringComparer.Ordinal);
+            for (int i = 0; i < plan.Count; i++)
+            {
+                var p = plan[i];
+                if (!string.Equals(p.Action, "Load", StringComparison.OrdinalIgnoreCase)) continue;
+                if (string.IsNullOrEmpty(p.Target) || !p.Target.StartsWith("Texture:", StringComparison.OrdinalIgnoreCase)) continue;
+                string key = p.Target.Substring("Texture:".Length).Trim();
+                if (!string.IsNullOrEmpty(key) && !string.IsNullOrEmpty(p.FromFile))
+                    staticTexturePatches[key] = p;
+            }
+
             for (int i = 0; i < plan.Count; i++)
             {
                 var p = plan[i];
@@ -82,6 +98,12 @@ namespace ContentPatcherMod
                 float? maxSpeed = p.Entry?.MaxSpeedMultiplier.HasValue == true && p.Entry.MaxSpeedMultiplier.Value > 0f
                     ? p.Entry.MaxSpeedMultiplier
                     : null;
+                float scale = p.Entry != null && p.Entry.Scale > 0f ? p.Entry.Scale : 1f;
+                int inheritedW = 0, inheritedH = 0;
+                if (Math.Abs(scale - 1f) <= 0.0001f && staticTexturePatches.TryGetValue(assetKey, out var staticPatch))
+                {
+                    TryReadStaticPngSize(staticPatch, out inheritedW, out inheritedH);
+                }
 
                 _rules[assetKey] = new AnimatedRule
                 {
@@ -96,6 +118,9 @@ namespace ContentPatcherMod
                         p.Entry?.RespectBattleSpeed,
                         CharacterAnimSpeedMode.WallClock),
                     MaxSpeedMultiplier = maxSpeed,
+                    Scale = scale,
+                    InheritedWidth = inheritedW,
+                    InheritedHeight = inheritedH,
                     LastWallSec = GetWallSeconds(),
                     LastUnityTime = GetUnityTimeSafe()
                 };
@@ -195,7 +220,7 @@ namespace ContentPatcherMod
                 var frameTex = rule.Frames[idx];
                 if (!SpriteSequenceLoader.IsUnityObjectAlive(frameTex)) continue;
 
-                SwapNativeTextureSafe(rule.SharedNTexture, frameTex, rule.AssetKey);
+                SwapNativeTextureSafe(rule.SharedNTexture, frameTex, rule.AssetKey, rule.DisplayWidth, rule.DisplayHeight);
                 rule.CurrentFrameIndex = idx;
             }
         }
@@ -229,9 +254,23 @@ namespace ContentPatcherMod
                 }
 
                 var first = frames[0];
+                int frameW = GetTextureWidthSafe(first);
+                int frameH = GetTextureHeightSafe(first);
+                AnimatedTextureLogic.ComputeLogicalDisplaySize(
+                    frameW,
+                    frameH,
+                    rule.Scale,
+                    rule.InheritedWidth,
+                    rule.InheritedHeight,
+                    out float dispW,
+                    out float dispH);
+
                 var nTex = new NTexture(first);
                 nTex.destroyMethod = DestroyMethod.None;
+                ApplyLogicalSizeSafe(nTex, dispW, dispH);
 
+                rule.DisplayWidth = dispW;
+                rule.DisplayHeight = dispH;
                 rule.Frames = frames;
                 rule.SharedNTexture = nTex;
                 rule.CurrentFrameIndex = 0;
@@ -239,6 +278,10 @@ namespace ContentPatcherMod
                 rule.LastWallSec = GetWallSeconds();
                 rule.LastUnityTime = GetUnityTimeSafe();
                 _ownedNTextures.Add(nTex);
+                if (frameW > 0 && frameH > 0 && (Math.Abs(dispW - frameW) > 0.5f || Math.Abs(dispH - frameH) > 0.5f))
+                {
+                    _log.Info($"AnimatedTexture 逻辑尺寸映射 ({rule.AssetKey}): {frameW}x{frameH} -> {dispW:0}x{dispH:0}");
+                }
                 return nTex;
             }
             catch (Exception ex)
@@ -260,7 +303,35 @@ namespace ContentPatcherMod
             catch { return false; }
         }
 
-        private static void SwapNativeTextureSafe(NTexture nTex, Texture2D frameTex, string assetKey)
+        private static void TryReadStaticPngSize(PlannedPatch staticPatch, out int width, out int height)
+        {
+            width = 0;
+            height = 0;
+            try
+            {
+                if (staticPatch?.Pack?.Source == null || string.IsNullOrEmpty(staticPatch.FromFile)) return;
+                if (!staticPatch.FromFile.EndsWith(".png", StringComparison.OrdinalIgnoreCase)) return;
+                string rel = ContentPackRules.NormalizeRelativePath(staticPatch.FromFile);
+                byte[] bytes = staticPatch.Pack.Source.ReadBytes(rel);
+                AnimatedTextureLogic.TryReadPngDimensions(bytes, out width, out height);
+            }
+            catch { }
+        }
+
+        private static void ApplyLogicalSizeSafe(NTexture nTex, float dispW, float dispH)
+        {
+            if (nTex == null || dispW <= 0f || dispH <= 0f) return;
+            try
+            {
+                if (NTextureOriginalSizeField != null)
+                    NTextureOriginalSizeField.SetValue(nTex, new Vector2(dispW, dispH));
+                if (NTextureRegionField != null)
+                    NTextureRegionField.SetValue(nTex, new Rect(0f, 0f, dispW, dispH));
+            }
+            catch { }
+        }
+
+        private static void SwapNativeTextureSafe(NTexture nTex, Texture2D frameTex, string assetKey, float dispW, float dispH)
         {
             try
             {
@@ -270,13 +341,12 @@ namespace ContentPatcherMod
                 if (NTextureNativeField != null)
                 {
                     NTextureNativeField.SetValue(nTex, frameTex);
-                    if (NTextureOriginalSizeField != null && NTextureRegionField != null)
-                    {
-                        float w = GetTextureWidthRaw(frameTex);
-                        float h = GetTextureHeightRaw(frameTex);
+                    float w = dispW > 0f ? dispW : GetTextureWidthRaw(frameTex);
+                    float h = dispH > 0f ? dispH : GetTextureHeightRaw(frameTex);
+                    if (NTextureOriginalSizeField != null)
                         NTextureOriginalSizeField.SetValue(nTex, new Vector2(w, h));
+                    if (NTextureRegionField != null)
                         NTextureRegionField.SetValue(nTex, new Rect(0f, 0f, w, h));
-                    }
                     if (HasActiveMaterialManagers(nTex))
                         NTextureRefreshMaterialsMethod?.Invoke(nTex, null);
                 }
@@ -284,6 +354,7 @@ namespace ContentPatcherMod
                 {
                     nTex.destroyMethod = DestroyMethod.None;
                     nTex.Reload(frameTex, null);
+                    ApplyLogicalSizeSafe(nTex, dispW, dispH);
                 }
             }
             catch { }
@@ -348,6 +419,18 @@ namespace ContentPatcherMod
         {
             try { return GetTimeScaleRaw(); }
             catch { return 1f; }
+        }
+
+        private static int GetTextureWidthSafe(Texture2D tex)
+        {
+            try { return GetTextureWidthRaw(tex); }
+            catch { return 0; }
+        }
+
+        private static int GetTextureHeightSafe(Texture2D tex)
+        {
+            try { return GetTextureHeightRaw(tex); }
+            catch { return 0; }
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]

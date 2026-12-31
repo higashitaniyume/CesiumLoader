@@ -67,6 +67,8 @@ namespace ContentPatcherMod
                 int atkHero = 0, atkSkin = 0;
                 int defHero = 0, defSkin = 0;
                 ReadActorHeroSkin(director.attacker, atkPlayerId, out atkHero, out atkSkin);
+                if (atkHero == 0)
+                    ReadActorHeroSkin(director.ChainAttacker, 0, out atkHero, out atkSkin);
                 ReadActorHeroSkin(director.victim, defPlayerId, out defHero, out defSkin);
 
                 long battleId = _lastBattleId;
@@ -108,12 +110,9 @@ namespace ContentPatcherMod
             if (b == null || b.Attacker == null || b.Defender == null) return;
             try
             {
-                if (b.IsEnd)
-                {
-                    _lastBattleId = 0;
-                    _current = BattleRuntimeContext.Inactive;
-                    return;
-                }
+                // 服务端在守方刚选完防御/闪避瞬间即会下发 BattleS2C(IsEnd = true)，但客户端演出仍持续 3~6 秒。
+                // 这里不再清空 _current，统一由 RefreshFromMainThread() 在战斗台真正关闭或切场 Reset() 时清空。
+                if (b.IsEnd) return;
 
                 long atkId = b.Attacker.PlayerId;
                 long defId = b.Defender.PlayerId;

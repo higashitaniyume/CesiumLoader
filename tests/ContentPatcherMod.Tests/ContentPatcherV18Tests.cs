@@ -299,5 +299,57 @@ namespace ContentPatcherMod.Tests
             Assert.Equal(0.0, sfx[0].TimeSec, 4);
             Assert.Equal(0.42, sfx[1].TimeSec, 4);
         }
+
+        [Fact]
+        public void BattleStageLogic_ResolvesLayerAndViewportForOrthoAndPerspectiveCameras()
+        {
+            Assert.Equal(6, BattleStageLogic.ResolveLayerFromMask(1 << 6, 6));
+            Assert.Equal(6, BattleStageLogic.ResolveLayerFromMask(0, 6));
+            Assert.Equal(6, BattleStageLogic.ResolveLayerFromMask(-1, 6));
+            Assert.Equal(8, BattleStageLogic.ResolveLayerFromMask(1 << 8, 6));
+            Assert.Equal(3, BattleStageLogic.ResolveLayerFromMask((1 << 3) | (1 << 9), 6));
+
+            BattleStageLogic.ComputeCameraViewportSize(true, 5f, 60f, 16f, 16f / 9f, out float ow, out float oh);
+            Assert.Equal(10f, oh, 3);
+            Assert.Equal(10f * (16f / 9f), ow, 3);
+
+            BattleStageLogic.ComputeCameraViewportSize(false, 5f, 60f, 16f, 16f / 9f, out float pw, out float ph);
+            float expectedH = 2f * 16f * (float)Math.Tan(30.0 * Math.PI / 180.0);
+            Assert.Equal(expectedH, ph, 3);
+            Assert.Equal(expectedH * (16f / 9f), pw, 3);
+        }
+
+        [Fact]
+        public void AnimatedTextureLogic_ReadsPngIhdrAndComputesLogicalDisplaySize()
+        {
+            // Minimal 24-byte PNG header with IHDR 864x1824 (0x00000360 x 0x00000720)
+            byte[] header =
+            {
+                0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A,
+                0x00, 0x00, 0x00, 0x0D,
+                0x49, 0x48, 0x44, 0x52,
+                0x00, 0x00, 0x03, 0x60,
+                0x00, 0x00, 0x07, 0x20
+            };
+            Assert.True(AnimatedTextureLogic.TryReadPngDimensions(header, out int w, out int h));
+            Assert.Equal(864, w);
+            Assert.Equal(1824, h);
+            Assert.False(AnimatedTextureLogic.TryReadPngDimensions(new byte[10], out _, out _));
+
+            // Explicit Scale > 1 wins
+            AnimatedTextureLogic.ComputeLogicalDisplaySize(432, 912, 2f, 1000, 2000, out float sw, out float sh);
+            Assert.Equal(864f, sw, 2);
+            Assert.Equal(1824f, sh, 2);
+
+            // Scale == 1 inherits static Texture:<Key> PNG IHDR dimensions
+            AnimatedTextureLogic.ComputeLogicalDisplaySize(432, 912, 1f, 864, 1824, out float iw, out float ih);
+            Assert.Equal(864f, iw, 2);
+            Assert.Equal(1824f, ih, 2);
+
+            // Fallback to frame size when neither Scale nor static PNG is present
+            AnimatedTextureLogic.ComputeLogicalDisplaySize(432, 912, 1f, 0, 0, out float fw, out float fh);
+            Assert.Equal(432f, fw, 2);
+            Assert.Equal(912f, fh, 2);
+        }
     }
 }
