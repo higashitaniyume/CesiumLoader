@@ -22,11 +22,13 @@ namespace CombatOddsMod
             public int SlotIndex = -1;
             public int Shown = int.MinValue;
             public float RightX;
+            public float TopY;
         }
 
         private readonly SlotView[] _slots = new SlotView[4];
         private UI.UIBattleInfoPanel _panel;
         private bool _enabled = true;
+        private int _position = PlayerSideHudStyle.DefaultChipsPosition;
         private bool _started;
         private bool _warned;
         private bool _logDetail;
@@ -40,16 +42,24 @@ namespace CombatOddsMod
         {
         }
 
-        /// <summary>某槽位当前手牌微标的右边缘 X（供右侧 CD 充能微标紧挨排布）；未显示时返回 0。</summary>
-        internal bool TryGetVisibleRightX(int index, out float rightX)
+        /// <summary>某槽位当前手牌微标的右边缘 X 与顶边 Y（供右侧 CD 充能微标紧挨齐平排布）；未显示时返回 false。</summary>
+        internal bool TryGetVisibleAnchor(int index, out float rightX, out float topY)
         {
             rightX = 0f;
+            topY = 0f;
             if (index < 0 || index >= _slots.Length) return false;
             var view = _slots[index];
             if (view == null || view.Chip == null || view.Chip.IsDisposed || !view.Chip.Host.visible || view.RightX <= 0f)
                 return false;
             rightX = view.RightX;
+            topY = view.TopY;
             return true;
+        }
+
+        /// <summary>某槽位当前手牌微标的右边缘 X（供右侧 CD 充能微标紧挨排布）；未显示时返回 0。</summary>
+        internal bool TryGetVisibleRightX(int index, out float rightX)
+        {
+            return TryGetVisibleAnchor(index, out rightX, out _);
         }
 
         public void Start()
@@ -61,6 +71,12 @@ namespace CombatOddsMod
 
         /// <summary>开关只改标记: 配置热重载可能来自后台线程, 真正的隐藏发生在主线程刷新里。</summary>
         public void SetEnabled(bool enabled) { _enabled = enabled; }
+
+        /// <summary>设置显示行位置（1=上方外层，2=上方贴昵称，3=下方贴星币，4=下方外层）。</summary>
+        public void SetPosition(int position)
+        {
+            _position = PlayerSideHudStyle.NormalizePosition(position, PlayerSideHudStyle.DefaultChipsPosition);
+        }
 
         /// <summary>把每次数量变化写进加载器日志(排查显示问题用)。</summary>
         public void SetLogDetail(bool enabled) { _logDetail = enabled; }
@@ -170,7 +186,7 @@ namespace CombatOddsMod
 
             string text = HandCountRules.Format(count);
             var palette = PlayerSideHudStyle.GetHandChipPalette(count, slotIndex);
-            PlayerTacticalChip.MeasureSubRowAnchor(info, out float startX, out float topY);
+            PlayerTacticalChip.MeasureRowAnchor(info, _position, out float startX, out float topY);
             var layout = PlayerSideHudStyle.ComputeHandChipLayout(startX, topY, text);
 
             view.PlayerId = player.player.Id;
@@ -187,6 +203,7 @@ namespace CombatOddsMod
             bool show = hudVisible && slot.visible && info.visible;
             view.Chip.SetVisible(show, pulseOnReveal: true);
             view.RightX = show ? layout.Right : 0f;
+            view.TopY = topY;
 
             if (show && changed && prevShown != int.MinValue)
             {
@@ -226,7 +243,7 @@ namespace CombatOddsMod
                     fallbackTex = _fallbackIconTexture;
                 }
 
-                var chip = PlayerTacticalChip.Create("cesium-hand-count", info, cardIcon, fallbackTex,
+                var chip = PlayerTacticalChip.Create(PlayerTacticalChip.HandChipNodeName, info, cardIcon, fallbackTex,
                     baseFontSize: 18, showProgressBar: false);
                 if (chip == null) return null;
 

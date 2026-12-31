@@ -59,12 +59,14 @@
   "LogAtkBonusDetail": false,
   // 把每次战斗读数写入加载器日志；默认关闭。
   "LogBattleOdds": false,
-  // 在左上角玩家星币条正下方右侧显示切角充能样式主动技能冷却（按就绪/即将就绪/冷却中分色并带充能进度条）。
+  // 在左上角玩家信息栏显示切角充能样式主动技能冷却（按就绪/即将就绪/冷却中分色并带充能进度条），位置由 PlayerChipsPosition 控制。
   "ShowSkillCooldown": true,
   // 把技能冷却数据与最终显示值写入日志。
   "LogCdDetail": false,
-  // 在左上角玩家星币条正下方左侧显示切角战术样式剩余手牌数（左刃随槽位色）。
+  // 在左上角玩家信息栏显示切角战术样式剩余手牌数（左刃随槽位色），位置由 PlayerChipsPosition 控制。
   "ShowHandCount": true,
+  // 左侧玩家剩余手牌与技能冷却面板位置（1=名字上方-上层，2=名字上方-贴昵称，3=名字下方-贴星币，4=名字下方-下层；默认 3；与筹码同号时手牌与冷却优先占内层 2/3，筹码避让到外层 1/4；1 与上一名玩家的 3 重叠，4 与下一名玩家的 2 重叠）。
+  "PlayerChipsPosition": 3,
   // 把手牌数变化写入日志。
   "LogHandDetail": false,
   // 玩梅加斯时显示轨道轰炸的理论伤害。
@@ -282,10 +284,10 @@
       "ja": "各戦闘の勝率表示をローダーログへ出力します（既定オフ）。"
     },
     "ShowSkillCooldown": {
-      "zh-Hans": "在左上角玩家星币条正下方右侧显示切角充能样式主动技能冷却（按就绪/即将就绪/冷却中分色并带充能进度条）。",
-      "zh-Hant": "在左上角玩家星幣條正下方右側顯示切角充能樣式主動技能冷卻（按就緒/即將就緒/冷卻中分色並帶充能進度條）。",
-      "en": "Show chamfered charge-bar active skill cooldown chips beneath each player's coin bar (color-coded by readiness with progress meter).",
-      "ja": "左上の各プレイヤーの星コインバー直下（右）にスキルCDのチャージゲージ付きチップを表示します（準備完了／残り1／冷却中で色分け）。"
+      "zh-Hans": "在左上角玩家信息栏显示切角充能样式主动技能冷却（按就绪/即将就绪/冷却中分色并带充能进度条），位置由 PlayerChipsPosition 控制。",
+      "zh-Hant": "在左上角玩家資訊欄顯示切角充能樣式主動技能冷卻（按就緒/即將就緒/冷卻中分色並帶充能進度條），位置由 PlayerChipsPosition 控制。",
+      "en": "Show chamfered charge-bar active skill cooldown chips on each player card (color-coded by readiness with progress meter); row position is controlled by PlayerChipsPosition.",
+      "ja": "左上の各プレイヤー欄にスキルCDのチャージゲージ付きチップを表示します（準備完了／残り1／冷却中で色分け、位置は PlayerChipsPosition で設定）。"
     },
     "LogCdDetail": {
       "zh-Hans": "把技能冷却数据与最终显示值写入日志。",
@@ -294,10 +296,16 @@
       "ja": "スキルクールダウンのデータと最終表示値をログへ出力します。"
     },
     "ShowHandCount": {
-      "zh-Hans": "在左上角玩家星币条正下方左侧显示切角战术样式剩余手牌数（左刃随槽位色）。",
-      "zh-Hant": "在左上角玩家星幣條正下方左側顯示切角戰術樣式剩餘手牌數（左刃隨槽位色）。",
-      "en": "Show chamfered tactical remaining hand-count chips beneath each player's coin bar (slot-colored accent edge).",
-      "ja": "左上の各プレイヤーの星コインバー直下（左）にスロット色の残り手札チップを表示します。"
+      "zh-Hans": "在左上角玩家信息栏显示切角战术样式剩余手牌数（左刃随槽位色），位置由 PlayerChipsPosition 控制。",
+      "zh-Hant": "在左上角玩家資訊欄顯示切角戰術樣式剩餘手牌數（左刃隨槽位色），位置由 PlayerChipsPosition 控制。",
+      "en": "Show chamfered tactical remaining hand-count chips on each player card (slot-colored accent edge); row position is controlled by PlayerChipsPosition.",
+      "ja": "左上の各プレイヤー欄にスロット色の残り手札チップを表示します（位置は PlayerChipsPosition で設定）。"
+    },
+    "PlayerChipsPosition": {
+      "zh-Hans": "左侧玩家剩余手牌与技能冷却面板位置（1=名字上方-上层，2=名字上方-贴昵称，3=名字下方-贴星币，4=名字下方-下层；默认 3；与筹码同号时手牌与冷却优先占内层 2/3，筹码避让到外层 1/4；1 与上一名玩家的 3 重叠，4 与下一名玩家的 2 重叠）。",
+      "zh-Hant": "左側玩家剩餘手牌與技能冷卻面板位置（1=名字上方-上層，2=名字上方-貼暱稱，3=名字下方-貼星幣，4=名字下方-下層；預設 3；與籌碼同號時手牌與冷卻優先佔內層 2/3，籌碼避讓到外層 1/4；1 與上一位玩家的 3 重疊，4 與下一位玩家的 2 重疊）。",
+      "en": "Row position for both remaining hand-count and skill cooldown chips (1=Above name (outer), 2=Above name (near nickname), 3=Below name (under coin bar), 4=Below name (outer); default 3. When colliding with PinnedRelicsMod on the same slot, chips keep inner rows 2/3 and relics shift to outer rows 1/4).",
+      "ja": "残り手札とスキルCDの表示行位置（1=名前の上・外側，2=名前の上・名前寄り，3=名前の下・コインバー直下，4=名前の下・外側；既定 3。チップと同番号の場合は手札・CDが内側 2/3 を優先し、チップが外側 1/4 に退避します）。"
     },
     "LogHandDetail": {
       "zh-Hans": "把手牌数变化写入日志。",

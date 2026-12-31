@@ -100,6 +100,8 @@ namespace PinnedRelicsMod.Tests
                 Assert.True(settings.Enabled);
                 Assert.True(settings.GrayInactive, "grayInactive should default to on");
                 Assert.True(config.Has("grayInactive"), "Defaults did not add grayInactive");
+                Assert.Equal(2, settings.Position);
+                Assert.True(config.Has("position"), "Defaults did not add position");
                 Assert.Equal(28f, settings.Size);
                 Assert.Equal(3f, settings.Gap);
                 Assert.Equal(0f, settings.X);

@@ -137,7 +137,13 @@ namespace CombatOddsMod
         public const float HandBaseNativeWidth = 112f;
         public const float HandWideNativeWidth = 128f;
 
-        // 星币条正下方「分体切角战术微标」几何参数
+        // 玩家卡片 4 个垂直行槽（1=上方外层，2=上方贴昵称，3=下方贴星币，4=下方外层）
+        public const int DefaultChipsPosition = 3;
+        public const int DefaultRelicsPosition = 2;
+        public const float DefaultNameBarTopY = 25f;
+        public const float NameBarGap = 1f;
+        public const float RowStackGap = 2f;
+
         public const float RowStartX = 136f;
         public const float SubRowDefaultBarBottomY = 107f;
         public const float SubRowGapFromBar = 2f;
@@ -315,6 +321,77 @@ namespace CombatOddsMod
         public static float ResolveStartX(float headRightEdge)
         {
             return headRightEdge > 120f ? Math.Max(RowStartX, headRightEdge - 1f) : RowStartX;
+        }
+
+        /// <summary>归一化玩家信息栏垂直行号（1..4），非法值回退默认值。</summary>
+        public static int NormalizePosition(int value, int fallback = DefaultChipsPosition)
+        {
+            return value >= 1 && value <= 4 ? value : fallback;
+        }
+
+        /// <summary>按兄弟节点垂直中心判定它当前落在 1..4 哪个行槽内。</summary>
+        public static int ClassifyRowSlot(float centerY, float nameBarTopY, float coinBarBottomY)
+        {
+            float nameTop = ResolveNameBarTopY(nameBarTopY);
+            float coinBottom = ResolveCoinBarBottomY(coinBarBottomY);
+            float aboveSplit = nameTop - NameBarGap - SubRowHeight - RowStackGap * 0.5f; // 默认 -4
+            float midSplit = (nameTop + coinBottom) * 0.5f;                             // 默认 66
+            float belowSplit = coinBottom + SubRowGapFromBar + SubRowHeight + RowStackGap * 0.5f; // 默认 137
+            if (centerY < aboveSplit) return 1;
+            if (centerY < midSplit) return 2;
+            if (centerY < belowSplit) return 3;
+            return 4;
+        }
+
+        /// <summary>
+        /// 同号冲突解析（手牌+CD 端）：手牌+CD 优先占内层 2/3，因此仅在自身配置外层 1/4 且筹码实际占用同号时退向内层 2/3。
+        /// 筹码端对应规则：仅在自身配置内层 2/3 且手牌+CD 实际占用同号时退向外层 1/4。两规则单向互补，不会乒乓震荡。
+        /// </summary>
+        public static int ResolveEffectiveChipsSlot(int configuredSlot, int visibleRelicsSlot)
+        {
+            int slot = NormalizePosition(configuredSlot, DefaultChipsPosition);
+            if (slot == 1 && visibleRelicsSlot == 1) return 2;
+            if (slot == 4 && visibleRelicsSlot == 4) return 3;
+            return slot;
+        }
+
+        public static float ResolveNameBarTopY(float measuredNameBarTopY)
+        {
+            return measuredNameBarTopY > 15f && measuredNameBarTopY < 50f
+                ? measuredNameBarTopY
+                : DefaultNameBarTopY;
+        }
+
+        public static float ResolveCoinBarBottomY(float measuredCoinBarBottomY)
+        {
+            return measuredCoinBarBottomY > 85f && measuredCoinBarBottomY < 120f
+                ? measuredCoinBarBottomY
+                : SubRowDefaultBarBottomY;
+        }
+
+        /// <summary>
+        /// 计算 1..4 任意行槽对应的微标顶边 Y（不含跨槽重叠检查）。
+        ///   - 1：名字上方外层（默认 y=-32..-5，距上槽星币条 -34 留 2px）
+        ///   - 2：名字上方内层（默认 y=-3..24，距昵称条 25 留 1px）
+        ///   - 3：名字下方内层（默认 y=109..136，距星币条 107 留 2px）
+        ///   - 4：名字下方外层（默认 y=138..165，距下槽昵称条 166 留 1px）
+        /// </summary>
+        public static float ResolveChipsRowTopY(int effectiveSlot, float measuredNameBarTopY, float measuredCoinBarBottomY)
+        {
+            int slot = NormalizePosition(effectiveSlot, DefaultChipsPosition);
+            float nameTop = ResolveNameBarTopY(measuredNameBarTopY);
+            float coinBottom = ResolveCoinBarBottomY(measuredCoinBarBottomY);
+            switch (slot)
+            {
+                case 1:
+                    return nameTop - NameBarGap - SubRowHeight - RowStackGap - SubRowHeight; // 默认 -32
+                case 2:
+                    return nameTop - NameBarGap - SubRowHeight; // 默认 -3
+                case 4:
+                    return coinBottom + SubRowGapFromBar + SubRowHeight + RowStackGap; // 默认 138
+                default:
+                    return ResolveSubRowTopY(coinBottom); // 默认 109
+            }
         }
 
         /// <summary>副栏顶边：紧贴星币主条下缘留 2px 呼吸缝，并钳制在不会侵入下一槽位头像的范围内。</summary>

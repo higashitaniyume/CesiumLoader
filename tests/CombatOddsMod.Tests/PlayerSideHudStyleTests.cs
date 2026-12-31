@@ -128,6 +128,49 @@ namespace CombatOddsMod.Tests
         }
 
         [Fact]
+        public void ResolveChipsRowTopY_PlacesAllFourSlotsWithoutOverlap()
+        {
+            float s1Top = PlayerSideHudStyle.ResolveChipsRowTopY(1, 25f, 107f);
+            float s2Top = PlayerSideHudStyle.ResolveChipsRowTopY(2, 25f, 107f);
+            float s3Top = PlayerSideHudStyle.ResolveChipsRowTopY(3, 25f, 107f);
+            float s4Top = PlayerSideHudStyle.ResolveChipsRowTopY(4, 25f, 107f);
+            float h = PlayerSideHudStyle.SubRowHeight;
+
+            // 上槽星币条下缘在当前槽为 107 - 141 = -34；下槽昵称条上缘在当前槽为 141 + 25 = 166
+            Assert.Equal(-32f, s1Top, 1);
+            Assert.Equal(-3f, s2Top, 1);
+            Assert.Equal(109f, s3Top, 1);
+            Assert.Equal(138f, s4Top, 1);
+
+            Assert.True(s1Top > -34f);
+            Assert.True(s1Top + h < s2Top);
+            Assert.True(s2Top + h <= 25f);
+            Assert.True(s3Top > 107f);
+            Assert.True(s3Top + h < s4Top);
+            Assert.True(s4Top + h < 166f);
+
+            Assert.Equal(1, PlayerSideHudStyle.ClassifyRowSlot(s1Top + h * 0.5f, 25f, 107f));
+            Assert.Equal(2, PlayerSideHudStyle.ClassifyRowSlot(s2Top + h * 0.5f, 25f, 107f));
+            Assert.Equal(3, PlayerSideHudStyle.ClassifyRowSlot(s3Top + h * 0.5f, 25f, 107f));
+            Assert.Equal(4, PlayerSideHudStyle.ClassifyRowSlot(s4Top + h * 0.5f, 25f, 107f));
+        }
+
+        [Fact]
+        public void ResolveEffectiveChipsSlot_KeepsInnerRowsWhenCollidingWithRelics()
+        {
+            Assert.Equal(3, PlayerSideHudStyle.NormalizePosition(0));
+            Assert.Equal(3, PlayerSideHudStyle.NormalizePosition(5));
+            Assert.Equal(2, PlayerSideHudStyle.ResolveEffectiveChipsSlot(1, visibleRelicsSlot: 1));
+            Assert.Equal(1, PlayerSideHudStyle.ResolveEffectiveChipsSlot(1, visibleRelicsSlot: 2));
+            Assert.Equal(2, PlayerSideHudStyle.ResolveEffectiveChipsSlot(2, visibleRelicsSlot: 2));
+            Assert.Equal(3, PlayerSideHudStyle.ResolveEffectiveChipsSlot(3, visibleRelicsSlot: 3));
+            Assert.Equal(3, PlayerSideHudStyle.ResolveEffectiveChipsSlot(4, visibleRelicsSlot: 4));
+            Assert.Equal(4, PlayerSideHudStyle.ResolveEffectiveChipsSlot(4, visibleRelicsSlot: 3));
+            Assert.Equal(1, PlayerSideHudStyle.ResolveEffectiveChipsSlot(1, visibleRelicsSlot: 0));
+            Assert.Equal(4, PlayerSideHudStyle.ResolveEffectiveChipsSlot(4, visibleRelicsSlot: 0));
+        }
+
+        [Fact]
         public void PillTextStyle_UsesPureWhiteWithoutOutline()
         {
             var white = new HudRgba(0xFF, 0xFF, 0xFF, 0xFF);

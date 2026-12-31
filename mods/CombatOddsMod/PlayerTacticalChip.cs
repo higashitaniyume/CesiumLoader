@@ -407,10 +407,15 @@ namespace CombatOddsMod
             catch { }
         }
 
-        /// <summary>测量星币+星级主条（n82/n83）正下方的微标锚点坐标。</summary>
-        internal static void MeasureSubRowAnchor(UI.UICom_PlayerInfo info, out float startX, out float topY)
+        internal const string HandChipNodeName = "cesium-hand-count";
+        internal const string CooldownChipNodeName = "cesium-skill-cooldown";
+        private const string PinnedRelicsRowName = "PinnedRelicsMod.Row";
+
+        /// <summary>测量玩家信息栏的微标左缘 X、昵称条顶缘 Y、星币主条底缘 Y。</summary>
+        internal static void MeasurePlayerRowAnchors(UI.UICom_PlayerInfo info, out float startX, out float nameBarTopY, out float coinBarBottomY)
         {
             float headRight = 0f;
+            float nameBarTop = 0f;
             float coinBarBottom = 0f;
             if (info != null && !info.isDisposed)
             {
@@ -424,18 +429,29 @@ namespace CombatOddsMod
                 catch { }
                 try
                 {
-                    // 优先直接找到底部的星币+星级背景横条（宽 > 180, y 在 40..75, 高 35..65），避免依赖易变子节点下标
+                    // 按几何特征识别昵称横条与星币+星级横条，避免依赖易变子节点下标
                     int n = info.numChildren;
                     for (int i = 0; i < n; i++)
                     {
                         var child = info.GetChildAt(i);
-                        if (child is GImage img && img.visible
+                        if (child == null || !child.visible) continue;
+                        if (child.width >= 150f && child.height >= 26f && child.height <= 52f
+                            && child.y >= 15f && child.y <= 45f
+                            && (child is GImage || child is GGraph))
+                        {
+                            if (nameBarTop <= 0f || child.y < nameBarTop) nameBarTop = child.y;
+                        }
+                        if (child is GImage img
                             && img.width > 180f && img.height >= 35f && img.height <= 65f
                             && img.y >= 40f && img.y <= 75f)
                         {
                             float bottom = img.y + img.height;
                             if (bottom > coinBarBottom) coinBarBottom = bottom;
                         }
+                    }
+                    if (nameBarTop <= 0f && info.txt_PlayerName != null && !info.txt_PlayerName.isDisposed && info.txt_PlayerName.y > 0f)
+                    {
+                        nameBarTop = info.txt_PlayerName.y;
                     }
                     if (coinBarBottom <= 0f && info.txt_Gold != null && info.txt_Gold.height > 0f)
                     {
@@ -445,7 +461,57 @@ namespace CombatOddsMod
                 catch { }
             }
             startX = PlayerSideHudStyle.ResolveStartX(headRight);
-            topY = PlayerSideHudStyle.ResolveSubRowTopY(coinBarBottom);
+            nameBarTopY = PlayerSideHudStyle.ResolveNameBarTopY(nameBarTop);
+            coinBarBottomY = PlayerSideHudStyle.ResolveCoinBarBottomY(coinBarBottom);
+        }
+
+        /// <summary>检测同父节点下 PinnedRelicsMod 实际可见的筹码行当前占据的行槽（1..4）；不可见返回 0。</summary>
+        internal static int FindVisibleRelicsSlot(UI.UICom_PlayerInfo info, float nameBarTopY, float coinBarBottomY)
+        {
+            if (info == null || info.isDisposed) return 0;
+            try
+            {
+                int n = info.numChildren;
+                for (int i = 0; i < n; i++)
+                {
+                    var child = info.GetChildAt(i);
+                    if (child == null || child.isDisposed || !child.visible) continue;
+                    if (!string.Equals(child.name, PinnedRelicsRowName, StringComparison.Ordinal)) continue;
+                    float visualH = Math.Abs(child.height * child.scaleY);
+                    float visualW = Math.Abs(child.width * child.scaleX);
+                    if (visualW <= 0.5f || visualH <= 0.5f) continue;
+                    float centerY = GetVisualCenterY(child);
+                    return PlayerSideHudStyle.ClassifyRowSlot(centerY, nameBarTopY, coinBarBottomY);
+                }
+            }
+            catch { }
+            return 0;
+        }
+
+        /// <summary>计算当前玩家微标（手牌+CD 共用一行）的左缘 X 与顶边 Y（含同号冲突退让）。</summary>
+        internal static void MeasureRowAnchor(UI.UICom_PlayerInfo info, int configuredPosition, out float startX, out float topY)
+        {
+            MeasurePlayerRowAnchors(info, out startX, out float nameBarTopY, out float coinBarBottomY);
+            int relicsSlot = FindVisibleRelicsSlot(info, nameBarTopY, coinBarBottomY);
+            int effectiveSlot = PlayerSideHudStyle.ResolveEffectiveChipsSlot(configuredPosition, relicsSlot);
+            topY = PlayerSideHudStyle.ResolveChipsRowTopY(effectiveSlot, nameBarTopY, coinBarBottomY);
+        }
+
+        /// <summary>兼容调用：测量星币+星级主条正下方（位置 3）的微标锚点坐标。</summary>
+        internal static void MeasureSubRowAnchor(UI.UICom_PlayerInfo info, out float startX, out float topY)
+        {
+            MeasurePlayerRowAnchors(info, out startX, out _, out float coinBarBottomY);
+            topY = PlayerSideHudStyle.ResolveSubRowTopY(coinBarBottomY);
+        }
+
+        private static float GetVisualCenterY(GObject obj)
+        {
+            float visualH = obj.height * obj.scaleY;
+            if (obj.pivotAsAnchor)
+            {
+                return obj.y + (0.5f - obj.pivotY) * visualH;
+            }
+            return obj.y + visualH * 0.5f;
         }
 
         private static void SetFontSize(GTextField field, int size)

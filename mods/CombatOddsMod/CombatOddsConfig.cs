@@ -67,6 +67,8 @@ namespace CombatOddsMod
         public bool LogCdDetail = false;
         /// <summary>在左侧 HUD 玩家星币条正下方左侧显示剩余手牌数（切角战术微标）。</summary>
         public bool ShowHandCount = true;
+        /// <summary>左侧玩家剩余手牌与技能冷却面板显示位置（1=名字上方-上层，2=名字上方-贴昵称，3=名字下方-贴星币，4=名字下方-下层；默认 3）。</summary>
+        public int PlayerChipsPosition = PlayerSideHudStyle.DefaultChipsPosition;
         /// <summary>把每名玩家的手牌数变化写进日志, 便于排查显示问题。</summary>
         public bool LogHandDetail = false;
         /// <summary>玩梅加斯时, 在右下角发动技能按钮上方显示轨道轰炸的理论伤害(开炮次数 × 单炮伤害); 回放中同样显示。</summary>

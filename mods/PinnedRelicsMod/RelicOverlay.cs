@@ -145,41 +145,23 @@ namespace PinnedRelicsMod
                 info.AddChild(slot.Row);
             }
 
-            // Anchor above the player name bar (using the space freed below the previous slot's bottom row).
-            // Com_PlayerInfo baseline (290×118, pitch 141px): com_Head right=137, name bar n79 top=25, coin bar right=308.
-            float headRight = 0f;
-            float nameBarTop = 0f;
-            try
-            {
-                if (info.com_Head != null && info.com_Head.width > 0f)
-                {
-                    headRight = info.com_Head.x + info.com_Head.width;
-                }
-            }
-            catch { }
-            try
-            {
-                if (info.numChildren > 13)
-                {
-                    var n79 = info.GetChildAt(13);
-                    if (n79 != null && n79.width > 100f) nameBarTop = n79.y;
-                }
-                if (nameBarTop <= 0f && info.txt_PlayerName != null && !info.txt_PlayerName.isDisposed)
-                {
-                    nameBarTop = info.txt_PlayerName.y;
-                }
-            }
-            catch { }
-            float startX = headRight > 120f ? Math.Max(136f, headRight - 1f) : 136f;
-            float baseTopY = nameBarTop > 15f ? nameBarTop : 25f;
+            // Anchor on the selected row (1–4) with one-way collision avoidance against CombatOddsMod chips.
+            // Com_PlayerInfo baseline (290×118, pitch 141px): com_Head right=137, name bar top=25, coin bar bottom=107, right=308.
+            MeasureAnchors(info, out float headRight, out float nameBarTop, out float coinBarBottom);
+            int visibleChipsSlot = FindVisibleChipsSlot(info, settings.Position, nameBarTop, coinBarBottom);
+            int effectiveSlot = RelicRowLayout.ResolveEffectiveSlot(settings.Position, visibleChipsSlot);
+            bool hasSameSideChips = RelicRowLayout.IsSameSide(effectiveSlot, visibleChipsSlot);
+            float effectiveSize = RelicRowLayout.ResolveEffectiveIconSize(settings.Size, effectiveSlot, hasSameSideChips);
+
+            float startX = RelicRowLayout.ResolveStartX(headRight);
             float x = Math.Max(0f, startX + settings.X);
-            float y = baseTopY - settings.Size + settings.Y;
+            float y = RelicRowLayout.ResolveRowTopY(effectiveSlot, nameBarTop, coinBarBottom, effectiveSize, settings.Y);
             float maxRight = Math.Max(info.width, 308f);
             float available = Math.Max(0f, maxRight - x - 4f);
-            float scale = RelicCatalog.FitScale(count, settings.Size, settings.Gap, available);
+            float scale = RelicCatalog.FitScale(count, effectiveSize, settings.Gap, available);
             slot.Row.SetXY(x, y);
             slot.Row.SetScale(scale, scale);
-            slot.Row.SetSize(count * settings.Size + (count - 1) * settings.Gap, settings.Size);
+            slot.Row.SetSize(count * effectiveSize + (count - 1) * settings.Gap, effectiveSize);
             _cleared = false;
             // Nothing fits: no point building icons that would render at zero size.
             if (scale <= 0f) { slot.Row.visible = false; DiagRow(index, slot, now, count, 0, false, scale, available, false); return; }
@@ -211,8 +193,8 @@ namespace PinnedRelicsMod
                     if (!EnsureIcon(slot, i, now)) { loaded = false; continue; }
                 }
                 slot.Icons[i].View.visible = true;
-                slot.Icons[i].View.SetXY(column++ * (settings.Size + settings.Gap), 0);
-                slot.Icons[i].Layout(settings.Size);
+                slot.Icons[i].View.SetXY(column++ * (effectiveSize + settings.Gap), 0);
+                slot.Icons[i].Layout(effectiveSize);
                 slot.Icons[i].SetActive(!settings.GrayInactive || RelicConditions.IsActive(_selection[i].Id, state));
                 if (!slot.Icons[i].IsLoaded) loaded = false;
             }
@@ -223,6 +205,87 @@ namespace PinnedRelicsMod
                 slot.ReportedShown = true;
                 OnShown?.Invoke("玩家栏 " + (index + 1) + " 已创建并显示 " + column + " 个持有筹码图标（游戏原生资源）。");
             }
+        }
+
+        private static void MeasureAnchors(UICom_PlayerInfo info, out float headRight, out float nameBarTop, out float coinBarBottom)
+        {
+            headRight = 0f;
+            nameBarTop = 0f;
+            coinBarBottom = 0f;
+            if (info == null || info.isDisposed) return;
+            try
+            {
+                if (info.com_Head != null && info.com_Head.width > 0f)
+                {
+                    headRight = info.com_Head.x + info.com_Head.width;
+                }
+            }
+            catch { }
+            try
+            {
+                int n = info.numChildren;
+                for (int i = 0; i < n; i++)
+                {
+                    var child = info.GetChildAt(i);
+                    if (child == null || !child.visible) continue;
+                    if (child.width >= 150f && child.height >= 26f && child.height <= 52f
+                        && child.y >= 15f && child.y <= 45f
+                        && (child is GImage || child is GGraph))
+                    {
+                        if (nameBarTop <= 0f || child.y < nameBarTop) nameBarTop = child.y;
+                    }
+                    if (child is GImage img
+                        && img.width > 180f && img.height >= 35f && img.height <= 65f
+                        && img.y >= 40f && img.y <= 75f)
+                    {
+                        float bottom = img.y + img.height;
+                        if (bottom > coinBarBottom) coinBarBottom = bottom;
+                    }
+                }
+                if (nameBarTop <= 0f && info.txt_PlayerName != null && !info.txt_PlayerName.isDisposed && info.txt_PlayerName.y > 0f)
+                {
+                    nameBarTop = info.txt_PlayerName.y;
+                }
+                if (coinBarBottom <= 0f && info.txt_Gold != null && info.txt_Gold.height > 0f)
+                {
+                    coinBarBottom = info.txt_Gold.y + info.txt_Gold.height + 6f;
+                }
+            }
+            catch { }
+            nameBarTop = RelicRowLayout.ResolveNameBarTopY(nameBarTop);
+            coinBarBottom = RelicRowLayout.ResolveCoinBarBottomY(coinBarBottom);
+        }
+
+        private static int FindVisibleChipsSlot(UICom_PlayerInfo info, int configuredSlot, float nameBarTop, float coinBarBottom)
+        {
+            if (info == null || info.isDisposed) return 0;
+            int foundSlot = 0;
+            try
+            {
+                int n = info.numChildren;
+                for (int i = 0; i < n; i++)
+                {
+                    var child = info.GetChildAt(i);
+                    if (child == null || child.isDisposed || !child.visible) continue;
+                    if (!string.Equals(child.name, RelicRowLayout.HandChipNodeName, StringComparison.Ordinal)
+                        && !string.Equals(child.name, RelicRowLayout.CooldownChipNodeName, StringComparison.Ordinal))
+                        continue;
+                    float visualW = Math.Abs(child.width * child.scaleX);
+                    float visualH = Math.Abs(child.height * child.scaleY);
+                    if (visualW <= 0.5f || visualH <= 0.5f) continue;
+                    float centerY = child.pivotAsAnchor
+                        ? child.y + (0.5f - child.pivotY) * child.height * child.scaleY
+                        : child.y + child.height * child.scaleY * 0.5f;
+                    int slot = RelicRowLayout.ClassifyRowSlot(centerY, nameBarTop, coinBarBottom);
+                    if (slot == configuredSlot) return slot;
+                    if (foundSlot == 0 || RelicRowLayout.IsSameSide(configuredSlot, slot))
+                    {
+                        foundSlot = slot;
+                    }
+                }
+            }
+            catch { }
+            return foundSlot;
         }
 
         private static bool HasIcon(Slot slot, int index)

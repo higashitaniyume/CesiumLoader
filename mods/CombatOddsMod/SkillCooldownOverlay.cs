@@ -22,6 +22,7 @@ namespace CombatOddsMod
         private readonly int[] _lastShown = { -1, -1, -1, -1 };
         private readonly int[] _lastTotal = { -1, -1, -1, -1 };
         private bool _enabled = true;
+        private int _position = PlayerSideHudStyle.DefaultChipsPosition;
         private bool _started;
         private bool _warned;
 
@@ -42,6 +43,12 @@ namespace CombatOddsMod
         {
             _enabled = enabled;
             _cooldowns.SetEnabled(enabled);
+        }
+
+        /// <summary>设置显示行位置（1=上方外层，2=上方贴昵称，3=下方贴星币，4=下方外层）。</summary>
+        public void SetPosition(int position)
+        {
+            _position = PlayerSideHudStyle.NormalizePosition(position, PlayerSideHudStyle.DefaultChipsPosition);
         }
 
         /// <summary>把每条 CD 数据与最终显示值写进日志(排查显示问题用)。</summary>
@@ -186,7 +193,7 @@ namespace CombatOddsMod
             {
                 DisposeSlot(index);
                 var clockIcon = PlayerSidePill.TryCreateImage(PlayerSidePill.NativeClockUrl);
-                chip = PlayerTacticalChip.Create("cesium-skill-cooldown", info, clockIcon, null,
+                chip = PlayerTacticalChip.Create(PlayerTacticalChip.CooldownChipNodeName, info, clockIcon, null,
                     baseFontSize: 18, showProgressBar: true);
                 if (chip == null) return;
                 _chips[index] = chip;
@@ -207,9 +214,15 @@ namespace CombatOddsMod
             var palette = PlayerSideHudStyle.GetCooldownChipPalette(state);
             float progress = PlayerSideHudStyle.ComputeCooldownProgress(remaining, total);
 
-            PlayerTacticalChip.MeasureSubRowAnchor(info, out float startX, out float topY);
+            PlayerTacticalChip.MeasureRowAnchor(info, _position, out float startX, out float topY);
             float handRightX = 0f;
-            bool hasVisibleHand = _hand != null && _hand.TryGetVisibleRightX(index, out handRightX);
+            float handTopY = 0f;
+            bool hasVisibleHand = _hand != null && _hand.TryGetVisibleAnchor(index, out handRightX, out handTopY);
+            if (hasVisibleHand)
+            {
+                // 同帧对齐手牌微标的垂直位置，避免切换瞬间错行
+                topY = handTopY;
+            }
             var layout = PlayerSideHudStyle.ComputeCooldownChipLayout(startX, topY, hasVisibleHand, handRightX, text);
 
             _playerIds[index] = player.player.Id;

@@ -127,6 +127,7 @@ namespace CombatOddsMod
                         configChanged |= c.SetDefault("PlayerAttrOffsetX", d.PlayerAttrOffsetX);
                         configChanged |= c.SetDefault("PlayerAttrOffsetY", d.PlayerAttrOffsetY);
                         configChanged |= c.SetDefault("PlayerAttrFontSize", d.PlayerAttrFontSize);
+                        configChanged |= c.SetDefault("PlayerChipsPosition", d.PlayerChipsPosition);
                         configChanged |= c.SetDefault("AlwaysShowTileDistance", d.AlwaysShowTileDistance);
                         configChanged |= c.SetDefault("ToggleTileDistanceKey", d.ToggleTileDistanceKey);
                     }
@@ -162,6 +163,7 @@ namespace CombatOddsMod
                     _cfg.LogBattleOdds         = c.GetBool("LogBattleOdds", d.LogBattleOdds);
                     _cfg.ShowSkillCooldown     = c.GetBool("ShowSkillCooldown", d.ShowSkillCooldown);
                     _cfg.ShowHandCount         = c.GetBool("ShowHandCount", d.ShowHandCount);
+                    _cfg.PlayerChipsPosition   = PlayerSideHudStyle.NormalizePosition(c.GetInt("PlayerChipsPosition", d.PlayerChipsPosition), d.PlayerChipsPosition);
                     _cfg.LogHandDetail         = c.GetBool("LogHandDetail", d.LogHandDetail);
                     _cfg.ShowMegasDamage       = c.GetBool("ShowMegasDamage", d.ShowMegasDamage);
                     _cfg.MegasDamageOffsetX    = c.GetDouble("MegasDamageOffsetX", d.MegasDamageOffsetX);
@@ -223,6 +225,7 @@ namespace CombatOddsMod
                         c.Set("LogBattleOdds", _cfg.LogBattleOdds);
                         c.Set("ShowSkillCooldown", _cfg.ShowSkillCooldown);
                         c.Set("ShowHandCount", _cfg.ShowHandCount);
+                        c.Set("PlayerChipsPosition", _cfg.PlayerChipsPosition);
                         c.Set("LogHandDetail", _cfg.LogHandDetail);
                         c.Set("ShowMegasDamage", _cfg.ShowMegasDamage);
                         c.Set("MegasDamageOffsetX", _cfg.MegasDamageOffsetX);
@@ -267,6 +270,7 @@ namespace CombatOddsMod
             if (_skillCooldown != null)
             {
                 _skillCooldown.SetEnabled(_cfg.ShowSkillCooldown);
+                _skillCooldown.SetPosition(_cfg.PlayerChipsPosition);
                 _skillCooldown.SetLogDetail(_cfg.LogCdDetail);
             }
             if (_monsterCooldown != null)
@@ -290,6 +294,7 @@ namespace CombatOddsMod
             if (_handCount != null)
             {
                 _handCount.SetEnabled(_cfg.ShowHandCount);
+                _handCount.SetPosition(_cfg.PlayerChipsPosition);
                 _handCount.SetLogDetail(_cfg.LogHandDetail);
             }
             if (_offlineTeammate != null)
@@ -381,11 +386,12 @@ namespace CombatOddsMod
             }
             catch (Exception e) { SdkLog.Warn("CombatOdds", "防御选择按钮提示初始化失败: " + e.Message); }
 
-            // 左侧 HUD 每名玩家星币条正下方左侧的剩余手牌数切角微标(出牌/摸牌/换牌后随实时数据刷新)。
+            // 左侧 HUD 每名玩家剩余手牌数与技能冷却微标（位置由 PlayerChipsPosition 1..4 控制，同号时优先占内层 2/3）。
             try
             {
                 _handCount = new HandCountOverlay();
                 _handCount.SetEnabled(_cfg.ShowHandCount);
+                _handCount.SetPosition(_cfg.PlayerChipsPosition);
                 _handCount.SetLogDetail(_cfg.LogHandDetail);
                 _handCount.Start();
             }
@@ -395,6 +401,7 @@ namespace CombatOddsMod
             {
                 _skillCooldown = new SkillCooldownOverlay(_handCount);
                 _skillCooldown.SetEnabled(_cfg.ShowSkillCooldown);
+                _skillCooldown.SetPosition(_cfg.PlayerChipsPosition);
                 _skillCooldown.SetLogDetail(_cfg.LogCdDetail);
                 _skillCooldown.Start();
             }
