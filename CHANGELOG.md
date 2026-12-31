@@ -2,6 +2,17 @@
 
 欢迎您使用 **CesiumLoader** 模组加载器，衷心感谢您的信任与支持！如果您在游戏或模组加载过程中遇到任何异常、兼容问题或有改进建议，非常欢迎前往 [GitHub Issues](https://github.com/aspatoys/CesiumLoader/issues) 反馈，也可以加入企鹅三群 **1071939984**（主群）、一群 **1078464597**（[点击加群](https://qm.qq.com/cgi-bin/qm/qr?k=tYrqev4U2Xr2PPAA4EkILA0NKmP3zgeU&jump_from=webapi&authKey=jHiIqsg0jEV53dBtQ9V3qXohKKHwLDGmfWprcrg7gueM9pU9iz+ST/QHR6d1j3wa)）、二群 **1132381330**（[点击加群](https://qm.qq.com/cgi-bin/qm/qr?k=hdNymhlWG6hpneJRaz_KQBWwhDUoDsTN&jump_from=webapi&authKey=Z0K81bVlJ0c0wN4pO2EKOmudeBnc+AC3aR1UiYY3UXObTHdfvrnJIxfE+KxDyfZX)）或 [Discord 频道](https://discord.gg/SZaYSwGX94) 与我们联系交流，我们会认真倾听并尽力协助处理。
 
+## [5.2.0] - 2027-01-01
+
+### 内置模组
+
+- `CombatOddsMod`（`3.4.0`）：
+  - 新增 `PlayerChipsPosition` 配置项（默认 `3`），支持将左侧玩家信息栏的剩余手牌与主动技能冷却微标在 4 个固定行位间切换：`1`=名字上方-上层、`2`=名字上方-贴昵称、`3`=名字下方-贴星币、`4`=名字下方-下层，支持热重载实时换位。
+  - 与 `PinnedRelicsMod` 处于同一行位时，手牌与冷却微标优先占据内层（`2`/`3`），筹码图标自动避让至外层（`1`/`4`）；同时按几何特征自动测量昵称条与星币条锚点。
+- `PinnedRelicsMod`（`1.5.0`）：
+  - 新增 `position` 配置项（默认 `2`），支持将置顶筹码图标行在 4 个固定行位间切换（`1`=名字上方-上层、`2`=名字上方-贴昵称、`3`=名字下方-贴星币、`4`=名字下方-下层），兼容旧配置文件并保留现有自定义名单。
+  - 与 `CombatOddsMod` 同号时自动避让至外层（`1`/`4`），在同侧上下并排或外层行位时自动将图标边长上限钳制为 `28` 以避免遮挡相邻行。
+
 ## [5.1.1] - 2027-01-01
 
 ### 内置模组

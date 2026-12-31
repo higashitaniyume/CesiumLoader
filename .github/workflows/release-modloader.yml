@@ -690,6 +690,20 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
+          # 从 CHANGELOG.md 提取当前版本小节作为 Release Note（去除 UTF-8 BOM）。
+          version="${GITHUB_REF_NAME#modloader-}"
+          python3 - "$version" <<'PY'
+          import pathlib, re, sys
+          ver = sys.argv[1]
+          changelog = pathlib.Path("artifacts/CHANGELOG.md")
+          notes = ""
+          if changelog.exists():
+              text = changelog.read_text(encoding="utf-8-sig")
+              m = re.search(rf"^## \[{re.escape(ver)}\][^\n]*\n(.*?)(?=^## \[|\Z)", text, re.S | re.M)
+              if m:
+                  notes = m.group(1).strip()
+          pathlib.Path("release-notes.md").write_text((notes + "\n") if notes else "", encoding="utf-8")
+          PY
           # 候选版本标 prerelease(不替换 Latest)，正式版直接置顶。
           #
           # 这里不用 action-gh-release 的 prerelease/make_latest 输入：模板表达式的结果是
@@ -697,10 +711,10 @@ jobs:
           case "$GITHUB_REF_NAME" in
             modloader-3.5.1|modloader-3.5.2|modloader-3.6.0|modloader-3.7.1|modloader-4.1.0|modloader-4.2.6)
               gh release create "$GITHUB_REF_NAME" artifacts/* \
-                --title "$GITHUB_REF_NAME" --notes "" --prerelease ;;
+                --title "$GITHUB_REF_NAME" --notes-file release-notes.md --prerelease ;;
             *)
               gh release create "$GITHUB_REF_NAME" artifacts/* \
-                --title "$GITHUB_REF_NAME" --notes "" --latest ;;
+                --title "$GITHUB_REF_NAME" --notes-file release-notes.md --latest ;;
           esac
 
       # 候选版本不推 NuGet: apcsm 的稳定通道只发正式版, 候选版留给手动安装。
