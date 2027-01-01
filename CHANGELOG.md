@@ -2,6 +2,22 @@
 
 欢迎您使用 **CesiumLoader** 模组加载器，衷心感谢您的信任与支持！如果您在游戏或模组加载过程中遇到任何异常、兼容问题或有改进建议，非常欢迎前往 [GitHub Issues](https://github.com/aspatoys/CesiumLoader/issues) 反馈，也可以加入企鹅三群 **1071939984**（主群）、一群 **1078464597**（[点击加群](https://qm.qq.com/cgi-bin/qm/qr?k=tYrqev4U2Xr2PPAA4EkILA0NKmP3zgeU&jump_from=webapi&authKey=jHiIqsg0jEV53dBtQ9V3qXohKKHwLDGmfWprcrg7gueM9pU9iz+ST/QHR6d1j3wa)）、二群 **1132381330**（[点击加群](https://qm.qq.com/cgi-bin/qm/qr?k=hdNymhlWG6hpneJRaz_KQBWwhDUoDsTN&jump_from=webapi&authKey=Z0K81bVlJ0c0wN4pO2EKOmudeBnc+AC3aR1UiYY3UXObTHdfvrnJIxfE+KxDyfZX)）或 [Discord 频道](https://discord.gg/SZaYSwGX94) 与我们联系交流，我们会认真倾听并尽力协助处理。
 
+## [5.3.0] - 2027-01-01
+
+### SDK
+
+- 新增声明式字段界面元数据 `ConfigFieldMeta`（支持分组 `Section`、显示名 `DisplayName`、范围与步进 `Range`、枚举选项 `Select`、只读与重启提示以及排序），`ModConfig.SetDefault(...)` 新增自动记录默认值与可选 `ConfigFieldMeta` 参数，`ConfigDoc` 新增语言归一化与回退解析（`NormalizeLanguage` / `Resolve`）。
+- 新增 `JsonScalarPatcher`（按 JSON 键名原地替换标量值，完整保留 `config.json` 中的 `_comments` 与缩进格式）、`ModConfig.ApplyExternalValues`、`ModHost.ApplyExternalConfig` / `ReloadModConfig` / `OverridesConfigChanged`，支持在游戏运行期安全写入并实时触发目标模组 `OnConfigChanged()`。
+- 新增 `ModSettingsBridge`（`CesiumLoader.SDK.UserInterface`），支持其他模组在不引用 `ModSettingsMod` 程序集的前提下唤起游戏内模组设置界面。
+
+### 内置模组
+
+- 新增 `ModSettingsMod`（`1.0.0`，内置模组增至 30 个）：游戏内实时模组配置中心，支持游戏原生「设置」底栏入口与 PC 快捷键（默认 `F7`）、双栏检索与透视停靠预览模式、原版浅色/星趴深色双主题、开关/滑块/步进/直输/浮动下拉/按键录制（含冲突检测）/只读 JSON 查看、500ms 防抖保注释落盘与会话撤销/恢复默认/重读磁盘。
+- 为 10 个高频内置模组（`CombatOddsMod`、`PvePanelMod`、`HideHudMod`、`CharacterTransparencyMod`、`AngelModeUnlockMod`、`ShopRelicPeekMod`、`PinnedRelicsMod`、`PlayerBehaviorMod`、`SpeedHackMod`、`UpdateNoticeMod`）补充 `ConfigFieldMeta` 界面元数据，在 `ModSettingsMod` 中以分组、滑块与下拉控件呈现。
+- `PlayerBehaviorMod`（`1.3.0`）：新增出牌数与累计步数统计及跨局同步修正；新增可选统一对局 ESC 菜单（配置项 `rewriteEscMenu`，默认关闭，可在局内 ESC 界面即时切换），集成局内好友/资料/聊天浮层、资料直达与自动点赞状态切换，并优化经典侧栏与静音列表布局。
+- `AutoThanksMod`（`1.4.4`）：暴露按玩家查询/切换自动点赞状态的运行时桥接接口；当 `PlayerBehaviorMod` 统一对局 ESC 菜单启用时自动隐藏旧版悬浮 ESC 面板。
+- `ShopRelicPeekMod`（`1.3.3`）：局内打开 ESC 菜单时自动隐藏商店与筹码悬浮看板并屏蔽清空热键，关闭后完整保留已有追踪状态。
+
 ## [5.2.0] - 2027-01-01
 
 ### 内置模组

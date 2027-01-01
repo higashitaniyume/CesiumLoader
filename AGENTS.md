@@ -1,5 +1,7 @@
 # CesiumLoader 模组开发指南（AI Agent / 开发者参考）
 
+> **强制规则**：以后开发、修改、移植、审查或打包任何模组（无论是内置模组还是工坊/第三方模组），都必须先载入并使用 `cesium-mod-dev` Skill（`npx skills add aspatoys/CesiumLoader` / [skills/cesium-mod-dev/SKILL.md](skills/cesium-mod-dev/SKILL.md)），严格遵守其 HybridCLR 红线、`apcsm` 工作流与发布自检清单。
+
 本文面向使用 CesiumLoader 为《吉星派对 / Astral Party》开发第三方模组的开发者与 AI 编程助手（Agent）。阅读本文即可快速了解项目脚手架、HybridCLR 运行时红线、SDK 能力入口、离线模拟测试与实机非交互调试方法。
 
 ---
@@ -19,7 +21,7 @@
 
   [assembly: ModManifest("MyMod", "1.0.0", "YourName", "模组简介",
       Permissions = ModPermission.ReadGameState,
-      SdkVersion = "5.2.0",
+      SdkVersion = "5.3.0",
       Platforms = ModPlatform.Windows | ModPlatform.Android)]
   ```
   - 若模组仅支持桌面端（如依赖 Windows 窗口焦点或桌面热键），将 `Platforms` 设为 `ModPlatform.Windows`。
