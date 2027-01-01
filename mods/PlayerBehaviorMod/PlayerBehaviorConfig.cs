@@ -15,6 +15,7 @@ namespace PlayerBehaviorMod
         public const int DefaultMaxRecordsValue = 200;
         public const bool DefaultEnableStatsOverlayValue = true;
         public const string DefaultStatsHoldKeyName = "Tab";
+        public const bool DefaultRewriteEscMenuValue = false;
 
         public bool Enabled { get; set; } = DefaultEnabled;
         public bool DefaultIncludeSelf { get; set; } = DefaultIncludeSelfValue;
@@ -23,6 +24,7 @@ namespace PlayerBehaviorMod
         public int MaxRecords { get; set; } = DefaultMaxRecordsValue;
         public bool EnableStatsOverlay { get; set; } = DefaultEnableStatsOverlayValue;
         public string StatsHoldKeyName { get; set; } = DefaultStatsHoldKeyName;
+        public bool RewriteEscMenu { get; set; } = DefaultRewriteEscMenuValue;
 
         public static int ClampMaxRecords(int value)
         {

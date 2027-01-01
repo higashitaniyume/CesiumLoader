@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Reflection;
 using CesiumLoader.SDK.Engine;
 using CesiumLoader.SDK.Events;
 using CesiumLoader.SDK.Gameplay;
@@ -27,6 +28,11 @@ namespace ShopRelicPeekMod
 
     public sealed class ShopRelicPeekController : ModBase
     {
+        private static readonly FieldInfo CachedSettingInBattleField =
+            typeof(UIManager).GetField("_cachedSettingInBattle", BindingFlags.Instance | BindingFlags.NonPublic);
+        private static readonly FieldInfo CachedSinglePlayerSettingField =
+            typeof(UIManager).GetField("_cachedSinglePlayerSettingInBattleWindow", BindingFlags.Instance | BindingFlags.NonPublic);
+
         private readonly ShopRelicPeekConfig _cfg = new ShopRelicPeekConfig();
         private readonly ShopRelicTracker _tracker = new ShopRelicTracker();
         private readonly PeekOverlayPanel _shopOverlay = new PeekOverlayPanel("ShopPeekOverlay", 25000);
@@ -287,6 +293,13 @@ namespace ShopRelicPeekMod
                     _tracker.OnRoundChanged(now);
                 }
 
+                if (IsEscMenuShowing())
+                {
+                    _shopOverlay.Hide();
+                    _relicOverlay.Hide();
+                    return;
+                }
+
                 // Throttle text rebuild to 4Hz; overlay internal dedup already avoids re-render when unchanged.
                 bool needRebuild = now >= _nextTextBuild;
                 if (needRebuild)
@@ -344,9 +357,35 @@ namespace ShopRelicPeekMod
             }
         }
 
+        private static bool IsEscMenuShowing()
+        {
+            try
+            {
+                if (!SimpleSingletonProvider<UIManager>.hasInstance) return false;
+                UIManager uiMgr = SimpleSingletonProvider<UIManager>.inst;
+                if (uiMgr == null) return false;
+
+                if (CachedSettingInBattleField?.GetValue(uiMgr) is BaseWindow settingWin &&
+                    !settingWin.isDisposed && settingWin.isShowing)
+                {
+                    return true;
+                }
+
+                if (CachedSinglePlayerSettingField?.GetValue(uiMgr) is BaseWindow spWin &&
+                    !spWin.isDisposed && spWin.isShowing)
+                {
+                    return true;
+                }
+            }
+            catch { }
+
+            return false;
+        }
+
         private bool CheckClearHotkey()
         {
             if (_clearKeyCode == KeyCode.None) return false;
+            if (IsEscMenuShowing()) return false;
             try
             {
                 if (InputService.IsKeyPressed(_clearKeyCode))

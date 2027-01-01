@@ -37,18 +37,203 @@ namespace PlayerBehaviorMod
         }
     }
 
+    /// <summary>统一重写后的 ESC 菜单枢纽布局（纯托管结构，脱离 Unity/FairyGUI 依赖）。</summary>
+    internal readonly struct EscHubLayout
+    {
+        public readonly PanelRect Hub;
+        public readonly PanelRect Header;
+        public readonly PanelRect LeftRail;
+        public readonly PanelRect Showcase;
+        public readonly float ActionScale;
+        public readonly float ActionWidth;
+        public readonly float ActionHeight;
+        public readonly float ActionGap;
+        public readonly float ContinueScale;
+        public readonly float LockAvatarScale;
+        public readonly bool IsWideShowcase;
+        public readonly int StatsTileColumns;
+
+        public EscHubLayout(
+            PanelRect hub,
+            PanelRect header,
+            PanelRect leftRail,
+            PanelRect showcase,
+            float actionScale,
+            float actionWidth,
+            float actionHeight,
+            float actionGap,
+            float continueScale,
+            float lockAvatarScale,
+            bool isWideShowcase,
+            int statsTileColumns)
+        {
+            Hub = hub;
+            Header = header;
+            LeftRail = leftRail;
+            Showcase = showcase;
+            ActionScale = actionScale;
+            ActionWidth = actionWidth;
+            ActionHeight = actionHeight;
+            ActionGap = actionGap;
+            ContinueScale = continueScale;
+            LockAvatarScale = lockAvatarScale;
+            IsWideShowcase = isWideShowcase;
+            StatsTileColumns = statsTileColumns;
+        }
+    }
+
     /// <summary>
     /// ESC 行为统计面板的位置自适应与虚拟列表窗口计算（零 Unity/FairyGUI 依赖）。
-    /// 优先停靠在原版 ESC 按钮列右侧，与左侧 AutoThanksMod 形成对称布局。
+    /// 优先停靠在原版 ESC 按钮列右侧，与左侧 AutoThanksMod 形成对称布局；
+    /// 统一枢纽重写模式下则将原版操作栏与数据看板整合进同一个原生风格窗口内。
     /// </summary>
     internal static class EscPanelLayout
     {
         public const float Margin = 24f;
         public const float AnchorGap = 28f;
-        public const float PreferredWidth = 560f;
+        public const float PreferredWidth = 640f;
         public const float MinWidth = 360f;
         public const float MinHeight = 440f;
-        public const float MaxHeight = 680f;
+        public const float MaxHeight = 820f;
+
+        public const float NativeActionWidth = 331f;
+        public const float NativeActionHeight = 106f;
+        public const float NativeContinueWidth = 200f;
+        public const float NativeContinueHeight = 106f;
+        public const float NativeLockAvatarSize = 160f;
+        public const float NativeLockColumnGap = 16f;
+        public const float AutoThanksMargin = 28f;
+        public const float AutoThanksGap = 20f;
+
+        /// <summary>
+        /// 计算统一重写后的 ESC 枢纽布局（左操作栏 + 右数据看板），
+        /// 在左侧存在 AutoThanksMod 面板时主动预留左侧安全停靠区，避免任何分辨率下重叠。
+        /// </summary>
+        public static EscHubLayout ComputeUnifiedEscHubLayout(
+            float windowWidth,
+            float windowHeight,
+            bool autoThanksVisible,
+            float autoThanksWidth)
+        {
+            float safeW = Math.Max(688f, windowWidth);
+            float safeH = Math.Max(520f, windowHeight);
+
+            float hubW;
+            float hubX;
+            if (autoThanksVisible)
+            {
+                float atW = Math.Max(420f, Math.Min(540f, autoThanksWidth > 1f ? autoThanksWidth : 480f));
+                float reservedLeft = AutoThanksMargin + atW + AutoThanksGap;
+                float availW = safeW - reservedLeft - Margin;
+                if (availW >= 640f)
+                {
+                    hubW = Math.Min(1380f, availW);
+                    hubX = reservedLeft;
+                }
+                else
+                {
+                    hubW = Math.Max(640f, safeW - Margin * 2f);
+                    hubX = (safeW - hubW) * 0.5f;
+                }
+            }
+            else
+            {
+                hubW = Math.Min(1440f, Math.Max(640f, safeW - 64f));
+                hubX = (safeW - hubW) * 0.5f;
+            }
+
+            float hubH = Math.Min(900f, Math.Max(560f, safeH - 96f));
+            hubH = Math.Min(hubH, Math.Max(480f, safeH - 40f));
+            float hubY = (safeH - hubH) * 0.5f;
+
+            float headerH = hubH >= 740f ? 78f : 66f;
+            var hub = new PanelRect(hubX, hubY, hubW, hubH);
+            var header = new PanelRect(hubX + 16f, hubY + 12f, hubW - 32f, headerH);
+
+            float railY = header.Y + header.Height + 12f;
+            float railH = Math.Max(260f, hubY + hubH - railY - 16f);
+            float railW = Math.Max(212f, Math.Min(296f, hubW * 0.225f));
+            var leftRail = new PanelRect(hubX + 18f, railY, railW, railH);
+
+            float showcaseX = leftRail.X + leftRail.Width + 16f;
+            float showcaseW = Math.Max(340f, hubX + hubW - 18f - showcaseX);
+            var showcase = new PanelRect(showcaseX, railY, showcaseW, railH);
+
+            float actionScale = Math.Min((railW - 24f) / NativeActionWidth, 0.80f);
+            actionScale = Math.Max(0.55f, Math.Min(0.82f, actionScale));
+            float actionW = NativeActionWidth * actionScale;
+            float actionH = NativeActionHeight * actionScale;
+            float actionGap = Math.Max(8f, Math.Min(14f, railH * 0.018f));
+
+            float continueScale = Math.Min((headerH - 12f) / NativeContinueHeight, 0.62f);
+            continueScale = Math.Max(0.46f, Math.Min(0.62f, continueScale));
+
+            float lockAvatarScale = Math.Min((railW - 36f) / (3f * NativeLockAvatarSize + 2f * NativeLockColumnGap), 0.44f);
+            lockAvatarScale = Math.Max(0.32f, Math.Min(0.44f, lockAvatarScale));
+
+            bool isWideShowcase = showcase.Width >= 740f;
+            int statsTileColumns = showcase.Width >= 660f ? 6 : 3;
+
+            return new EscHubLayout(
+                hub,
+                header,
+                leftRail,
+                showcase,
+                actionScale,
+                actionW,
+                actionH,
+                actionGap,
+                continueScale,
+                lockAvatarScale,
+                isWideShowcase,
+                statsTileColumns);
+        }
+
+        /// <summary>
+        /// 按 FairyGUI 的 Pivot 与缩放规则反算 SetXY 所需坐标，使缩放后控件的视觉左上角精确落在 (visualLeft, visualTop)。
+        /// </summary>
+        public static void ComputePivotAdjustedPosition(
+            float visualLeft,
+            float visualTop,
+            float width,
+            float height,
+            float scaleX,
+            float scaleY,
+            float pivotX,
+            float pivotY,
+            bool pivotAsAnchor,
+            out float x,
+            out float y)
+        {
+            if (pivotAsAnchor)
+            {
+                x = visualLeft + width * pivotX * scaleX;
+                y = visualTop + height * pivotY * scaleY;
+            }
+            else
+            {
+                x = visualLeft - width * pivotX * (1f - scaleX);
+                y = visualTop - height * pivotY * (1f - scaleY);
+            }
+        }
+
+        /// <summary>计算玩家有效伤害占队伍总有效伤害的比例 [0..1] 与四舍五入百分比 [0..100]。</summary>
+        public static void ComputeDamageShare(int playerEffective, int teamEffective, out float ratio, out int percent)
+        {
+            if (playerEffective <= 0 || teamEffective <= 0)
+            {
+                ratio = 0f;
+                percent = 0;
+                return;
+            }
+
+            ratio = (float)playerEffective / teamEffective;
+            if (ratio < 0f) ratio = 0f;
+            if (ratio > 1f) ratio = 1f;
+            percent = (int)Math.Round(ratio * 100f);
+            if (percent < 0) percent = 0;
+            if (percent > 100) percent = 100;
+        }
 
         /// <summary>
         /// 根据原版 ESC 窗口尺寸、原版菜单按钮外包边界与左侧是否存在其他面板，计算统计面板放置矩形。
@@ -65,7 +250,7 @@ namespace PlayerBehaviorMod
             float safeW = Math.Max(MinWidth + Margin * 2f, windowWidth);
             float safeH = Math.Max(MinHeight + Margin * 2f, windowHeight);
 
-            float panelH = Math.Max(MinHeight, Math.Min(MaxHeight, safeH - 140f));
+            float panelH = Math.Max(MinHeight, Math.Min(MaxHeight, safeH - 88f));
             panelH = Math.Min(panelH, Math.Max(260f, safeH - Margin * 2f));
 
             float panelW = PreferredWidth;

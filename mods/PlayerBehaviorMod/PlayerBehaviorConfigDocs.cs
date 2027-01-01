@@ -18,6 +18,7 @@ namespace PlayerBehaviorMod
             changed |= config.SetDefault("maxRecords", PlayerBehaviorConfig.DefaultMaxRecordsValue);
             changed |= config.SetDefault("enableStatsOverlay", PlayerBehaviorConfig.DefaultEnableStatsOverlayValue);
             changed |= config.SetDefault("statsHoldKey", PlayerBehaviorConfig.DefaultStatsHoldKeyName);
+            changed |= config.SetDefault("rewriteEscMenu", PlayerBehaviorConfig.DefaultRewriteEscMenuValue);
 
             changed |= Apply(config);
             return changed;
@@ -59,16 +60,22 @@ namespace PlayerBehaviorMod
                 "1試合あたりに保持するカード使用履歴の上限件数（20～1000、既定 200）。"));
 
             changed |= config.Describe("enableStatsOverlay", D(
-                "是否启用局内长按快捷键弹出「本局玩家数据」悬浮统计表（伤害、星币、转账、击倒怪物、被击倒）。",
-                "是否啟用局內長按快捷鍵彈出「本局玩家數據」懸浮統計表（傷害、星幣、轉帳、擊倒怪物、被擊倒）。",
-                "Enable the hold-key live match stats overlay (damage, gold earned, transfers, monster kills, knockdowns).",
-                "対戦中にキー長押しで「試合データ」オーバーレイ（ダメージ・獲得星コイン・送金・撃破数・ダウン回数）を表示します。"));
+                "是否启用局内长按快捷键弹出「本局玩家数据」悬浮统计表（伤害、星币、转账、击倒怪物、被击倒、出牌数、累计步数）。",
+                "是否啟用局內長按快捷鍵彈出「本局玩家數據」懸浮統計表（傷害、星幣、轉帳、擊倒怪物、被擊倒、出牌數、累計步數）。",
+                "Enable the hold-key live match stats overlay (damage, gold earned, transfers, monster kills, knockdowns, cards played, steps walked).",
+                "対戦中にキー長押しで「試合データ」オーバーレイ（ダメージ・獲得星コイン・送金・撃破数・ダウン回数・カード使用・累計歩数）を表示します。"));
 
             changed |= config.Describe("statsHoldKey", D(
                 "长按呼出本局玩家数据面板的快捷键（默认 Tab，松开隐藏；填 None 可禁用快捷键，仍可在 Esc 面板查看）。",
                 "長按呼出本局玩家數據面板的快捷鍵（預設 Tab，放開隱藏；填 None 可停用快捷鍵，仍可在 Esc 面板查看）。",
                 "Hold key to show the live match stats overlay (default Tab, release to hide; set None to disable while keeping the Esc tab).",
                 "試合データパネルを表示する長押しキー（既定 Tab、離すと非表示。None でキー無効、Esc パネルからは引き続き閲覧可能）。"));
+
+            changed |= config.Describe("rewriteEscMenu", D(
+                "是否重写局内 Esc 菜单为原生漫画风统一对局枢纽（默认关闭，改用原版 Esc + 侧边看板，可在 Esc 面板内一键切换；开启时保留全部原版按钮与静音功能，右侧整合本局数据与出牌记录预览）。",
+                "是否重寫局內 Esc 選單為原生漫畫風統一對局樞紐（預設關閉，改用原版 Esc + 側邊看板，可在 Esc 面板內一鍵切換；開啟時保留全部原版按鈕與靜音功能，右側整合本局數據與出牌紀錄預覽）。",
+                "Rewrite the in-battle Esc menu into a unified native-styled hub (off by default, keeping the classic Esc layout with a side-docked panel; toggleable inside the Esc menu).",
+                "対戦中の Esc メニューをゲーム風の統合ハブに再設計するか（既定オフで従来 UI ＋サイドパネル表示、Esc パネル内からワンクリック切替可能）。"));
 
             return changed;
         }

@@ -36,22 +36,25 @@ namespace PlayerBehaviorMod
         private IDisposable _effectCardSub;
         private IDisposable _quickCardSub;
         private IDisposable _battleCardSub;
+        private IDisposable _moveSub;
         private IDisposable _moveEffectSub;
         private IDisposable _monsterRefreshSub;
         private IDisposable _replayDieSub;
         private IDisposable _syncRoomSub;
+        private IDisposable _runningGameSub;
+        private IDisposable _watchRefreshSub;
         private KeyCode _statsHoldKey = KeyCode.Tab;
         private bool _listening;
         private volatile bool _isReplayActive;
         private volatile bool _needEnsureHooks;
 
         private string _activeMatchKey;
+        private RoomInfo _activeRoomInfo;
         private bool _activeMatchCanCache;
         private volatile bool _matchSettled;
         private volatile int _currentRound;
         private long _nextWarnTicks;
         private long _nextEntitySyncTicks;
-        private long _nextIdleEscUiTick;
 
         // BuildMatchKey 标量缓存：避免高帧率下每帧拼接 RoomId:StartTime 字符串
         private RoomInfo _cachedKeyRoom;
@@ -66,7 +69,6 @@ namespace PlayerBehaviorMod
         private const long ReplayScanBudgetTicks = 10 * TimeSpan.TicksPerMillisecond;
         private ReplayPackage _replayPkg;
         private ReplayPlayer _replayPlayer;
-        private ReplaySnapshotS2C _replayPendingSnapshot;
         private int _replayAppliedFrame = -1;
         private int _replayRound;
         private readonly Dictionary<long, Dictionary<int, int>> _replayHandGuids = new Dictionary<long, Dictionary<int, int>>(8);
@@ -76,9 +78,9 @@ namespace PlayerBehaviorMod
         private long _nextCacheSaveTicks;
 
         public override string Name => "玩家行为统计";
-        public override string Version => "1.1.3";
+        public override string Version => "1.3.0";
         public override string Author => "CesiumLoader";
-        public override string Description => "在局内 Esc 界面与长按 Tab 悬浮窗提供玩家行为统计：支持出牌记录（含效果牌、战斗攻防牌、快速跟牌、对手战斗牌自动解析与效果预览）及本局玩家实时数据（有效/原始伤害、累计获得星币、转出/收到星币、击倒怪物与被击倒次数），支持正常对局、观战与回放。";
+        public override string Description => "在局内 Esc 菜单旁停靠玩家行为统计看板（支持 rewriteEscMenu / 面板按钮一键切换原生漫画风统一对局菜单，默认关闭），融合「本局数据」（有效/原始伤害占比条与 MVP、星币、转账、击怪、倒地、出牌数、步数）与「出牌记录」主从原生卡牌预览，并支持长按 Tab 悬浮窗，兼容正常对局、观战与回放。";
 
         public override void OnInitialize()
         {
@@ -98,6 +100,7 @@ namespace PlayerBehaviorMod
             }
 
             Log.Info("玩家行为统计已初始化：enabled=" + _config.Enabled +
+                ", rewriteEscMenu=" + _config.RewriteEscMenu +
                 ", defaultIncludeSelf=" + _config.DefaultIncludeSelf +
                 ", includeSkills=" + _config.IncludeSkills +
                 ", newestFirst=" + _config.NewestFirst +
@@ -128,6 +131,7 @@ namespace PlayerBehaviorMod
             }
 
             Log.Info("玩家行为统计配置已热重载：enabled=" + _config.Enabled +
+                ", rewriteEscMenu=" + _config.RewriteEscMenu +
                 ", defaultIncludeSelf=" + _config.DefaultIncludeSelf +
                 ", includeSkills=" + _config.IncludeSkills +
                 ", newestFirst=" + _config.NewestFirst +
@@ -190,7 +194,7 @@ namespace PlayerBehaviorMod
                 bool isWatcher = !isReplay && gm.watch != null && gm.watch.PlayerIsWatcher();
 
                 string matchKey = BuildMatchKey(roomInfo, out bool hasReliableStartTime);
-                EnsureMatchSession(matchKey, canCache: hasReliableStartTime && !isReplay && !isWatcher, isReplay, roomInfo);
+                EnsureMatchSession(matchKey, hasReliableStartTime, canCache: hasReliableStartTime && !isReplay && !isWatcher, isReplay, roomInfo);
 
                 if (roomState == RoomStateType.SETTLEMENT && !_matchSettled)
                 {
@@ -230,10 +234,9 @@ namespace PlayerBehaviorMod
                 }
 
                 long selfPlayerId = SafeGetSelfAccountId(gm);
-                if (_escUi.IsShowing || nowTicks >= _nextIdleEscUiTick)
+                if (_escUi.IsShowing || _escUi.IsFriendOverlayOpen || _escUi.IsEscWindowShowing(uiMgr))
                 {
-                    _nextIdleEscUiTick = nowTicks + 50 * TimeSpan.TicksPerMillisecond;
-                    _escUi.Tick(gm, uiMgr, selfPlayerId, _cardStore, _statsStore, _config, msg => Log.Info(msg));
+                    _escUi.Tick(gm, uiMgr, selfPlayerId, _currentRound, _cardStore, _statsStore, _config, msg => Log.Info(msg), SetRewriteEscMenu);
                 }
                 _tabOverlay.Tick(gm, uiMgr, selfPlayerId, _currentRound, _statsStore, _config, _statsHoldKey);
             }
@@ -246,6 +249,22 @@ namespace PlayerBehaviorMod
                     Log.Warn("玩家行为统计更新失败：" + e.Message);
                 }
             }
+        }
+
+        private void SetRewriteEscMenu(bool rewrite)
+        {
+            if (_config.RewriteEscMenu == rewrite) return;
+            _config.RewriteEscMenu = rewrite;
+            try
+            {
+                if (Config != null)
+                {
+                    Config.Set("rewriteEscMenu", rewrite);
+                    Config.SaveIfDirty();
+                }
+            }
+            catch { }
+            Log.Info("已切换局内 Esc 菜单模式：" + (rewrite ? "新版统一菜单" : "原版界面 + 侧边看板"));
         }
 
         public override void OnUnload()
@@ -265,6 +284,7 @@ namespace PlayerBehaviorMod
             _statsStore.Reset();
             ResetReplaySyncState();
             _activeMatchKey = null;
+            _activeRoomInfo = null;
             _activeMatchCanCache = false;
             _matchSettled = false;
             _isReplayActive = false;
@@ -285,6 +305,8 @@ namespace PlayerBehaviorMod
                 OnUseQuickCardS2C, label: "PlayerBehaviorMod");
             _battleCardSub = RpcCallbackHub.Subscribe<BattleUseCardS2CRPC, BattleUseCardS2C>(
                 OnBattleUseCardS2C, label: "PlayerBehaviorMod");
+            _moveSub = RpcCallbackHub.Subscribe<MoveS2CRPC, MoveS2C>(
+                OnMoveS2C, label: "PlayerBehaviorMod");
             _moveEffectSub = RpcCallbackHub.Subscribe<HeroSkillMoveEffectS2CRPC, HeroSkillMoveEffectS2C>(
                 OnHeroSkillMoveEffectS2C, label: "PlayerBehaviorMod");
             _monsterRefreshSub = RpcCallbackHub.Subscribe<MonsterRefreshS2CRPC, MonsterRefreshS2C>(
@@ -293,6 +315,10 @@ namespace PlayerBehaviorMod
                 OnReplayDieS2C, label: "PlayerBehaviorMod");
             _syncRoomSub = RpcCallbackHub.Subscribe<SyncRoomS2CRPC, SyncRoomS2C>(
                 OnSyncRoomS2C, label: "PlayerBehaviorMod");
+            _runningGameSub = RpcCallbackHub.Subscribe<RunningGameS2CRPC, RunningGameS2C>(
+                OnRunningGameS2C, label: "PlayerBehaviorMod");
+            _watchRefreshSub = RpcCallbackHub.Subscribe<WatchRefreshRoomStateS2CRPC, WatchRefreshRoomStateS2C>(
+                OnWatchRefreshRoomStateS2C, label: "PlayerBehaviorMod");
 
             GameEvents.BattleUpdate += OnBattleUpdate;
             GameEvents.HandChanged += OnHandChanged;
@@ -310,10 +336,13 @@ namespace PlayerBehaviorMod
             DisposeSub(ref _effectCardSub);
             DisposeSub(ref _quickCardSub);
             DisposeSub(ref _battleCardSub);
+            DisposeSub(ref _moveSub);
             DisposeSub(ref _moveEffectSub);
             DisposeSub(ref _monsterRefreshSub);
             DisposeSub(ref _replayDieSub);
             DisposeSub(ref _syncRoomSub);
+            DisposeSub(ref _runningGameSub);
+            DisposeSub(ref _watchRefreshSub);
 
             GameEvents.BattleUpdate -= OnBattleUpdate;
             GameEvents.HandChanged -= OnHandChanged;
@@ -324,19 +353,19 @@ namespace PlayerBehaviorMod
 
         private void OnUseEffectCardS2C(UseEffectCardS2C model, int errId, bool isDispatch)
         {
-            if (model == null || errId != 0 || !_config.Enabled || _isReplayActive) return;
+            if (model == null || errId != 0 || !ShouldAcceptLiveMatchEvent()) return;
             RecordUseEffectCard(model, _currentRound);
         }
 
         private void OnUseQuickCardS2C(UseQuickCardS2C model, int errId, bool isDispatch)
         {
-            if (model == null || errId != 0 || !_config.Enabled || _isReplayActive) return;
+            if (model == null || errId != 0 || !ShouldAcceptLiveMatchEvent()) return;
             RecordUseQuickCard(model, _currentRound);
         }
 
         private void OnBattleUseCardS2C(BattleUseCardS2C model, int errId, bool isDispatch)
         {
-            if (model == null || errId != 0 || !_config.Enabled || _isReplayActive) return;
+            if (model == null || errId != 0 || !ShouldAcceptLiveMatchEvent()) return;
             if (model.NoCard || model.CardId <= 0) return;
 
             int rawGuid = model.CardId;
@@ -352,56 +381,115 @@ namespace PlayerBehaviorMod
             catch { }
 
             _cardStore.RecordBattleCardUse(_currentRound, model.PlayerId, rawGuid, resolved, DateTime.UtcNow.Ticks);
+            _statsStore.RecordCardPlayed(model.PlayerId);
+        }
+
+        private void OnMoveS2C(MoveS2C model, int errId, bool isDispatch)
+        {
+            // 与原版 BattleLogic.OnMoveS2CServerCallBack 一致：仅统计服务器广播的真实移动（isDispatch == true）
+            if (model == null || errId != 0 || !isDispatch || !ShouldAcceptLiveMatchEvent()) return;
+            if (model.NodeIds == null || model.NodeIds.Count == 0) return;
+            _statsStore.RecordStepsWalked(model.PlayerId, model.NodeIds.Count);
         }
 
         private void OnBattleUpdate(Battle battle)
         {
-            if (battle == null || !_config.Enabled || _isReplayActive) return;
+            if (battle == null || !ShouldAcceptLiveMatchEvent()) return;
             ApplyBattleSnapshot(battle);
         }
 
         private void OnHeroAttrUpdated(UpdateHeroAttrS2C model)
         {
-            if (model == null || !_config.Enabled || _isReplayActive) return;
+            if (model == null || !ShouldAcceptLiveMatchEvent()) return;
             ProcessUpdateHeroAttr(model, updateReplayHands: false);
         }
 
         private void OnHeroSkillMoveEffectS2C(HeroSkillMoveEffectS2C model, int errId, bool isDispatch)
         {
-            if (model == null || errId != 0 || !_config.Enabled || _isReplayActive || model.EffectData == null) return;
+            if (model == null || errId != 0 || !ShouldAcceptLiveMatchEvent() || model.EffectData == null) return;
             ProcessHeroSkillMoveEffect(model, updateReplayHands: false);
         }
 
         private void OnMonsterRefreshS2C(MonsterRefreshS2C model, int errId, bool isDispatch)
         {
-            if (model == null || errId != 0 || !_config.Enabled || _isReplayActive) return;
+            if (model == null || errId != 0 || !ShouldAcceptLiveMatchEvent()) return;
             ProcessMonsterRefresh(model);
         }
 
         private void OnPlayerKilled(long victimId, long attackerId)
         {
-            if (!_config.Enabled || _isReplayActive) return;
+            if (!ShouldAcceptLiveMatchEvent()) return;
             _statsStore.RecordKillMessage(attackerId, victimId);
         }
 
         private void OnReplayDieS2C(ReplayDieS2C model, int errId, bool isDispatch)
         {
-            if (model == null || errId != 0 || !_config.Enabled || _isReplayActive) return;
+            if (model == null || errId != 0 || !ShouldAcceptLiveMatchEvent()) return;
             _statsStore.RecordKillMessage(model.KillerId, model.PlayerId);
         }
 
-        private void OnSyncRoomS2C(SyncRoomS2C model, int errId, bool isDispatch)
+        private void OnRunningGameS2C(RunningGameS2C model, int errId, bool isDispatch)
         {
-            if (model?.Room == null || errId != 0 || !_config.Enabled || _isReplayActive) return;
+            if (model?.Room == null || errId != 0 || !_config.Enabled || IsReplaySessionActive()) return;
             if (model.Room.State != Room.Types.State.Running) return;
 
-            string syncKey = MatchStatsSnapshotCache.BuildMatchKey(
+            string matchKey = MatchStatsSnapshotCache.BuildMatchKey(
                 model.Room.Id,
                 model.Room.StartTime,
                 fallbackStartTime: 0,
                 model.Room.ChoiceStartTime,
                 out bool hasReliableStartTime);
-            EnsureMatchSession(syncKey, canCache: hasReliableStartTime, isReplay: false, roomInfo: null);
+            bool isWatcher = IsSelfWatcherInRoom(model.Room);
+            EnsureMatchSession(
+                matchKey,
+                hasReliableStartTime,
+                canCache: hasReliableStartTime && !isWatcher,
+                isReplay: false,
+                roomInfo: null,
+                forceResetIfUnreliableKey: !hasReliableStartTime);
+            _currentRound = Math.Max(1, model.Room.Round);
+            ReconcileRoomSnapshot(model.Room, forceHeroAlive: true, updateReplayHands: false);
+            _needEnsureHooks = true;
+        }
+
+        private void OnWatchRefreshRoomStateS2C(WatchRefreshRoomStateS2C model, int errId, bool isDispatch)
+        {
+            if (model?.Room == null || errId != 0 || !_config.Enabled || IsReplaySessionActive()) return;
+
+            string matchKey = MatchStatsSnapshotCache.BuildMatchKey(
+                model.Room.Id,
+                model.Room.StartTime,
+                fallbackStartTime: SafeGetRoomFallbackStartTime(),
+                model.Room.ChoiceStartTime,
+                out bool hasReliableStartTime);
+            EnsureMatchSession(
+                matchKey,
+                hasReliableStartTime,
+                canCache: false,
+                isReplay: false,
+                roomInfo: null,
+                forceResetIfUnreliableKey: !hasReliableStartTime);
+            _currentRound = Math.Max(1, model.Room.Round);
+            ReconcileRoomSnapshot(model.Room, forceHeroAlive: true, updateReplayHands: false);
+            _needEnsureHooks = true;
+        }
+
+        private void OnSyncRoomS2C(SyncRoomS2C model, int errId, bool isDispatch)
+        {
+            // 不能用 _isReplayActive / IsReplaySessionActive() 短路：原版 RoomLogic.OnSyncRoomS2CServerCallBack 会在本观察者之后才 ExitReplay()
+            if (model?.Room == null || errId != 0 || !_config.Enabled) return;
+            if (model.Room.State != Room.Types.State.Running) return;
+
+            _isReplayActive = false;
+            bool isWatcher = IsSelfWatcherInRoom(model.Room);
+            string syncKey = MatchStatsSnapshotCache.BuildMatchKey(
+                model.Room.Id,
+                model.Room.StartTime,
+                fallbackStartTime: isWatcher ? SafeGetRoomFallbackStartTime() : 0,
+                model.Room.ChoiceStartTime,
+                out bool hasReliableStartTime);
+            EnsureMatchSession(syncKey, hasReliableStartTime, canCache: hasReliableStartTime && !isWatcher, isReplay: false, roomInfo: null);
+            _currentRound = Math.Max(1, model.Room.Round);
 
             ReconcileRoomSnapshot(model.Room, forceHeroAlive: true, updateReplayHands: false);
             _needEnsureHooks = true;
@@ -410,7 +498,7 @@ namespace PlayerBehaviorMod
 
         private void OnMatchSettled(IReadOnlyList<PlayerFinalStats> stats)
         {
-            if (stats == null || !_config.Enabled || _isReplayActive) return;
+            if (stats == null || !_config.Enabled || IsReplaySessionActive()) return;
             for (int i = 0; i < stats.Count; i++)
             {
                 PlayerFinalStats s = stats[i];
@@ -421,7 +509,9 @@ namespace PlayerBehaviorMod
                     0,
                     (int)Math.Min(int.MaxValue, s.PveTransferGold),
                     (int)Math.Min(int.MaxValue, s.KillCount),
-                    (int)Math.Min(int.MaxValue, s.TotalDie));
+                    (int)Math.Min(int.MaxValue, s.TotalDie),
+                    serverCardsPlayed: 0,
+                    serverStepsWalked: (int)Math.Min(int.MaxValue, Math.Max(0L, s.MovePoint)));
             }
             // 对局已结算，不可再断线重连：立即清理本地断点缓存，避免同房间下一把误继承本局终值
             _matchSettled = true;
@@ -430,7 +520,7 @@ namespace PlayerBehaviorMod
 
         private void OnHandChanged(long playerId, IReadOnlyList<CardInfo> cards)
         {
-            if (cards == null || !_config.Enabled || _isReplayActive) return;
+            if (cards == null || !ShouldAcceptLiveMatchEvent()) return;
             for (int i = 0; i < cards.Count; i++)
             {
                 CardInfo info = cards[i];
@@ -452,8 +542,8 @@ namespace PlayerBehaviorMod
             if (pkg?.Frames == null || pkg.Frames.Count == 0) return;
 
             ReplayPlayer rp = session.CurrentPlayer;
-            // 跳回合刚创建新 ReplayPlayer 时首帧 CurrentFrameIndex 可能暂为 -1，等真实帧索引落地再扫描
-            if (rp != null && rp.CurrentFrameIndex < 0 && ReferenceEquals(pkg, _replayPkg))
+            // 跳回合重建场景期间 CurrentPlayer 会短暂为 null 或首帧 CurrentFrameIndex 为 -1，保持当前视图避免闪烁归零
+            if (ReferenceEquals(pkg, _replayPkg) && (rp == null || rp.CurrentFrameIndex < 0))
             {
                 return;
             }
@@ -475,7 +565,6 @@ namespace PlayerBehaviorMod
                 _replayHandGuids.Clear();
                 _replayPkg = pkg;
                 _replayPlayer = rp;
-                _replayPendingSnapshot = null;
                 _replayAppliedFrame = -1;
                 _replayRound = 0;
             }
@@ -491,12 +580,15 @@ namespace PlayerBehaviorMod
                 ReplayFrame f = pkg.Frames[i];
                 if (f.CmdId == 1113)
                 {
-                    // 优先复用 ReplayPackage.TurnNodes 预解析快照，避免重复解码大体积 Room protobuf
+                    // 优先复用 ReplayPackage.TurnNodes 预解析快照，并严格按帧序即时应用，避免旧快照覆盖后续倒地状态
                     ReplayTurnNode node = pkg.FindTurnNodeByFrameIndex(f.Index);
                     if (node != null)
                     {
                         if (node.Round > 0) _replayRound = node.Round;
-                        if (node.Snapshot != null) _replayPendingSnapshot = node.Snapshot;
+                        if (node.Snapshot?.Room != null)
+                        {
+                            ReconcileRoomSnapshot(node.Snapshot.Room, forceHeroAlive: true, updateReplayHands: true);
+                        }
                     }
                 }
                 else
@@ -512,15 +604,6 @@ namespace PlayerBehaviorMod
             }
 
             _replayAppliedFrame = Math.Min(i, targetFrame);
-            if (_replayAppliedFrame == targetFrame && _replayPendingSnapshot != null)
-            {
-                ReplaySnapshotS2C snap = _replayPendingSnapshot;
-                _replayPendingSnapshot = null;
-                if (snap.Room != null)
-                {
-                    ReconcileRoomSnapshot(snap.Room, forceHeroAlive: true, updateReplayHands: true);
-                }
-            }
         }
 
         private void ApplyReplayFrame(ReplayFrame frame)
@@ -582,6 +665,15 @@ namespace PlayerBehaviorMod
                         if (msg != null) _statsStore.RecordKillMessage(msg.KillerId, msg.PlayerId);
                         break;
                     }
+                    case 5028: // MoveS2C
+                    {
+                        MoveS2C msg = ByteBuf.ReadObject<MoveS2C>(frame.Payload);
+                        if (msg?.NodeIds != null && msg.NodeIds.Count > 0)
+                        {
+                            _statsStore.RecordStepsWalked(msg.PlayerId, msg.NodeIds.Count);
+                        }
+                        break;
+                    }
                     case 5036: // BattleUseCardS2C
                     {
                         BattleUseCardS2C msg = ByteBuf.ReadObject<BattleUseCardS2C>(frame.Payload);
@@ -594,6 +686,7 @@ namespace PlayerBehaviorMod
                                 resolved = cid;
                             }
                             _cardStore.RecordBattleCardUse(_replayRound, msg.PlayerId, msg.CardId, resolved, 0);
+                            _statsStore.RecordCardPlayed(msg.PlayerId);
                         }
                         break;
                     }
@@ -624,7 +717,9 @@ namespace PlayerBehaviorMod
                                     0,
                                     a.PveTransferGold,
                                     a.KillCount,
-                                    a.TotalDie);
+                                    a.TotalDie,
+                                    serverCardsPlayed: 0,
+                                    serverStepsWalked: Math.Max(0, a.MovePoint));
                             }
                         }
                         break;
@@ -649,6 +744,7 @@ namespace PlayerBehaviorMod
             if (model.CardId > 0)
             {
                 _cardStore.RecordEffectCard(round, model.PlayerId, model.CardId, model.TargetIds, now);
+                _statsStore.RecordCardPlayed(model.PlayerId);
             }
         }
 
@@ -662,6 +758,7 @@ namespace PlayerBehaviorMod
                 model.OriginalCardId,
                 model.TargetId,
                 DateTime.UtcNow.Ticks);
+            _statsStore.RecordCardPlayed(model.PlayerId);
         }
 
         private void ApplyBattleSnapshot(Battle battle)
@@ -752,7 +849,9 @@ namespace PlayerBehaviorMod
                             cond.Gold,
                             cond.TransferGold,
                             condMonsterKills,
-                            condDeaths);
+                            condDeaths,
+                            cond.UseCard,
+                            cond.MovePoint);
                     }
                 }
             }
@@ -854,6 +953,7 @@ namespace PlayerBehaviorMod
             _config.EnableStatsOverlay = c.GetBool("enableStatsOverlay", PlayerBehaviorConfig.DefaultEnableStatsOverlayValue);
             _config.StatsHoldKeyName = PlayerBehaviorConfig.NormalizeKeyName(
                 c.GetString("statsHoldKey", PlayerBehaviorConfig.DefaultStatsHoldKeyName));
+            _config.RewriteEscMenu = c.GetBool("rewriteEscMenu", PlayerBehaviorConfig.DefaultRewriteEscMenuValue);
             _statsHoldKey = ParseKey(_config.StatsHoldKeyName, KeyCode.Tab);
             _cardStore.SetMaxRecords(_config.MaxRecords);
         }
@@ -874,21 +974,35 @@ namespace PlayerBehaviorMod
             }
         }
 
-        private void EnsureMatchSession(string matchKey, bool canCache, bool isReplay, RoomInfo roomInfo)
+        private void EnsureMatchSession(
+            string matchKey,
+            bool hasReliableStartTime,
+            bool canCache,
+            bool isReplay,
+            RoomInfo roomInfo,
+            bool forceResetIfUnreliableKey = false)
         {
             if (string.IsNullOrEmpty(matchKey)) return;
-            if (string.Equals(_activeMatchKey, matchKey, StringComparison.Ordinal))
+            if (string.Equals(_activeMatchKey, matchKey, StringComparison.Ordinal) && !forceResetIfUnreliableKey)
             {
-                if (!canCache) _activeMatchCanCache = false;
-                return;
+                bool unreliableRoomSwapped = !isReplay && !hasReliableStartTime && roomInfo != null &&
+                    _activeRoomInfo != null && !ReferenceEquals(roomInfo, _activeRoomInfo);
+                if (!unreliableRoomSwapped)
+                {
+                    if (roomInfo != null && _activeRoomInfo == null) _activeRoomInfo = roomInfo;
+                    if (!canCache) _activeMatchCanCache = false;
+                    return;
+                }
             }
 
             ResetMatchSession();
             _activeMatchKey = matchKey;
+            _activeRoomInfo = roomInfo;
             _activeMatchCanCache = canCache;
             _matchSettled = false;
 
-            // 开局即从 RoomInfo 登记英雄与怪物 ID（先于 BattleStart 完成），避免首回合早期金币/伤害包被过滤
+            // 顺序约束：先登记英雄/怪物 ID 与 Buff，再恢复本地断点缓存（保留有效伤害差额与收到转账），
+            // 最后在非回放态立即按服务端 Hero.Cond 对账，防止实时 RPC 抢先置 HasLiveEvent 导致中途观战/重连漏计。
             if (roomInfo != null)
             {
                 SeedEntitiesFromRoomInfo(roomInfo);
@@ -898,11 +1012,112 @@ namespace PlayerBehaviorMod
             {
                 TryRestoreMatchCache(matchKey);
             }
+
+            if (!isReplay && roomInfo != null)
+            {
+                ReconcileCondFromRoomInfo(roomInfo);
+            }
+
             if (!isReplay)
             {
                 _needEnsureHooks = true;
             }
             Log.Info("进入新对局，重置玩家行为统计会话：" + matchKey + (isReplay ? " (回放)" : string.Empty));
+        }
+
+        private void ReconcileCondFromRoomInfo(RoomInfo roomInfo)
+        {
+            if (roomInfo == null) return;
+            try
+            {
+                var players = roomInfo.Players;
+                if (players == null) return;
+                for (int i = 0; i < players.Count; i++)
+                {
+                    RoomPlayer rp = players[i];
+                    if (rp == null || rp.Id == 0) continue;
+                    ConditionalInfo cond = rp.Hero?.Cond;
+                    if (cond == null) continue;
+                    int condMonsterKills = cond.KillPveMonster + cond.KillPvpMonster + cond.KillThief;
+                    int condDeaths = Math.Max(cond.TotalDie, cond.SelfDie);
+                    _statsStore.ReconcileFromServerStats(
+                        rp.Id,
+                        cond.TotalDamage,
+                        cond.Gold,
+                        cond.TransferGold,
+                        condMonsterKills,
+                        condDeaths,
+                        cond.UseCard,
+                        cond.MovePoint);
+                }
+            }
+            catch { }
+        }
+
+        private bool IsReplaySessionActive()
+        {
+            try
+            {
+                if (!SimpleSingletonProvider<GameLogicManager>.hasInstance) return _isReplayActive;
+                ReplaySession session = SimpleSingletonProvider<GameLogicManager>.inst?.replay?.Session;
+                return session != null && session.IsReplay;
+            }
+            catch
+            {
+                return _isReplayActive;
+            }
+        }
+
+        private bool ShouldAcceptLiveMatchEvent()
+        {
+            if (!_config.Enabled || IsReplaySessionActive()) return false;
+            try
+            {
+                if (!SimpleSingletonProvider<GameLogicManager>.hasInstance) return false;
+                GameLogicManager gm = SimpleSingletonProvider<GameLogicManager>.inst;
+                RoomController rc = gm?.room?.roomController;
+                if (rc == null || rc.roomStateType != RoomStateType.RUNNING) return false;
+                RoomInfo info = gm.room?.curRoomInfo;
+                if (info == null || info.IsNovice()) return false;
+                return true;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        private static bool IsSelfWatcherInRoom(Room room)
+        {
+            if (room?.WatchPlayers == null || room.WatchPlayers.Count == 0) return false;
+            try
+            {
+                if (!SimpleSingletonProvider<GameLogicManager>.hasInstance) return false;
+                long selfId = SimpleSingletonProvider<GameLogicManager>.inst?.account != null
+                    ? SimpleSingletonProvider<GameLogicManager>.inst.account.GetPlayerID()
+                    : 0;
+                if (selfId == 0) return false;
+                for (int i = 0; i < room.WatchPlayers.Count; i++)
+                {
+                    Player wp = room.WatchPlayers[i];
+                    if (wp != null && wp.Id == selfId) return true;
+                }
+            }
+            catch { }
+            return false;
+        }
+
+        private static long SafeGetRoomFallbackStartTime()
+        {
+            try
+            {
+                if (!SimpleSingletonProvider<GameLogicManager>.hasInstance) return 0;
+                return SimpleSingletonProvider<GameLogicManager>.inst?.room?.curRoomInfo?.StartTime ?? 0;
+            }
+            catch
+            {
+                return 0;
+            }
         }
 
         private void SeedEntitiesFromRoomInfo(RoomInfo roomInfo)
@@ -942,6 +1157,7 @@ namespace PlayerBehaviorMod
         private void ResetMatchSession()
         {
             _activeMatchKey = null;
+            _activeRoomInfo = null;
             _activeMatchCanCache = false;
             _matchSettled = false;
             _currentRound = 0;
@@ -960,7 +1176,6 @@ namespace PlayerBehaviorMod
         {
             _replayPkg = null;
             _replayPlayer = null;
-            _replayPendingSnapshot = null;
             _replayAppliedFrame = -1;
             _replayRound = 0;
             _replayHandGuids.Clear();
@@ -1157,7 +1372,9 @@ namespace PlayerBehaviorMod
                                     cond.Gold,
                                     cond.TransferGold,
                                     condMonsterKills,
-                                    condDeaths);
+                                    condDeaths,
+                                    cond.UseCard,
+                                    cond.MovePoint);
                             }
                         }
                     }

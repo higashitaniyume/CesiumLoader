@@ -56,7 +56,9 @@ namespace PlayerBehaviorMod
                       .Append(st.TransferGoldSent.ToString(CultureInfo.InvariantCulture)).Append(',')
                       .Append(st.TransferGoldReceived.ToString(CultureInfo.InvariantCulture)).Append(',')
                       .Append(st.MonstersKilled.ToString(CultureInfo.InvariantCulture)).Append(',')
-                      .Append(st.TimesKnockedDown.ToString(CultureInfo.InvariantCulture)).Append('\n');
+                      .Append(st.TimesKnockedDown.ToString(CultureInfo.InvariantCulture)).Append(',')
+                      .Append(st.CardsPlayed.ToString(CultureInfo.InvariantCulture)).Append(',')
+                      .Append(st.StepsWalked.ToString(CultureInfo.InvariantCulture)).Append('\n');
                 }
             }
             return sb.ToString();
@@ -88,6 +90,16 @@ namespace PlayerBehaviorMod
                 if (!int.TryParse(parts[5], NumberStyles.Integer, CultureInfo.InvariantCulture, out int recv)) continue;
                 if (!int.TryParse(parts[6], NumberStyles.Integer, CultureInfo.InvariantCulture, out int kills)) continue;
                 if (!int.TryParse(parts[7], NumberStyles.Integer, CultureInfo.InvariantCulture, out int deaths)) continue;
+                int cardsPlayed = 0;
+                int stepsWalked = 0;
+                if (parts.Length >= 9 && int.TryParse(parts[8], NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsedCards))
+                {
+                    cardsPlayed = Math.Max(0, parsedCards);
+                }
+                if (parts.Length >= 10 && int.TryParse(parts[9], NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsedSteps))
+                {
+                    stepsWalked = Math.Max(0, parsedSteps);
+                }
 
                 result.Add(new PlayerMatchStats(
                     pid,
@@ -97,7 +109,9 @@ namespace PlayerBehaviorMod
                     Math.Max(0, sent),
                     Math.Max(0, recv),
                     Math.Max(0, kills),
-                    Math.Max(0, deaths)));
+                    Math.Max(0, deaths),
+                    cardsPlayed,
+                    stepsWalked));
             }
 
             items = result;

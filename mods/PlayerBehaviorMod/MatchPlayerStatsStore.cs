@@ -14,6 +14,8 @@ namespace PlayerBehaviorMod
         public readonly int TransferGoldReceived;
         public readonly int MonstersKilled;
         public readonly int TimesKnockedDown;
+        public readonly int CardsPlayed;
+        public readonly int StepsWalked;
 
         public PlayerMatchStats(
             long playerId,
@@ -23,7 +25,9 @@ namespace PlayerBehaviorMod
             int transferGoldSent,
             int transferGoldReceived,
             int monstersKilled,
-            int timesKnockedDown)
+            int timesKnockedDown,
+            int cardsPlayed = 0,
+            int stepsWalked = 0)
         {
             PlayerId = playerId;
             EffectiveDamage = effectiveDamage;
@@ -33,6 +37,8 @@ namespace PlayerBehaviorMod
             TransferGoldReceived = transferGoldReceived;
             MonstersKilled = monstersKilled;
             TimesKnockedDown = timesKnockedDown;
+            CardsPlayed = cardsPlayed;
+            StepsWalked = stepsWalked;
         }
     }
 
@@ -46,7 +52,11 @@ namespace PlayerBehaviorMod
     /// 2. 累计获得星币：累加所有星币正向变动（ChangeGold &gt; 0）；
     /// 3. 转账星币：同时记录「转出」与「收到」，覆盖 PVE 商店 ATM（Cause=ShopBuy）与汉娜技能转账（Skill 30512）；
     /// 4. 击倒怪物：按怪物实体唯一 ID 一次性去重，兼顾 HP 归零与 KillMessage/ReplayDie 补全归属；
-    /// 5. 被击倒次数：基于英雄存活→倒地边沿状态机，覆盖战斗、技能、毒/灼烧、地形、炸弹等全部倒地途径。
+    /// 5. 被击倒次数：基于英雄存活→倒地边沿状态机，覆盖战斗、技能、毒/灼烧、地形、炸弹等全部倒地途径；
+    /// 6. 出牌数量：独立累加效果牌、战斗牌与快速跟牌（不含主动技能，不受历史记录条数上限裁剪影响），
+    ///    与服务端 <c>ConditionalInfo.UseCard</c> 口径一致；
+    /// 7. 累计步数：累加 <c>MoveS2C.NodeIds.Count</c>（不含传送与未走完的骰点），
+    ///    与服务端 <c>ConditionalInfo.MovePoint</c> / <c>PlayerFinishAchieve.MovePoint</c> 口径一致。
     /// </para>
     /// </summary>
     internal sealed class MatchPlayerStatsStore
@@ -76,6 +86,8 @@ namespace PlayerBehaviorMod
             public int TransferGoldReceived;
             public int MonstersKilled;
             public int TimesKnockedDown;
+            public int CardsPlayed;
+            public int StepsWalked;
             public bool HasLiveEvent;
             public bool CondSeeded;
         }
@@ -188,7 +200,9 @@ namespace PlayerBehaviorMod
             int condGoldEarned,
             int condTransferSent,
             int condMonsterKills,
-            int condDeaths)
+            int condDeaths,
+            int condCardsPlayed = 0,
+            int condStepsWalked = 0)
         {
             if (playerId == 0) return;
             lock (_gate)
@@ -200,7 +214,9 @@ namespace PlayerBehaviorMod
                     condGoldEarned <= 0 &&
                     condTransferSent <= 0 &&
                     condMonsterKills <= 0 &&
-                    condDeaths <= 0)
+                    condDeaths <= 0 &&
+                    condCardsPlayed <= 0 &&
+                    condStepsWalked <= 0)
                 {
                     return;
                 }
@@ -215,6 +231,8 @@ namespace PlayerBehaviorMod
                 if (condTransferSent > 0) st.TransferGoldSent = Math.Max(st.TransferGoldSent, condTransferSent);
                 if (condMonsterKills > 0) st.MonstersKilled = Math.Max(st.MonstersKilled, condMonsterKills);
                 if (condDeaths > 0) st.TimesKnockedDown = Math.Max(st.TimesKnockedDown, condDeaths);
+                if (condCardsPlayed > 0) st.CardsPlayed = Math.Max(st.CardsPlayed, condCardsPlayed);
+                if (condStepsWalked > 0) st.StepsWalked = Math.Max(st.StepsWalked, condStepsWalked);
                 _version++;
             }
         }
@@ -229,7 +247,9 @@ namespace PlayerBehaviorMod
             int serverGoldEarned,
             int serverTransferSent,
             int serverMonsterKills,
-            int serverDeaths)
+            int serverDeaths,
+            int serverCardsPlayed = 0,
+            int serverStepsWalked = 0)
         {
             if (playerId == 0) return;
             lock (_gate)
@@ -264,6 +284,16 @@ namespace PlayerBehaviorMod
                     st.TimesKnockedDown = serverDeaths;
                     changed = true;
                 }
+                if (serverCardsPlayed > st.CardsPlayed)
+                {
+                    st.CardsPlayed = serverCardsPlayed;
+                    changed = true;
+                }
+                if (serverStepsWalked > st.StepsWalked)
+                {
+                    st.StepsWalked = serverStepsWalked;
+                    changed = true;
+                }
 
                 if (changed)
                 {
@@ -290,7 +320,9 @@ namespace PlayerBehaviorMod
                         st.TransferGoldSent,
                         st.TransferGoldReceived,
                         st.MonstersKilled,
-                        st.TimesKnockedDown));
+                        st.TimesKnockedDown,
+                        st.CardsPlayed,
+                        st.StepsWalked));
                 }
                 return list;
             }
@@ -309,14 +341,21 @@ namespace PlayerBehaviorMod
                     if (item.PlayerId == 0) continue;
                     _heroIds.Add(item.PlayerId);
                     MutableStats st = GetOrCreateStatsLocked(item.PlayerId);
-                    if (item.EffectiveDamage > st.EffectiveDamage) { st.EffectiveDamage = item.EffectiveDamage; changed = true; }
-                    if (item.RawDamage > st.RawDamage) { st.RawDamage = item.RawDamage; changed = true; }
-                    if (item.TotalGoldEarned > st.TotalGoldEarned) { st.TotalGoldEarned = item.TotalGoldEarned; changed = true; }
-                    if (item.TransferGoldSent > st.TransferGoldSent) { st.TransferGoldSent = item.TransferGoldSent; changed = true; }
-                    if (item.TransferGoldReceived > st.TransferGoldReceived) { st.TransferGoldReceived = item.TransferGoldReceived; changed = true; }
-                    if (item.MonstersKilled > st.MonstersKilled) { st.MonstersKilled = item.MonstersKilled; changed = true; }
-                    if (item.TimesKnockedDown > st.TimesKnockedDown) { st.TimesKnockedDown = item.TimesKnockedDown; changed = true; }
-                    if (changed) st.HasLiveEvent = true;
+                    bool itemChanged = false;
+                    if (item.EffectiveDamage > st.EffectiveDamage) { st.EffectiveDamage = item.EffectiveDamage; itemChanged = true; }
+                    if (item.RawDamage > st.RawDamage) { st.RawDamage = item.RawDamage; itemChanged = true; }
+                    if (item.TotalGoldEarned > st.TotalGoldEarned) { st.TotalGoldEarned = item.TotalGoldEarned; itemChanged = true; }
+                    if (item.TransferGoldSent > st.TransferGoldSent) { st.TransferGoldSent = item.TransferGoldSent; itemChanged = true; }
+                    if (item.TransferGoldReceived > st.TransferGoldReceived) { st.TransferGoldReceived = item.TransferGoldReceived; itemChanged = true; }
+                    if (item.MonstersKilled > st.MonstersKilled) { st.MonstersKilled = item.MonstersKilled; itemChanged = true; }
+                    if (item.TimesKnockedDown > st.TimesKnockedDown) { st.TimesKnockedDown = item.TimesKnockedDown; itemChanged = true; }
+                    if (item.CardsPlayed > st.CardsPlayed) { st.CardsPlayed = item.CardsPlayed; itemChanged = true; }
+                    if (item.StepsWalked > st.StepsWalked) { st.StepsWalked = item.StepsWalked; itemChanged = true; }
+                    if (itemChanged)
+                    {
+                        st.HasLiveEvent = true;
+                        changed = true;
+                    }
                 }
                 if (changed) _version++;
             }
@@ -558,6 +597,34 @@ namespace PlayerBehaviorMod
             }
         }
 
+        /// <summary>记录一次真实出牌（效果牌 / 战斗牌 / 快速跟牌；不含主动技能）。</summary>
+        public void RecordCardPlayed(long playerId)
+        {
+            if (playerId == 0) return;
+            lock (_gate)
+            {
+                if (!_heroIds.Contains(playerId)) return;
+                MutableStats st = GetOrCreateStatsLocked(playerId);
+                st.CardsPlayed++;
+                st.HasLiveEvent = true;
+                _version++;
+            }
+        }
+
+        /// <summary>记录一段真实棋盘移动步数（来自 <c>MoveS2C.NodeIds.Count</c>，不含传送）。</summary>
+        public void RecordStepsWalked(long playerId, int steps)
+        {
+            if (playerId == 0 || steps <= 0) return;
+            lock (_gate)
+            {
+                if (!_heroIds.Contains(playerId)) return;
+                MutableStats st = GetOrCreateStatsLocked(playerId);
+                st.StepsWalked += steps;
+                st.HasLiveEvent = true;
+                _version++;
+            }
+        }
+
         /// <summary>读取指定玩家的实时数据快照。</summary>
         public PlayerMatchStats GetPlayerStats(long playerId)
         {
@@ -566,7 +633,7 @@ namespace PlayerBehaviorMod
             {
                 if (!_stats.TryGetValue(playerId, out MutableStats st))
                 {
-                    return new PlayerMatchStats(playerId, 0, 0, 0, 0, 0, 0, 0);
+                    return new PlayerMatchStats(playerId, 0, 0, 0, 0, 0, 0, 0, 0, 0);
                 }
                 return new PlayerMatchStats(
                     playerId,
@@ -576,7 +643,9 @@ namespace PlayerBehaviorMod
                     st.TransferGoldSent,
                     st.TransferGoldReceived,
                     st.MonstersKilled,
-                    st.TimesKnockedDown);
+                    st.TimesKnockedDown,
+                    st.CardsPlayed,
+                    st.StepsWalked);
             }
         }
 

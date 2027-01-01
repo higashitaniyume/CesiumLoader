@@ -57,6 +57,8 @@ namespace PlayerBehaviorMod
         private static readonly Color KillColor = new Color(0.54f, 0.94f, 0.68f, 1f);
         private static readonly Color DeathActiveColor = new Color(1.00f, 0.50f, 0.54f, 1f);
         private static readonly Color DeathZeroColor = new Color(0.68f, 0.73f, 0.82f, 0.80f);
+        private static readonly Color CardsColor = new Color(0.76f, 0.66f, 1.00f, 1f);
+        private static readonly Color StepsColor = new Color(0.56f, 0.80f, 1.00f, 1f);
 
         private static readonly float[] PanelRadius = new[] { 12f, 12f, 12f, 12f };
         private static readonly float[] RowRadius = new[] { 8f, 8f, 8f, 8f };
@@ -99,6 +101,8 @@ namespace PlayerBehaviorMod
             public GTextField TransferText;
             public GTextField KillText;
             public GTextField DeathText;
+            public GTextField CardsText;
+            public GTextField StepsText;
             public string LastAvatarUrl;
             public float LastWidth;
             public bool LastIsSelf;
@@ -123,6 +127,8 @@ namespace PlayerBehaviorMod
         private GTextField _colTransfer;
         private GTextField _colKills;
         private GTextField _colDeaths;
+        private GTextField _colCards;
+        private GTextField _colSteps;
         private GTextField _emptyText;
         private GTextField _footerText;
 
@@ -198,7 +204,7 @@ namespace PlayerBehaviorMod
                 CollectPlayers(gm.battle, store, effectiveSelf);
 
                 string fontName = ResolveFont();
-                float panelW = Math.Max(660f, Math.Min(960f, groot.width - 48f));
+                float panelW = Math.Max(780f, Math.Min(1160f, groot.width - 48f));
                 int rowCount = _rowsData.Count;
                 float bodyH = rowCount > 0
                     ? (rowCount * RowHeight + Math.Max(0, rowCount - 1) * RowGap)
@@ -215,7 +221,8 @@ namespace PlayerBehaviorMod
                 _baseY = Math.Max(24f, Math.Min((groot.height - panelH) * 0.34f, groot.height - panelH - 24f));
 
                 long version = store.Version;
-                string renderKey = BuildRenderKey(round, config.StatsHoldKeyName, fontName, panelW);
+                LanguageType lang = ResolveLanguage();
+                string renderKey = BuildRenderKey(round, config.StatsHoldKeyName, fontName, panelW, lang);
                 if (sizeChanged || version != _lastStatsVersion || !string.Equals(_lastRenderKey, renderKey, StringComparison.Ordinal))
                 {
                     _lastStatsVersion = version;
@@ -397,6 +404,8 @@ namespace PlayerBehaviorMod
             _colTransfer = CreateShrinkLabel();
             _colKills = CreateShrinkLabel();
             _colDeaths = CreateShrinkLabel();
+            _colCards = CreateShrinkLabel();
+            _colSteps = CreateShrinkLabel();
             _emptyText = CreateShrinkLabel();
             _emptyText.visible = false;
             _footerText = CreateShrinkLabel();
@@ -414,6 +423,8 @@ namespace PlayerBehaviorMod
             _root.AddChild(_colTransfer);
             _root.AddChild(_colKills);
             _root.AddChild(_colDeaths);
+            _root.AddChild(_colCards);
+            _root.AddChild(_colSteps);
             _root.AddChild(_emptyText);
             _root.AddChild(_footerText);
 
@@ -457,7 +468,7 @@ namespace PlayerBehaviorMod
 
             ComputeColumnLayout(contentW, out float xPlayer, out float wPlayer, out float xDmg, out float wDmg,
                 out float xGold, out float wGold, out float xTrans, out float wTrans, out float xKill, out float wKill,
-                out float xDeath, out float wDeath);
+                out float xDeath, out float wDeath, out float xCards, out float wCards, out float xSteps, out float wSteps);
 
             _colPlayer.SetXY(PanelPadX + xPlayer, colY);
             _colPlayer.SetSize(wPlayer, ColHeaderHeight);
@@ -471,6 +482,10 @@ namespace PlayerBehaviorMod
             _colKills.SetSize(wKill, ColHeaderHeight);
             _colDeaths.SetXY(PanelPadX + xDeath, colY);
             _colDeaths.SetSize(wDeath, ColHeaderHeight);
+            _colCards.SetXY(PanelPadX + xCards, colY);
+            _colCards.SetSize(wCards, ColHeaderHeight);
+            _colSteps.SetXY(PanelPadX + xSteps, colY);
+            _colSteps.SetSize(wSteps, ColHeaderHeight);
 
             float listY = colY + ColHeaderHeight + 8f;
             _emptyText.SetXY(PanelPadX, listY + 10f);
@@ -504,6 +519,10 @@ namespace PlayerBehaviorMod
             _colKills.text = Text(UiKey.ColKills);
             ApplyFont(_colDeaths, fontName, 15, ColHeaderColor, AlignType.Center, bold: true);
             _colDeaths.text = Text(UiKey.ColDeaths);
+            ApplyFont(_colCards, fontName, 15, ColHeaderColor, AlignType.Center, bold: true);
+            _colCards.text = Text(UiKey.ColCards);
+            ApplyFont(_colSteps, fontName, 15, ColHeaderColor, AlignType.Center, bold: true);
+            _colSteps.text = Text(UiKey.ColSteps);
 
             ApplyFont(_footerText, fontName, 13, SubTextColor, AlignType.Left, bold: false);
             _footerText.text = Text(UiKey.FooterNote);
@@ -511,7 +530,7 @@ namespace PlayerBehaviorMod
             float contentW = panelW - PanelPadX * 2f;
             ComputeColumnLayout(contentW, out float xPlayer, out float wPlayer, out float xDmg, out float wDmg,
                 out float xGold, out float wGold, out float xTrans, out float wTrans, out float xKill, out float wKill,
-                out float xDeath, out float wDeath);
+                out float xDeath, out float wDeath, out float xCards, out float wCards, out float xSteps, out float wSteps);
 
             if (_rowsData.Count == 0)
             {
@@ -599,6 +618,16 @@ namespace PlayerBehaviorMod
                 rv.DeathText.SetSize(wDeath, RowHeight - 12f);
                 ApplyFont(rv.DeathText, fontName, 25, st.TimesKnockedDown > 0 ? DeathActiveColor : DeathZeroColor, AlignType.Center, bold: true);
                 rv.DeathText.text = st.TimesKnockedDown.ToString();
+
+                rv.CardsText.SetXY(xCards, 6f);
+                rv.CardsText.SetSize(wCards, RowHeight - 12f);
+                ApplyFont(rv.CardsText, fontName, 25, CardsColor, AlignType.Center, bold: true);
+                rv.CardsText.text = st.CardsPlayed.ToString();
+
+                rv.StepsText.SetXY(xSteps, 6f);
+                rv.StepsText.SetSize(wSteps, RowHeight - 12f);
+                ApplyFont(rv.StepsText, fontName, 25, StepsColor, AlignType.Center, bold: true);
+                rv.StepsText.text = st.StepsWalked.ToString();
             }
         }
 
@@ -609,20 +638,24 @@ namespace PlayerBehaviorMod
             out float xGold, out float wGold,
             out float xTrans, out float wTrans,
             out float xKill, out float wKill,
-            out float xDeath, out float wDeath)
+            out float xDeath, out float wDeath,
+            out float xCards, out float wCards,
+            out float xSteps, out float wSteps)
         {
             const float padL = 10f;
             const float padR = 10f;
             const float gap = 8f;
-            float usable = Math.Max(460f, contentW - padL - padR - gap * 5f);
+            float usable = Math.Max(580f, contentW - padL - padR - gap * 7f);
 
-            // 分配比例：玩家 30%、伤害(有效/总) 18%、累计星币 13%、转账(转出/收到) 17%、击倒怪物 11%、被击倒 11%
-            wPlayer = Math.Max(160f, usable * 0.30f);
-            wDmg = Math.Max(90f, usable * 0.18f);
-            wGold = Math.Max(72f, usable * 0.13f);
-            wTrans = Math.Max(90f, usable * 0.17f);
-            wKill = Math.Max(60f, usable * 0.11f);
-            wDeath = Math.Max(56f, usable - wPlayer - wDmg - wGold - wTrans - wKill);
+            // 分配比例：玩家 23%、伤害(有效/原始) 15%、累计星币 10%、转账(转出/收到) 14%、击倒怪物 9%、被击倒 9%、出牌数 10%、累计步数 10%
+            wPlayer = Math.Max(140f, usable * 0.23f);
+            wDmg = Math.Max(84f, usable * 0.15f);
+            wGold = Math.Max(64f, usable * 0.10f);
+            wTrans = Math.Max(82f, usable * 0.14f);
+            wKill = Math.Max(56f, usable * 0.09f);
+            wDeath = Math.Max(56f, usable * 0.09f);
+            wCards = Math.Max(56f, usable * 0.10f);
+            wSteps = Math.Max(56f, usable - wPlayer - wDmg - wGold - wTrans - wKill - wDeath - wCards);
 
             xPlayer = padL;
             xDmg = xPlayer + wPlayer + gap;
@@ -630,6 +663,8 @@ namespace PlayerBehaviorMod
             xTrans = xGold + wGold + gap;
             xKill = xTrans + wTrans + gap;
             xDeath = xKill + wKill + gap;
+            xCards = xDeath + wDeath + gap;
+            xSteps = xCards + wCards + gap;
         }
 
         private static RowVisual CreateRowVisual()
@@ -660,6 +695,8 @@ namespace PlayerBehaviorMod
             rv.TransferText = CreateShrinkLabel();
             rv.KillText = CreateShrinkLabel();
             rv.DeathText = CreateShrinkLabel();
+            rv.CardsText = CreateShrinkLabel();
+            rv.StepsText = CreateShrinkLabel();
 
             rv.Root.AddChild(rv.Border);
             rv.Root.AddChild(rv.Bg);
@@ -671,6 +708,8 @@ namespace PlayerBehaviorMod
             rv.Root.AddChild(rv.TransferText);
             rv.Root.AddChild(rv.KillText);
             rv.Root.AddChild(rv.DeathText);
+            rv.Root.AddChild(rv.CardsText);
+            rv.Root.AddChild(rv.StepsText);
             return rv;
         }
 
@@ -724,16 +763,22 @@ namespace PlayerBehaviorMod
             });
         }
 
-        private string BuildRenderKey(int round, string keyName, string fontName, float panelW)
+        private string BuildRenderKey(int round, string keyName, string fontName, float panelW, LanguageType lang)
         {
             _keyBuilder.Clear();
-            _keyBuilder.Append(round).Append('|').Append(keyName).Append('|').Append(fontName).Append('|').Append((int)panelW);
+            _keyBuilder.Append(round).Append('|').Append(keyName).Append('|').Append(fontName).Append('|').Append((int)panelW).Append('|').Append((int)lang);
             for (int i = 0; i < _rowsData.Count; i++)
             {
                 PlayerRowData r = _rowsData[i];
                 _keyBuilder.Append('|').Append(r.PlayerId).Append(':').Append(r.IsSelf ? '1' : '0').Append(':').Append(r.Nick);
             }
             return _keyBuilder.ToString();
+        }
+
+        private static LanguageType ResolveLanguage()
+        {
+            try { return GameSettings.GetLanguagesType(); }
+            catch { return LanguageType.SimplifiedChinese; }
         }
 
         private string ResolveFont()
@@ -790,6 +835,8 @@ namespace PlayerBehaviorMod
             _colTransfer = null;
             _colKills = null;
             _colDeaths = null;
+            _colCards = null;
+            _colSteps = null;
             _emptyText = null;
             _footerText = null;
             _rowVisuals.Clear();
@@ -809,6 +856,8 @@ namespace PlayerBehaviorMod
             ColTransfer,
             ColKills,
             ColDeaths,
+            ColCards,
+            ColSteps,
             SelfSuffix,
             Empty,
             FooterNote
@@ -816,9 +865,7 @@ namespace PlayerBehaviorMod
 
         private static string Text(UiKey key)
         {
-            LanguageType lang = LanguageType.SimplifiedChinese;
-            try { lang = GameSettings.GetLanguagesType(); }
-            catch { }
+            LanguageType lang = ResolveLanguage();
 
             switch (lang)
             {
@@ -834,9 +881,11 @@ namespace PlayerBehaviorMod
                         case UiKey.ColTransfer: return "轉帳 (轉出 / 收到)";
                         case UiKey.ColKills: return "擊倒怪物";
                         case UiKey.ColDeaths: return "被擊倒";
+                        case UiKey.ColCards: return "出牌數";
+                        case UiKey.ColSteps: return "累計步數";
                         case UiKey.SelfSuffix: return " (我)";
                         case UiKey.Empty: return "暫無玩家數據";
-                        case UiKey.FooterNote: return "有效傷害已排除溢傷與共享血量鏡像 · 轉帳含商店 ATM 與漢娜技能";
+                        case UiKey.FooterNote: return "有效傷害已排除溢傷與共享血量鏡像 · 轉帳含商店 ATM 與漢娜技能 · 步數按實際移動格數統計（不含傳送）";
                     }
                     break;
                 case LanguageType.English:
@@ -851,9 +900,11 @@ namespace PlayerBehaviorMod
                         case UiKey.ColTransfer: return "Transfer (Sent / Recv)";
                         case UiKey.ColKills: return "Monsters KO";
                         case UiKey.ColDeaths: return "Knockdowns";
+                        case UiKey.ColCards: return "Cards";
+                        case UiKey.ColSteps: return "Steps";
                         case UiKey.SelfSuffix: return " (Me)";
                         case UiKey.Empty: return "No player data yet";
-                        case UiKey.FooterNote: return "Effective dmg excludes overkill & shared-HP mirrors · Transfers include Shop ATM & Hannah skill";
+                        case UiKey.FooterNote: return "Eff dmg excludes overkill & shared-HP mirrors · Transfers include ATM & Hannah · Steps count tiles walked (excl. teleports)";
                     }
                     break;
                 case LanguageType.Japanese:
@@ -868,9 +919,11 @@ namespace PlayerBehaviorMod
                         case UiKey.ColTransfer: return "送金 (送出 / 受取)";
                         case UiKey.ColKills: return "撃破数";
                         case UiKey.ColDeaths: return "ダウン";
+                        case UiKey.ColCards: return "カード使用";
+                        case UiKey.ColSteps: return "累計歩数";
                         case UiKey.SelfSuffix: return " (自分)";
                         case UiKey.Empty: return "プレイヤーデータなし";
-                        case UiKey.FooterNote: return "有効ダメージは過剰・共有HPミラー除外 · 送金はショップATMとハンナスキルを含む";
+                        case UiKey.FooterNote: return "有効ダメは過剰・共有HP鏡像除外 · 送金はATMとハンナ含む · 歩数は実移動マス数（転移除く）";
                     }
                     break;
             }
@@ -886,9 +939,11 @@ namespace PlayerBehaviorMod
                 case UiKey.ColTransfer: return "转账 (转出 / 收到)";
                 case UiKey.ColKills: return "击倒怪物";
                 case UiKey.ColDeaths: return "被击倒";
+                case UiKey.ColCards: return "出牌数";
+                case UiKey.ColSteps: return "累计步数";
                 case UiKey.SelfSuffix: return " (我)";
                 case UiKey.Empty: return "暂无玩家数据";
-                case UiKey.FooterNote: return "有效伤害已排除溢伤与共享血量镜像 · 转账含商店 ATM 与汉娜技能";
+                case UiKey.FooterNote: return "有效伤害已排除溢伤与共享血量镜像 · 转账含商店 ATM 与汉娜技能 · 步数按实际移动格数统计（不含传送）";
                 default: return string.Empty;
             }
         }

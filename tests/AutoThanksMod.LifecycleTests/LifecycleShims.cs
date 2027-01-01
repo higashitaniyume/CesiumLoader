@@ -278,6 +278,7 @@ namespace AutoThanksMod
         internal bool HasActiveUi;
         internal int ResetCount;
         internal readonly List<(long Account, bool ShowLikeToggle, bool SkipMuted, bool SkipOffline, bool AllowOpenProfile)> Ticks = new();
+        internal readonly List<int> ExternalTips = new();
         internal void Tick(
             GameLogic.GameLogicManager gm,
             UI.UIManager uiManager,
@@ -292,6 +293,7 @@ namespace AutoThanksMod
         {
             Ticks.Add((accountId, showLikeToggle, skipMutedPlayers, skipOfflinePlayers, allowOpenProfileInEscMenu));
         }
+        internal void ShowExternalTip(UI.UIManager uiManager, int tipKind) => ExternalTips.Add(tipKind);
         internal void Reset() => ResetCount++;
     }
 }

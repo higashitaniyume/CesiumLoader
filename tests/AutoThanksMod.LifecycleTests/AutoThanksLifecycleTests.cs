@@ -556,4 +556,47 @@ public sealed class AutoThanksLifecycleTests
         f.Update();
         Assert.Equal(countAfterActiveExit + 1, f.InBattleUi.Ticks.Count);
     }
+
+    [Fact]
+    public void ExternalBridgeExposesActiveStateAndTogglesMatchSkipWithTips()
+    {
+        var f = new Fixture();
+        Assert.False(f.Mod.IsEscAutoLikeActive());
+
+        f.Update();
+        Assert.True(f.Mod.IsEscAutoLikeActive());
+        Assert.Equal((int)LikeSkipReason.None, f.Mod.GetPlayerLikeSkipReasonCode(2, isMutedInBattle: false, isOffline: false));
+
+        // Toggle player 2 to match-skipped and back to auto-like.
+        Assert.Equal((int)LikeSkipReason.MatchSkipped, f.Mod.TogglePlayerMatchSkip(2, "P2"));
+        Assert.Equal((int)LikeSkipReason.MatchSkipped, f.Mod.GetPlayerLikeSkipReasonCode(2, isMutedInBattle: false, isOffline: false));
+        Assert.Equal(new[] { 1 }, f.InBattleUi.ExternalTips);
+
+        Assert.Equal((int)LikeSkipReason.None, f.Mod.TogglePlayerMatchSkip(2, "P2"));
+        Assert.Equal((int)LikeSkipReason.None, f.Mod.GetPlayerLikeSkipReasonCode(2, isMutedInBattle: false, isOffline: false));
+        Assert.Equal(new[] { 1, 0 }, f.InBattleUi.ExternalTips);
+
+        // Muted player shows mute-skip tip without toggling match skip.
+        f.GM.lockExpressionPlayerID.Add(2);
+        Assert.Equal((int)LikeSkipReason.MutedInBattle, f.Mod.TogglePlayerMatchSkip(2, "P2"));
+        Assert.Equal(new[] { 1, 0, 2 }, f.InBattleUi.ExternalTips);
+        Assert.False(f.Exclusions.IsMatchSkipped(2));
+
+        // Config-excluded player shows blacklist tip without toggling match skip.
+        f.Configure("excludedPlayerIds", "3");
+        Assert.Equal((int)LikeSkipReason.ConfigExcluded, f.Mod.TogglePlayerMatchSkip(3, "P3"));
+        Assert.Equal(new[] { 1, 0, 2, 3 }, f.InBattleUi.ExternalTips);
+        Assert.False(f.Exclusions.IsMatchSkipped(3));
+
+        // Disabling autoLikeOnGameEnd or switching to replay deactivates ESC auto-like bridge.
+        f.Configure("autoLikeOnGameEnd", false);
+        Assert.False(f.Mod.IsEscAutoLikeActive());
+        f.Configure("autoLikeOnGameEnd", true);
+        f.Update();
+        Assert.True(f.Mod.IsEscAutoLikeActive());
+
+        f.GM.replay.Session.IsReplay = true;
+        f.Update();
+        Assert.False(f.Mod.IsEscAutoLikeActive());
+    }
 }

@@ -303,6 +303,44 @@ namespace AutoThanksMod
             _nextIdleInBattleUiTicks = 0;
         }
 
+        public bool IsEscAutoLikeActive()
+        {
+            return _enabled && _autoLike && _sessionRoom != null && _sessionAccount != 0;
+        }
+
+        public int GetPlayerLikeSkipReasonCode(long playerId, bool isMutedInBattle, bool isOffline)
+        {
+            return (int)_exclusions.GetSkipReason(playerId, isMutedInBattle, _skipMutedPlayers, isOffline, _skipOfflinePlayers);
+        }
+
+        public int TogglePlayerMatchSkip(long playerId, string nick)
+        {
+            if (playerId <= 0) return (int)LikeSkipReason.None;
+
+            var gm = SimpleSingletonProvider<GameLogicManager>.inst;
+            var uiMgr = SimpleSingletonProvider<UIManager>.inst;
+            bool isMuted = gm?.lockExpressionPlayerID != null && gm.lockExpressionPlayerID.Contains(playerId);
+            bool isOffline = IsPlayerOffline(gm?.battle, playerId);
+
+            if (_exclusions.IsConfigExcluded(playerId))
+            {
+                _inBattleUi.ShowExternalTip(uiMgr, 3);
+                return (int)LikeSkipReason.ConfigExcluded;
+            }
+
+            if (_skipMutedPlayers && isMuted && !_exclusions.IsMatchSkipped(playerId))
+            {
+                _inBattleUi.ShowExternalTip(uiMgr, 2);
+                return (int)LikeSkipReason.MutedInBattle;
+            }
+
+            bool nowSkipped = _exclusions.ToggleMatchSkip(playerId);
+            string displayNick = string.IsNullOrEmpty(nick) ? playerId.ToString() : nick;
+            Log.Info((nowSkipped ? "已标记本局跳过自动点赞：" : "已恢复本局自动点赞：") + displayNick + " (" + playerId + ")");
+            _inBattleUi.ShowExternalTip(uiMgr, nowSkipped ? 1 : 0);
+            return (int)_exclusions.GetSkipReason(playerId, isMuted, _skipMutedPlayers, isOffline, _skipOfflinePlayers);
+        }
+
         public override void OnUnload()
         {
             ResetSession();

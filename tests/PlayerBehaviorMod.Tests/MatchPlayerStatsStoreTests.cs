@@ -313,5 +313,200 @@ namespace PlayerBehaviorMod.Tests
                     System.IO.Directory.Delete(tempDir, recursive: true);
             }
         }
+
+        [Fact]
+        public void TracksCardsPlayedAndStepsWalkedAndIgnoresMonstersAndUnregisteredEntities()
+        {
+            var store = new MatchPlayerStatsStore();
+            store.RegisterHero(101, isAlive: true);
+            store.RegisterHero(102, isAlive: true);
+            store.RegisterMonster(9001);
+
+            store.RecordCardPlayed(101);
+            store.RecordCardPlayed(101);
+            store.RecordCardPlayed(9001); // 怪物不计入
+            store.RecordCardPlayed(9999); // 未登记实体不计入
+
+            store.RecordStepsWalked(101, 4);
+            store.RecordStepsWalked(101, 3);
+            store.RecordStepsWalked(101, 0);    // 0 步忽略
+            store.RecordStepsWalked(101, -2);   // 负步数忽略
+            store.RecordStepsWalked(9001, 8);   // 怪物移动不计入
+            store.RecordStepsWalked(102, 5);
+
+            PlayerMatchStats s101 = store.GetPlayerStats(101);
+            PlayerMatchStats s102 = store.GetPlayerStats(102);
+            Assert.Equal(2, s101.CardsPlayed);
+            Assert.Equal(7, s101.StepsWalked);
+            Assert.Equal(0, s102.CardsPlayed);
+            Assert.Equal(5, s102.StepsWalked);
+        }
+
+        [Fact]
+        public void SeedsReconcilesAndRoundTripsCardsAndStepsIncludingLegacy8ColumnCache()
+        {
+            var store = new MatchPlayerStatsStore();
+            store.RegisterHero(101, isAlive: true);
+
+            // 仅出牌数与步数非零时也允许从 Cond 种子化
+            store.TrySeedFromCond(
+                101,
+                condTotalDamage: 0,
+                condGoldEarned: 0,
+                condTransferSent: 0,
+                condMonsterKills: 0,
+                condDeaths: 0,
+                condCardsPlayed: 6,
+                condStepsWalked: 24);
+
+            Assert.Equal(6, store.GetPlayerStats(101).CardsPlayed);
+            Assert.Equal(24, store.GetPlayerStats(101).StepsWalked);
+
+            // 实时增量后，重连/结算对账按单调最大值补齐缺口
+            store.RecordCardPlayed(101);
+            store.RecordStepsWalked(101, 3);
+            store.ReconcileFromServerStats(101, 0, 0, 0, 0, 0, serverCardsPlayed: 10, serverStepsWalked: 40);
+            store.ReconcileFromServerStats(101, 0, 0, 0, 0, 0, serverCardsPlayed: 5, serverStepsWalked: 12);
+
+            PlayerMatchStats reconciled = store.GetPlayerStats(101);
+            Assert.Equal(10, reconciled.CardsPlayed);
+            Assert.Equal(40, reconciled.StepsWalked);
+
+            // 新 10 列缓存完整往返
+            string serialized = MatchStatsSnapshotCache.Serialize("123:456", store.ExportAllStats());
+            Assert.True(MatchStatsSnapshotCache.TryDeserialize(serialized, "123:456", out var restored));
+            Assert.Single(restored);
+            Assert.Equal(10, restored[0].CardsPlayed);
+            Assert.Equal(40, restored[0].StepsWalked);
+
+            // 兼容旧版 8 列缓存（缺失出牌数与步数时默认归零）
+            string legacy = "MATCH|123:456\n101,50,60,80,10,5,3,1\n";
+            Assert.True(MatchStatsSnapshotCache.TryDeserialize(legacy, "123:456", out var legacyItems));
+            Assert.Single(legacyItems);
+            Assert.Equal(50, legacyItems[0].EffectiveDamage);
+            Assert.Equal(0, legacyItems[0].CardsPlayed);
+            Assert.Equal(0, legacyItems[0].StepsWalked);
+        }
+
+        [Fact]
+        public void RestoreSnapshotOnlyMarksHasLiveEventOnModifiedPlayer()
+        {
+            var store = new MatchPlayerStatsStore();
+            store.RegisterHero(101, isAlive: true);
+            store.RegisterHero(102, isAlive: true);
+            store.RecordCardPlayed(101);
+
+            store.RestoreSnapshot(new[]
+            {
+                new PlayerMatchStats(101, 0, 0, 0, 0, 0, 0, 0, cardsPlayed: 5, stepsWalked: 12),
+                new PlayerMatchStats(102, 0, 0, 0, 0, 0, 0, 0, cardsPlayed: 0, stepsWalked: 0)
+            });
+
+            // 102 未被缓存修改，仍可被 Cond 种子化
+            store.TrySeedFromCond(102, 0, 0, 0, 0, 0, condCardsPlayed: 3, condStepsWalked: 9);
+
+            Assert.Equal(5, store.GetPlayerStats(101).CardsPlayed);
+            Assert.Equal(12, store.GetPlayerStats(101).StepsWalked);
+            Assert.Equal(3, store.GetPlayerStats(102).CardsPlayed);
+            Assert.Equal(9, store.GetPlayerStats(102).StepsWalked);
+        }
+
+        [Fact]
+        public void RestoreThenReconcilePreservesOverkillGapAndReceivedTransferWhileFillingCardsAndSteps()
+        {
+            var store = new MatchPlayerStatsStore();
+            store.RegisterHero(101, isAlive: true);
+
+            // 先恢复本地缓存（保留溢伤差额 55 - 40 = 15、收到转账 15）
+            store.RestoreSnapshot(new[]
+            {
+                new PlayerMatchStats(
+                    playerId: 101,
+                    effectiveDamage: 40,
+                    rawDamage: 55,
+                    totalGoldEarned: 80,
+                    transferGoldSent: 10,
+                    transferGoldReceived: 15,
+                    monstersKilled: 2,
+                    timesKnockedDown: 0,
+                    cardsPlayed: 10,
+                    stepsWalked: 60)
+            });
+
+            // 再按服务端 Hero.Cond 对账补齐离线增量（总伤害 +10、星币 +40、转出 +10、击怪 +2、倒地 +1、出牌 +2、步数 +6）
+            store.ReconcileFromServerStats(
+                playerId: 101,
+                serverTotalDamage: 65,
+                serverGoldEarned: 120,
+                serverTransferSent: 20,
+                serverMonsterKills: 4,
+                serverDeaths: 1,
+                serverCardsPlayed: 12,
+                serverStepsWalked: 66);
+
+            PlayerMatchStats st = store.GetPlayerStats(101);
+            Assert.Equal(50, st.EffectiveDamage);
+            Assert.Equal(65, st.RawDamage);
+            Assert.Equal(120, st.TotalGoldEarned);
+            Assert.Equal(20, st.TransferGoldSent);
+            Assert.Equal(15, st.TransferGoldReceived);
+            Assert.Equal(4, st.MonstersKilled);
+            Assert.Equal(1, st.TimesKnockedDown);
+            Assert.Equal(12, st.CardsPlayed);
+            Assert.Equal(66, st.StepsWalked);
+        }
+
+        [Fact]
+        public void SpectatorImmediateCondReconcileThenLiveEventsAccumulateCleanly()
+        {
+            var store = new MatchPlayerStatsStore();
+            store.RegisterHero(101, isAlive: true);
+            store.RegisterMonster(9001);
+
+            // 观战中途进场时立即按 Hero.Cond 对账基线
+            store.ReconcileFromServerStats(
+                playerId: 101,
+                serverTotalDamage: 25,
+                serverGoldEarned: 60,
+                serverTransferSent: 5,
+                serverMonsterKills: 2,
+                serverDeaths: 1,
+                serverCardsPlayed: 7,
+                serverStepsWalked: 30);
+
+            // 随后到达的实时增量正常叠加
+            store.RecordCardPlayed(101);
+            store.RecordStepsWalked(101, 4);
+            store.RecordHpChange(101, MatchPlayerStatsStore.CauseBattle, 1, 9001, oriHp: 5, currHp: 0, realHp: 0, realChangeHp: -8, killerId: 101);
+
+            // 后续轮询 TrySeedFromCond 不得覆盖
+            store.TrySeedFromCond(101, 999, 999, 999, 99, 99, 99, 99);
+
+            PlayerMatchStats st = store.GetPlayerStats(101);
+            Assert.Equal(30, st.EffectiveDamage);
+            Assert.Equal(33, st.RawDamage);
+            Assert.Equal(60, st.TotalGoldEarned);
+            Assert.Equal(5, st.TransferGoldSent);
+            Assert.Equal(3, st.MonstersKilled);
+            Assert.Equal(1, st.TimesKnockedDown);
+            Assert.Equal(8, st.CardsPlayed);
+            Assert.Equal(34, st.StepsWalked);
+        }
+
+        [Fact]
+        public void ChronologicalHeroSnapshotBeforeDeathPreventsDuplicateKnockdown()
+        {
+            var store = new MatchPlayerStatsStore();
+            // 帧 500：1113 回合快照记录英雄存活
+            store.RegisterHero(101, isAlive: true, forceAliveState: true);
+            store.RegisterMonster(9001);
+
+            // 帧 510：英雄掉血归零（倒地 +1）
+            store.RecordHpChange(9001, MatchPlayerStatsStore.CauseBattle, 10, 101, oriHp: 4, currHp: 0, realHp: 0, realChangeHp: -6, killerId: 9001);
+            // 帧 513：同一死亡的 KillMessage 到达，因未被旧快照强行置活，不得重复计数
+            store.RecordKillMessage(9001, 101);
+
+            Assert.Equal(1, store.GetPlayerStats(101).TimesKnockedDown);
+        }
     }
 }

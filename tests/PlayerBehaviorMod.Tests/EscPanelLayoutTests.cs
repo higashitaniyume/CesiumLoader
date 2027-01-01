@@ -126,5 +126,149 @@ namespace PlayerBehaviorMod.Tests
             Assert.True(sharedCardW >= 120f);
             Assert.Equal(370f, sharedNickW + sharedKindW + sharedCardW + 12f, precision: 2);
         }
+
+        [Fact]
+        public void RewriteEscMenuDefaultsToDisabled()
+        {
+            Assert.False(PlayerBehaviorConfig.DefaultRewriteEscMenuValue);
+            Assert.False(new PlayerBehaviorConfig().RewriteEscMenu);
+        }
+
+        [Fact]
+        public void ClassicEscPanelUsesFullHeightOn1080pAndFits720p()
+        {
+            PanelRect rect1080 = EscPanelLayout.ComputeEscPanelRect(
+                windowWidth: 1920f,
+                windowHeight: 1080f,
+                hasAnchorBounds: true,
+                anchorMinX: 760f,
+                anchorMaxX: 1160f,
+                anchorTopY: 180f,
+                leftOccupied: true);
+
+            Assert.Equal(EscPanelLayout.PreferredWidth, rect1080.Width);
+            Assert.Equal(EscPanelLayout.MaxHeight, rect1080.Height);
+
+            PanelRect rect720 = EscPanelLayout.ComputeEscPanelRect(
+                windowWidth: 1280f,
+                windowHeight: 720f,
+                hasAnchorBounds: true,
+                anchorMinX: 460f,
+                anchorMaxX: 820f,
+                anchorTopY: 120f,
+                leftOccupied: false);
+
+            Assert.True(rect720.Height <= 720f - EscPanelLayout.Margin * 2f + 0.5f);
+            Assert.True(rect720.Y >= EscPanelLayout.Margin);
+        }
+
+        [Theory]
+        [InlineData(1920f, 1080f, true, 6)]
+        [InlineData(1280f, 720f, true, 6)]
+        public void UnifiedEscHubCenteredWithoutAutoThanksFitsViewport(
+            float windowW,
+            float windowH,
+            bool expectWide,
+            int expectCols)
+        {
+            EscHubLayout hub = EscPanelLayout.ComputeUnifiedEscHubLayout(windowW, windowH, autoThanksVisible: false, autoThanksWidth: 0f);
+
+            Assert.True(hub.Hub.X >= 20f);
+            Assert.True(hub.Hub.Y >= 16f);
+            Assert.True(hub.Hub.X + hub.Hub.Width <= windowW - 20f);
+            Assert.True(hub.Hub.Y + hub.Hub.Height <= windowH - 16f);
+            Assert.Equal(windowW * 0.5f, hub.Hub.X + hub.Hub.Width * 0.5f, precision: 1);
+            Assert.Equal(windowH * 0.5f, hub.Hub.Y + hub.Hub.Height * 0.5f, precision: 1);
+            Assert.Equal(expectWide, hub.IsWideShowcase);
+            Assert.Equal(expectCols, hub.StatsTileColumns);
+            Assert.True(hub.LeftRail.X + hub.LeftRail.Width < hub.Showcase.X);
+            Assert.True(hub.Showcase.X + hub.Showcase.Width <= hub.Hub.X + hub.Hub.Width - 16f);
+        }
+
+        [Theory]
+        [InlineData(1920f, 1080f, 480f)]
+        [InlineData(1600f, 900f, 480f)]
+        [InlineData(1366f, 768f, 460f)]
+        [InlineData(1280f, 720f, 452f)]
+        public void UnifiedEscHubNeverOverlapsAutoThanksPanel(float windowW, float windowH, float autoThanksW)
+        {
+            EscHubLayout hub = EscPanelLayout.ComputeUnifiedEscHubLayout(windowW, windowH, autoThanksVisible: true, autoThanksWidth: autoThanksW);
+
+            // 复刻 AutoThanksMod.PositionEscPanel 的定位逻辑（左侧锚点为 LeftRail.X）
+            const float atMargin = 28f;
+            const float atGap = 32f;
+            float minX = hub.LeftRail.X;
+            float maxX = hub.LeftRail.X + hub.LeftRail.Width;
+            float atX;
+            if (minX - atGap - autoThanksW >= atMargin)
+                atX = minX - atGap - autoThanksW;
+            else if (atMargin + autoThanksW <= minX - 8f)
+                atX = atMargin;
+            else if (maxX + atGap + autoThanksW + atMargin <= windowW)
+                atX = maxX + atGap;
+            else
+                atX = atMargin;
+
+            float atRight = atX + autoThanksW;
+            Assert.True(atRight < hub.Hub.X, $"AutoThanks right ({atRight}) must sit left of Hub X ({hub.Hub.X}) on {windowW}x{windowH}");
+            Assert.True(hub.Hub.X + hub.Hub.Width <= windowW - 20f, $"Hub right ({hub.Hub.X + hub.Hub.Width}) exceeds viewport {windowW}");
+            Assert.True(hub.Hub.Y >= 16f && hub.Hub.Y + hub.Hub.Height <= windowH - 16f);
+            if (windowW <= 1280f)
+            {
+                Assert.False(hub.IsWideShowcase);
+                Assert.Equal(3, hub.StatsTileColumns);
+            }
+        }
+
+        [Theory]
+        [InlineData(100f, 200f, 331f, 106f, 0.8f, 0.8f, 0.5f, 0.5f, false)]
+        [InlineData(100f, 200f, 331f, 106f, 0.5f, 0.5f, 0.5f, 0.5f, true)]
+        [InlineData(40f, 60f, 200f, 106f, 1.0f, 1.0f, 0.5f, 0.5f, false)]
+        public void ComputePivotAdjustedPositionMatchesFairyGuiMath(
+            float visualLeft,
+            float visualTop,
+            float w,
+            float h,
+            float sx,
+            float sy,
+            float px,
+            float py,
+            bool pivotAsAnchor)
+        {
+            EscPanelLayout.ComputePivotAdjustedPosition(visualLeft, visualTop, w, h, sx, sy, px, py, pivotAsAnchor, out float x, out float y);
+
+            // 按 GObject.HandlePositionChanged 反推缩放后视觉左上角
+            float displayX = pivotAsAnchor ? x : (x + w * px);
+            float displayY = pivotAsAnchor ? y : (y + h * py);
+            float actualLeft = displayX - w * px * sx;
+            float actualTop = displayY - h * py * sy;
+
+            Assert.Equal(visualLeft, actualLeft, precision: 3);
+            Assert.Equal(visualTop, actualTop, precision: 3);
+        }
+
+        [Fact]
+        public void ComputeDamageShareHandlesZeroAndNormalRatios()
+        {
+            EscPanelLayout.ComputeDamageShare(0, 0, out float r0, out int p0);
+            Assert.Equal(0f, r0);
+            Assert.Equal(0, p0);
+
+            EscPanelLayout.ComputeDamageShare(10, 0, out float r1, out int p1);
+            Assert.Equal(0f, r1);
+            Assert.Equal(0, p1);
+
+            EscPanelLayout.ComputeDamageShare(-5, 100, out float r2, out int p2);
+            Assert.Equal(0f, r2);
+            Assert.Equal(0, p2);
+
+            EscPanelLayout.ComputeDamageShare(25, 100, out float r3, out int p3);
+            Assert.Equal(0.25f, r3, precision: 4);
+            Assert.Equal(25, p3);
+
+            EscPanelLayout.ComputeDamageShare(150, 100, out float r4, out int p4);
+            Assert.Equal(1f, r4);
+            Assert.Equal(100, p4);
+        }
     }
 }

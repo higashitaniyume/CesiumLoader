@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Reflection;
 using CesiumLoader.SDK.Manifests;
+using CesiumLoader.SDK.Mods;
 using Core;
 using FairyGUI;
 using GameLogic;
@@ -16,6 +17,7 @@ namespace AutoThanksMod
     {
         private const string EscPanelName = "__CesiumAutoThanks_EscPanel";
         private const string HeroButtonName = "__CesiumAutoThanks_HeroLikeBtn";
+        private const string UnifiedEscChromeName = "__CesiumPlayerBehavior_EscChrome";
 
         private static readonly FieldInfo CachedSettingInBattleField =
             typeof(UIManager).GetField("_cachedSettingInBattle", BindingFlags.Instance | BindingFlags.NonPublic);
@@ -184,6 +186,12 @@ namespace AutoThanksMod
                 ? settingWin.contentPane as UISettingInBattleWindow
                 : null;
             if (ui == null || !ui.onStage || (ui.playerType != null && ui.playerType.selectedIndex != 0))
+            {
+                HideEscPanel();
+                return;
+            }
+
+            if (IsUnifiedEscHubTakingOver(ui))
             {
                 HideEscPanel();
                 return;
@@ -918,6 +926,53 @@ namespace AutoThanksMod
             field.textFormat = tf;
             field.align = align;
             field.verticalAlign = VertAlignType.Middle;
+        }
+
+        internal void ShowExternalTip(UIManager uiManager, int tipKind)
+        {
+            switch (tipKind)
+            {
+                case 0:
+                    ShowTip(uiManager, Text(UiTextKey.TipRestoredLike));
+                    break;
+                case 1:
+                    ShowTip(uiManager, Text(UiTextKey.TipMarkedSkip));
+                    break;
+                case 2:
+                    ShowTip(uiManager, Text(UiTextKey.TipSkippedByMute));
+                    break;
+                case 3:
+                    ShowTip(uiManager, Text(UiTextKey.TipInBlacklist));
+                    break;
+            }
+        }
+
+        private static bool IsUnifiedEscHubTakingOver(UISettingInBattleWindow ui)
+        {
+            if (ui != null)
+            {
+                try
+                {
+                    GObject chrome = ui.GetChild(UnifiedEscChromeName);
+                    if (chrome != null && !chrome.isDisposed && chrome.visible)
+                    {
+                        return true;
+                    }
+                }
+                catch { }
+            }
+
+            try
+            {
+                ModContext pb = ModRegistry.Get("PlayerBehaviorMod");
+                if (pb != null && !pb.IsCleaned && pb.Mod != null && pb.Config != null)
+                {
+                    return pb.Config.GetBool("enabled", true) && pb.Config.GetBool("rewriteEscMenu", false);
+                }
+            }
+            catch { }
+
+            return false;
         }
 
         private static void ShowTip(UIManager uiManager, string text)

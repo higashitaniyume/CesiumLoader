@@ -32,6 +32,6 @@ CesiumLoader 发布包默认随附以下 29 个内置模组（唯一清单见 [`
 | [`ToysBadgeMod`](../mods/ToysBadgeMod/README.md) | 联机对局中通过房间服务识别同样使用 AstralParty.Toys 的玩家，在头像左侧固定显示圆形工具箱图标并支持悬停提示，默认复用 InMatchChatMod 的 ClientId |
 | `HubBridgeMod` | 连接 AstralParty.Toys 组队大厅：房主开房自动捕获房间码与密码、队员一键进房、对局结束自动回传即时战报与回放 ID |
 | `GameStallDetectorMod` | 监测游戏层软卡死（推送队列阻塞、上行 RPC 超时、局内状态停滞与未捕获异常），按进程隔离写入诊断日志（默认 `F9` 手动抓拍） |
-| `PlayerBehaviorMod` | 在局内 Esc 界面提供玩家行为统计面板，内置出牌记录（支持按玩家筛选与卡牌效果预览），兼容正常对局、观战与回放 |
+| `PlayerBehaviorMod` | 在局内 Esc 菜单旁停靠玩家行为统计看板（支持 `rewriteEscMenu` / 面板内按钮切换原生漫画风统一对局菜单，默认关闭），包含「本局数据」仪表盘（伤害占比与 MVP、星币、转账、击倒怪物、被击倒、出牌数与累计步数）与「出牌记录」主从原生卡牌预览，同时提供长按 Tab 悬浮窗，兼容正常对局、观战与回放 |
 
 更多社区第三方模组与皮肤资源包可前往 [CesiumLoader 模组市场（forge.hiynet.com）](https://forge.hiynet.com) 浏览下载。
