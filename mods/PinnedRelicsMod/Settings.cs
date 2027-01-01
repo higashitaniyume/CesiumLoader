@@ -71,6 +71,23 @@ namespace PinnedRelicsMod
                 "相對頭像右側（左起點）的水平偏移，正數向右。", "Horizontal offset from the right edge of the avatar; positive moves right.", "アイコン右端基準の横位置。正数は右。"));
             config.Describe("offsetY", ConfigDoc.Of("相对所选行基准位置的垂直偏移，默认 -1，正数向下。",
                 "相對所選行基準位置的垂直偏移，預設 -1，正數向下。", "Vertical offset relative to the selected row anchor (default -1); positive moves down.", "選択した行の基準位置からの縦位置（既定 -1）。正数は下。"));
+
+            var secBasic = ConfigDoc.Of("置顶与外观", "置頂與外觀", "Pinned Relics & Layout", "固定チップと配置");
+            config.DescribeMeta("enabled", ConfigFieldMeta.SectionOf(secBasic, order: 1));
+            config.DescribeMeta("grayInactive", ConfigFieldMeta.SectionOf(secBasic, order: 2));
+            config.DescribeMeta("pinnedRelicNames", ConfigFieldMeta.SectionOf(secBasic, order: 3));
+            config.DescribeMeta("position", ConfigFieldMeta.Select(
+                new[]
+                {
+                    new ConfigChoice("1", ConfigDoc.Of("1: 名字上方-上层", "1: 名字上方-上層", "1: Above name (outer)", "1: 名前の上・外側")),
+                    new ConfigChoice("2", ConfigDoc.Of("2: 名字上方-贴昵称", "2: 名字上方-貼暱稱", "2: Above name (near)", "2: 名前の上・内側")),
+                    new ConfigChoice("3", ConfigDoc.Of("3: 名字下方-贴星币", "3: 名字下方-貼星幣", "3: Below name (near)", "3: 名前の下・内側")),
+                    new ConfigChoice("4", ConfigDoc.Of("4: 名字下方-下层", "4: 名字下方-下層", "4: Below name (outer)", "4: 名前の下・外側"))
+                }, secBasic, order: 4));
+            config.DescribeMeta("iconSize", ConfigFieldMeta.Range(16, 64, 2, secBasic, order: 5));
+            config.DescribeMeta("iconGap", ConfigFieldMeta.Range(0, 20, 1, secBasic, order: 6));
+            config.DescribeMeta("offsetX", ConfigFieldMeta.Range(-300, 300, 10, secBasic, order: 7));
+            config.DescribeMeta("offsetY", ConfigFieldMeta.Range(-100, 200, 5, secBasic, order: 8));
             config.Save();
         }
 

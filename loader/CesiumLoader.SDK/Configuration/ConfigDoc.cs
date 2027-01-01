@@ -75,5 +75,59 @@ namespace CesiumLoader.SDK.Configuration
             if (!string.IsNullOrWhiteSpace(Ja))
                 yield return new KeyValuePair<string, string>(Japanese, Ja);
         }
+
+        /// <summary>将常见语言标签归一到 _comments 使用的 4 个标准语言键之一。</summary>
+        public static string NormalizeLanguage(string language)
+        {
+            if (string.IsNullOrWhiteSpace(language)) return SimplifiedChinese;
+            string s = language.Trim();
+            if (s.Equals("zh", StringComparison.OrdinalIgnoreCase) ||
+                s.Equals("zh-Hans", StringComparison.OrdinalIgnoreCase) ||
+                s.Equals("zh-CN", StringComparison.OrdinalIgnoreCase) ||
+                s.Equals("zh-SG", StringComparison.OrdinalIgnoreCase) ||
+                s.StartsWith("zh-Hans-", StringComparison.OrdinalIgnoreCase))
+                return SimplifiedChinese;
+
+            if (s.Equals("zh-Hant", StringComparison.OrdinalIgnoreCase) ||
+                s.Equals("zh-TW", StringComparison.OrdinalIgnoreCase) ||
+                s.Equals("zh-HK", StringComparison.OrdinalIgnoreCase) ||
+                s.Equals("zh-MO", StringComparison.OrdinalIgnoreCase) ||
+                s.StartsWith("zh-Hant-", StringComparison.OrdinalIgnoreCase))
+                return TraditionalChinese;
+
+            if (s.Equals("ja", StringComparison.OrdinalIgnoreCase) ||
+                s.StartsWith("ja-", StringComparison.OrdinalIgnoreCase))
+                return Japanese;
+
+            if (s.Equals("en", StringComparison.OrdinalIgnoreCase) ||
+                s.StartsWith("en-", StringComparison.OrdinalIgnoreCase))
+                return English;
+
+            return s;
+        }
+
+        /// <summary>按目标语言取最匹配文案（支持回退链）。</summary>
+        public string Resolve(string language = null)
+        {
+            string norm = NormalizeLanguage(language);
+            if (norm == SimplifiedChinese)
+                return FirstNonEmpty(ZhHans, ZhHant, En, Ja);
+            if (norm == TraditionalChinese)
+                return FirstNonEmpty(ZhHant, ZhHans, En, Ja);
+            if (norm == Japanese)
+                return FirstNonEmpty(Ja, En, ZhHans, ZhHant);
+            if (norm == English)
+                return FirstNonEmpty(En, ZhHans, ZhHant, Ja);
+            return FirstNonEmpty(ZhHans, En, ZhHant, Ja);
+        }
+
+        private static string FirstNonEmpty(string a, string b, string c, string d)
+        {
+            if (!string.IsNullOrWhiteSpace(a)) return a.Trim();
+            if (!string.IsNullOrWhiteSpace(b)) return b.Trim();
+            if (!string.IsNullOrWhiteSpace(c)) return c.Trim();
+            if (!string.IsNullOrWhiteSpace(d)) return d.Trim();
+            return string.Empty;
+        }
     }
 }

@@ -77,6 +77,18 @@ namespace PlayerBehaviorMod
                 "Rewrite the in-battle Esc menu into a unified native-styled hub (off by default, keeping the classic Esc layout with a side-docked panel; toggleable inside the Esc menu).",
                 "対戦中の Esc メニューをゲーム風の統合ハブに再設計するか（既定オフで従来 UI ＋サイドパネル表示、Esc パネル内からワンクリック切替可能）。"));
 
+            var secHistory = D("出牌记录", "出牌紀錄", "Card History", "カード履歴");
+            var secStats = D("对局统计与菜单", "對局統計與選單", "Stats Overlay & Esc Menu", "試合統計・Esc メニュー");
+            config.DescribeMeta("enabled", ConfigFieldMeta.SectionOf(secHistory, order: 1));
+            config.DescribeMeta("defaultIncludeSelf", ConfigFieldMeta.SectionOf(secHistory, order: 2));
+            config.DescribeMeta("includeSkills", ConfigFieldMeta.SectionOf(secHistory, order: 3));
+            config.DescribeMeta("newestFirst", ConfigFieldMeta.SectionOf(secHistory, order: 4));
+            config.DescribeMeta("maxRecords", ConfigFieldMeta.Range(20, 1000, 20, secHistory, order: 5));
+
+            config.DescribeMeta("enableStatsOverlay", ConfigFieldMeta.SectionOf(secStats, order: 10));
+            config.DescribeMeta("statsHoldKey", ConfigFieldMeta.SectionOf(secStats, kindHint: ConfigFieldKindHint.KeyBinding, order: 11));
+            config.DescribeMeta("rewriteEscMenu", ConfigFieldMeta.SectionOf(secStats, order: 12));
+
             return changed;
         }
 

@@ -64,6 +64,26 @@ namespace HideHudMod
                 "顯示隱藏/恢復 HUD 的螢幕提示，預設關閉。",
                 "Show an on-screen notice when hiding or restoring the HUD (off by default).",
                 "HUD の非表示/復帰時に画面へ通知を表示します（既定オフ）。"));
+
+            var secTrigger = D("触发方式", "觸發方式", "Trigger", "トリガー");
+            var secTargets = D("隐藏元素", "隱藏元素", "Hidden Elements", "非表示対象");
+            config.DescribeMeta("enabled", ConfigFieldMeta.SectionOf(secTrigger, order: 1));
+            config.DescribeMeta("toggleKey", ConfigFieldMeta.SectionOf(secTrigger, kindHint: ConfigFieldKindHint.KeyBinding, order: 2));
+            config.DescribeMeta("pressMode", ConfigFieldMeta.Select(
+                new[]
+                {
+                    new ConfigChoice("Hold", D("长按 (Hold)", "長按 (Hold)", "Hold", "長押し (Hold)")),
+                    new ConfigChoice("Toggle", D("切换 (Toggle)", "切換 (Toggle)", "Toggle", "切替 (Toggle)"))
+                }, secTrigger, order: 3));
+            config.DescribeMeta("holdSeconds", ConfigFieldMeta.Range(0.0, 3.0, 0.05, secTrigger, order: 4));
+            config.DescribeMeta("notify", ConfigFieldMeta.SectionOf(secTrigger, order: 5));
+
+            config.DescribeMeta("hideAllHud", ConfigFieldMeta.SectionOf(secTargets, order: 10));
+            config.DescribeMeta("hideHandCards", ConfigFieldMeta.SectionOf(secTargets, order: 11));
+            config.DescribeMeta("hideMonsterDisplay", ConfigFieldMeta.SectionOf(secTargets, order: 12));
+            config.DescribeMeta("hideAvatars", ConfigFieldMeta.SectionOf(secTargets, order: 13));
+            config.DescribeMeta("hideTeammateIdsOnly", ConfigFieldMeta.SectionOf(secTargets, order: 14));
+            config.DescribeMeta("hideOther", ConfigFieldMeta.SectionOf(secTargets, order: 15));
             return changed;
         }
 

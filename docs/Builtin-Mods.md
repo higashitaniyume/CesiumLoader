@@ -1,6 +1,6 @@
 # 内置模组清单
 
-CesiumLoader 发布包默认随附以下 29 个内置模组（唯一清单见 [`tools/builtin-mods.json`](../tools/builtin-mods.json)）。所有内置模组的 `config.json` 均附带简中、繁中、英文、日文四语说明，AstralParty.Toys 会按界面语言自动展示；第三方模组可参考 [配置与元数据](SDK-ConfigAndMetadata.md) 使用 `ConfigDoc` 与 `[ModConfigDefaults]` 提供同类说明。
+CesiumLoader 发布包默认随附以下 30 个内置模组（唯一清单见 [`tools/builtin-mods.json`](../tools/builtin-mods.json)）。所有内置模组的 `config.json` 均附带简中、繁中、英文、日文四语说明，AstralParty.Toys 会按界面语言自动展示；第三方模组可参考 [配置与元数据](SDK-ConfigAndMetadata.md) 使用 `ConfigDoc` 与 `[ModConfigDefaults]` 提供同类说明。
 
 | 模组 | 功能说明 |
 | --- | --- |
@@ -33,5 +33,6 @@ CesiumLoader 发布包默认随附以下 29 个内置模组（唯一清单见 [`
 | `HubBridgeMod` | 连接 AstralParty.Toys 组队大厅：房主开房自动捕获房间码与密码、队员一键进房、对局结束自动回传即时战报与回放 ID |
 | `GameStallDetectorMod` | 监测游戏层软卡死（推送队列阻塞、上行 RPC 超时、局内状态停滞与未捕获异常），按进程隔离写入诊断日志（默认 `F9` 手动抓拍） |
 | `PlayerBehaviorMod` | 在局内 Esc 菜单旁停靠玩家行为统计看板（支持 `rewriteEscMenu` / 面板内按钮切换原生漫画风统一对局菜单，默认关闭），包含「本局数据」仪表盘（伤害占比与 MVP、星币、转账、击倒怪物、被击倒、出牌数与累计步数）与「出牌记录」主从原生卡牌预览，同时提供长按 Tab 悬浮窗，兼容正常对局、观战与回放 |
+| `ModSettingsMod` | 游戏内实时模组配置中心（原生设置底栏入口与 PC 默认 `F7` 快捷键）：按分组与关键词检索已加载模组，支持开关、滑块/步进/直输、下拉选单、快捷键录制（含跨模组冲突提示）、会话撤销、恢复默认、重读磁盘、原版浅色/星趴深色主题切换与透视停靠模式，修改即时热生效并保注释写回 `config.json` |
 
 更多社区第三方模组与皮肤资源包可前往 [CesiumLoader 模组市场（forge.hiynet.com）](https://forge.hiynet.com) 浏览下载。

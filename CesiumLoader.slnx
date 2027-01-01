@@ -27,6 +27,7 @@
     <Project Path="mods/HubBridgeMod/HubBridgeMod.csproj" />
     <Project Path="mods/LanguageUnlockMod/LanguageUnlockMod.csproj" />
     <Project Path="mods/MapPeekMod/MapPeekMod.csproj" />
+    <Project Path="mods/ModSettingsMod/ModSettingsMod.csproj" />
     <Project Path="mods/PinnedRelicsMod/PinnedRelicsMod.csproj" />
     <Project Path="mods/PlayerBehaviorMod/PlayerBehaviorMod.csproj" />
     <Project Path="mods/PvePanelMod/PvePanelMod.csproj" />
@@ -60,6 +61,7 @@
     <Project Path="tests/HubBridgeMod.Tests/HubBridgeMod.Tests.csproj" />
     <Project Path="tests/LanguageUnlockMod.Tests/LanguageUnlockMod.Tests.csproj" />
     <Project Path="tests/McpBridgeMod.Tests/McpBridgeMod.Tests.csproj" />
+    <Project Path="tests/ModSettingsMod.Tests/ModSettingsMod.Tests.csproj" />
     <Project Path="tests/PinnedRelicsMod.Tests/PinnedRelicsMod.Tests.csproj" />
     <Project Path="tests/PlayerBehaviorMod.Tests/PlayerBehaviorMod.Tests.csproj" />
     <Project Path="tests/PvePanelMod.Tests/PvePanelMod.Tests.csproj" />

@@ -46,6 +46,15 @@ namespace UpdateNoticeMod
                 "Test mode: shows the top-left toast with a fake new version (current version with the last number +1) without waiting for a real update. It pops once when switched on; while on, the hotkey replays it and clicking the toast opens the details panel. \"Ignore this version\" does not write the config in this mode. Turn it off when done.",
                 "テストモード：実際の更新を待たずに、架空の新バージョン（現在のバージョンの末尾 +1）で左上の通知を表示します。オンにした時点で一度表示し、オンの間はホットキーで再表示、通知クリックで詳細パネルを開けます。このモードでは「このバージョンを無視」は設定に書き込みません。確認後はオフにしてください。"));
 
+            var secNotice = D("更新提醒", "更新提醒", "Update Notice", "更新通知");
+            var secDebug = D("测试与忽略", "測試與忽略", "Testing & Ignore", "テストと無視");
+            config.DescribeMeta("enabled", ConfigFieldMeta.SectionOf(secNotice, order: 1));
+            config.DescribeMeta("autoShow", ConfigFieldMeta.SectionOf(secNotice, order: 2));
+            config.DescribeMeta("showReleaseNotes", ConfigFieldMeta.SectionOf(secNotice, order: 3));
+            config.DescribeMeta("toggleKey", ConfigFieldMeta.SectionOf(secNotice, kindHint: ConfigFieldKindHint.KeyBinding, order: 4));
+            config.DescribeMeta("ignoredVersion", ConfigFieldMeta.SectionOf(secDebug, order: 10));
+            config.DescribeMeta("testToast", ConfigFieldMeta.SectionOf(secDebug, order: 11));
+
             return changed;
         }
 

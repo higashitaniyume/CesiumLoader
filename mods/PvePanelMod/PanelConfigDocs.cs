@@ -76,7 +76,30 @@ namespace PvePanelMod
                 "第三方觀戰服務位址（來自 HandViewerMod），只在 HandService 開啟時使用。",
                 "Address of the third-party spectating service (from HandViewerMod); only used when HandService is on.",
                 "第三者観戦サービスのアドレス（HandViewerMod 由来）。HandService がオンのときのみ使用します。"));
+
+            RegisterMeta(config);
             return changed;
+        }
+
+        private static void RegisterMeta(ModConfig config)
+        {
+            var secBasic = D("基础与缩放", "基礎與縮放", "General & Scale", "基本設定・倍率");
+            var secKeys = D("快捷键", "快捷鍵", "Hotkeys", "ホットキー");
+            var secPanels = D("面板与扩展", "面板與擴展", "Panels & Features", "パネルと拡張機能");
+
+            config.DescribeMeta(Enabled, ConfigFieldMeta.SectionOf(secBasic, order: 1));
+            config.DescribeMeta(UiScale, ConfigFieldMeta.Range(0.8, 1.5, 0.05, secBasic, order: 2));
+            config.DescribeMeta(AutoCollapse, ConfigFieldMeta.SectionOf(secBasic, order: 3));
+
+            config.DescribeMeta(LeftToggleKey, ConfigFieldMeta.SectionOf(secKeys, kindHint: ConfigFieldKindHint.KeyBinding, order: 10));
+            config.DescribeMeta(HandToggleKey, ConfigFieldMeta.SectionOf(secKeys, kindHint: ConfigFieldKindHint.KeyBinding, order: 11));
+            config.DescribeMeta(RightToggleKey, ConfigFieldMeta.SectionOf(secKeys, kindHint: ConfigFieldKindHint.KeyBinding, order: 12));
+
+            config.DescribeMeta(LeftPanelCollapsed, ConfigFieldMeta.SectionOf(secPanels, order: 20));
+            config.DescribeMeta(RightPanelHidden, ConfigFieldMeta.SectionOf(secPanels, order: 21));
+            config.DescribeMeta(GridMap, ConfigFieldMeta.SectionOf(secPanels, order: 22));
+            config.DescribeMeta(HandService, ConfigFieldMeta.SectionOf(secPanels, order: 23));
+            config.DescribeMeta(HandServiceUrl, ConfigFieldMeta.SectionOf(secPanels, order: 24));
         }
 
         private static ConfigDoc D(string zhHans, string zhHant, string en, string ja) => ConfigDoc.Of(zhHans, zhHant, en, ja);

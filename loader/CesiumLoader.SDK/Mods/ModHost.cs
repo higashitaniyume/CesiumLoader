@@ -363,12 +363,87 @@ namespace CesiumLoader.SDK.Mods
             }
         }
 
+        private static void RunOnMainOrOffline(Action action)
+        {
+            if (action == null) return;
+            if (MainThread.IsMainThread || !MainThread.IsPumpRunning)
+            {
+                action();
+                return;
+            }
+            MainThread.Run(action);
+        }
+
         private static void NotifyConfigChanged(ModContext ctx)
         {
             if (ctx.State == ModLifecycleState.Initialized && ctx.Mod is ModBase mb)
             {
-                SafeOnMain(ctx.ModId, "OnConfigChanged", mb.OnConfigChanged);
+                RunOnMainOrOffline(() =>
+                {
+                    try { mb.OnConfigChanged(); }
+                    catch (Exception e) { SdkLog.ReportCrash(ctx.ModId, "OnConfigChanged", e); }
+                });
             }
+        }
+
+        /// <summary>检查指定 mod 是否覆写了 <see cref="ModBase.OnConfigChanged"/>。</summary>
+        public static bool OverridesConfigChanged(ModContext ctx)
+        {
+            if (ctx == null) return false;
+            if (ctx.Mod is ModBase mb)
+                return Overrides(mb.GetType(), "OnConfigChanged");
+            return false;
+        }
+
+        /// <summary>
+        /// 从外部控制面板实时应用多个配置项并立即同步通知目标 mod（同时触发 <see cref="ModConfig.Changed"/> 与 <see cref="ModBase.OnConfigChanged"/>）。
+        /// </summary>
+        public static ConfigApplyOutcome ApplyExternalConfig(
+            ModContext ctx,
+            IReadOnlyDictionary<string, object> updates,
+            bool persist = true)
+        {
+            if (ctx == null || ctx.Config == null || updates == null || updates.Count == 0)
+                return ConfigApplyOutcome.Failed;
+
+            ConfigApplyOutcome outcome = ConfigApplyOutcome.Failed;
+            RunOnMainOrOffline(() =>
+            {
+                outcome = ctx.Config.ApplyExternalValues(updates, persist, invokeChanged: true);
+                if (outcome != ConfigApplyOutcome.Failed)
+                {
+                    NotifyConfigChanged(ctx);
+                }
+            });
+            return outcome;
+        }
+
+        /// <summary>从外部控制面板实时应用单个配置项并立即同步通知目标 mod。</summary>
+        public static ConfigApplyOutcome ApplyExternalConfig(
+            ModContext ctx,
+            string key,
+            object value,
+            bool persist = true)
+        {
+            if (string.IsNullOrEmpty(key)) return ConfigApplyOutcome.Failed;
+            var updates = new Dictionary<string, object>(1, StringComparer.Ordinal) { { key, value } };
+            return ApplyExternalConfig(ctx, updates, persist);
+        }
+
+        /// <summary>强制从磁盘重读指定 mod 的配置并通知 <see cref="ModBase.OnConfigChanged"/>。</summary>
+        public static bool ReloadModConfig(ModContext ctx)
+        {
+            if (ctx == null || ctx.Config == null) return false;
+            bool ok = false;
+            RunOnMainOrOffline(() =>
+            {
+                ok = ctx.Config.Reload();
+                if (ok)
+                {
+                    NotifyConfigChanged(ctx);
+                }
+            });
+            return ok;
         }
 
         private static void EnsureConfigPollerStarted()

@@ -39,6 +39,20 @@ namespace AngelModeUnlockMod
                 "強制固定天使模式：keep=不干預（用遊戲內設定裡的開關自由切換，推薦）；sfw=強制開啟天使模式（和諧遮擋）；unsfw=強制關閉（顯示原始立繪）。注意 sfw/unsfw 會持續壓住遊戲內開關。",
                 "Force the angel mode: keep = do not intervene (toggle freely in the game's settings, recommended); sfw = force angel mode on (harmony covered); unsfw = force it off (original art shown). Note that sfw/unsfw keep overriding the in-game switch.",
                 "天使モードを強制固定：keep=介入しない（ゲーム内設定で自由に切替、推奨）；sfw=天使モードを常時オン（ハーモニー表示）；unsfw=常時オフ（元の立ち絵を表示）。sfw/unsfw はゲーム内スイッチより優先されます。"));
+
+            var secBasic = D("解锁与模式", "解鎖與模式", "Unlock & Mode", "解除とモード");
+            config.DescribeMeta("enabled", ConfigFieldMeta.RestartRequired(secBasic, order: 1));
+            config.DescribeMeta("unlockAuditMode", ConfigFieldMeta.SectionOf(secBasic, order: 2));
+            config.DescribeMeta("unlockAngelMode", ConfigFieldMeta.SectionOf(secBasic, order: 3));
+            config.DescribeMeta("angelMode", ConfigFieldMeta.Select(
+                new[]
+                {
+                    new ConfigChoice("keep", D("不干预 (keep)", "不干預 (keep)", "Keep (Free Toggle)", "自動 (keep)")),
+                    new ConfigChoice("sfw", D("强制和谐 (sfw)", "強制和諧 (sfw)", "Force SFW (sfw)", "強制SFW (sfw)")),
+                    new ConfigChoice("unsfw", D("强制原图 (unsfw)", "強制原圖 (unsfw)", "Force Uncensored (unsfw)", "強制解除 (unsfw)"))
+                }, secBasic, order: 4));
+            config.DescribeMeta("restoreSwitch", ConfigFieldMeta.SectionOf(secBasic, order: 5));
+            config.DescribeMeta("switchTitle", ConfigFieldMeta.SectionOf(secBasic, order: 6));
             return changed;
         }
 

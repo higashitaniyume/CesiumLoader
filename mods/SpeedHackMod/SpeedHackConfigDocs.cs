@@ -69,6 +69,22 @@ namespace SpeedHackMod
                 "按住加速/減速鍵的連發間隔（秒），0 表示只觸發一次，預設 0.15。",
                 "Repeat interval while holding a speed key in seconds; 0 fires once (default 0.15).",
                 "速度キーを押し続けたときの連続間隔（秒）。0 で 1 回のみ（既定 0.15）。"));
+
+            var secSpeed = D("倍速参数", "倍速參數", "Speed Parameters", "倍速設定");
+            var secKeys = D("快捷键与行为", "快捷鍵與行為", "Hotkeys & Behavior", "ホットキーと動作");
+            config.DescribeMeta("speed", ConfigFieldMeta.Range(1.0, 10.0, 0.5, secSpeed, order: 1));
+            config.DescribeMeta("speedStep", ConfigFieldMeta.Range(0.1, 2.0, 0.1, secSpeed, order: 2));
+            config.DescribeMeta("minSpeed", ConfigFieldMeta.Range(1.0, 5.0, 0.5, secSpeed, order: 3));
+            config.DescribeMeta("maxSpeed", ConfigFieldMeta.Range(1.0, 10.0, 0.5, secSpeed, order: 4));
+            config.DescribeMeta("repeatInterval", ConfigFieldMeta.Range(0.0, 1.0, 0.05, secSpeed, order: 5));
+
+            config.DescribeMeta("toggleKey", ConfigFieldMeta.SectionOf(secKeys, kindHint: ConfigFieldKindHint.KeyBinding, order: 10));
+            config.DescribeMeta("speedUpKey", ConfigFieldMeta.SectionOf(secKeys, kindHint: ConfigFieldKindHint.KeyBinding, order: 11));
+            config.DescribeMeta("speedDownKey", ConfigFieldMeta.SectionOf(secKeys, kindHint: ConfigFieldKindHint.KeyBinding, order: 12));
+            config.DescribeMeta("useNumpadKeys", ConfigFieldMeta.SectionOf(secKeys, order: 13));
+            config.DescribeMeta("notify", ConfigFieldMeta.SectionOf(secKeys, order: 14));
+            config.DescribeMeta("rememberSpeed", ConfigFieldMeta.SectionOf(secKeys, order: 15));
+            config.DescribeMeta("toggleRestoresSpeed", ConfigFieldMeta.SectionOf(secKeys, order: 16));
             return changed;
         }
 

@@ -65,7 +65,14 @@ namespace CesiumLoader.SDK.Configuration
         public bool SetDefault(string key, object value) { if (Has(key)) return false; Set(key, value); return true; }
         public bool Remove(string key) => Values.Remove(key);
         public bool Describe(string key, ConfigDoc doc) => false;
+        public void DescribeMeta(string key, ConfigFieldMeta meta) { }
         public void SaveIfDirty() { }
+    }
+    public enum ConfigFieldKindHint { Auto = 0, KeyBinding = 1, Choice = 2, MultilineText = 3, ColorHex = 4 }
+    public class ConfigFieldMeta
+    {
+        public static ConfigFieldMeta Range(double min, double max, double step, ConfigDoc section = null, ConfigDoc displayName = null, bool requiresRestart = false, int order = 0) => new();
+        public static ConfigFieldMeta SectionOf(ConfigDoc section, bool requiresRestart = false, bool readOnly = false, ConfigFieldKindHint kindHint = ConfigFieldKindHint.Auto, ConfigDoc displayName = null, int order = 0) => new();
     }
     public class ConfigDoc { public static ConfigDoc Of(params string[] values) => new(); }
 }

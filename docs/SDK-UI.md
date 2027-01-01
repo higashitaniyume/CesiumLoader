@@ -154,3 +154,14 @@ FairyGuiNodeInfo hovered = FairyGuiHelper.InspectHovered();
 ```
 
 - `InspectTree` 与 `InspectHovered` 返回纯托管快照对象，可在日志转储、游戏内调试探针以及开发态 MCP UI 检视工具中直接使用。
+
+## 11. 跨模组唤起模组设置面板（`ModSettingsBridge`，`5.3.0+`）
+
+其他模组（如工坊模组或自定义面板）可通过 `CesiumLoader.SDK.UserInterface.ModSettingsBridge` 安全打开游戏内「模组设置」中心，无需引用 `ModSettingsMod` 程序集：
+
+```csharp
+if (ModSettingsBridge.IsAvailable)
+{
+    ModSettingsBridge.TryOpen("MyMod"); // 传 null 打开总览，传 ModId 直达对应模组
+}
+```

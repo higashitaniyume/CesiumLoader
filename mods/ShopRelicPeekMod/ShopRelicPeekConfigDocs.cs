@@ -119,7 +119,36 @@ namespace ShopRelicPeekMod
                 "Whether relic entries show their relative age (just now / Xs ago, default false).",
                 "チップ看板の各項目に相対時間を表示するかどうか（既定 false）。"));
 
+            RegisterMeta(config);
             return changed;
+        }
+
+        private static void RegisterMeta(ModConfig config)
+        {
+            var secBasic = D("基础与显示", "基礎與顯示", "General & Display", "基本・表示設定");
+            var secShop = D("卡牌商店看板", "卡牌商店看板", "Card Shop Panel", "ショップ看板");
+            var secRelic = D("筹码候选看板", "籌碼候選看板", "Relic Candidate Panel", "チップ看板");
+
+            config.DescribeMeta("enabled", ConfigFieldMeta.SectionOf(secBasic, order: 1));
+            config.DescribeMeta("fontSize", ConfigFieldMeta.Range(12, 36, 1, secBasic, order: 2));
+            config.DescribeMeta("clearKey", ConfigFieldMeta.SectionOf(secBasic, kindHint: ConfigFieldKindHint.KeyBinding, order: 3));
+            config.DescribeMeta("showFloorTag", ConfigFieldMeta.SectionOf(secBasic, order: 4));
+            config.DescribeMeta("showCharacterName", ConfigFieldMeta.SectionOf(secBasic, order: 5));
+
+            config.DescribeMeta("showShopCards", ConfigFieldMeta.SectionOf(secShop, order: 10));
+            config.DescribeMeta("shopPanelWidth", ConfigFieldMeta.Range(200, 600, 10, secShop, order: 11));
+            config.DescribeMeta("shopOffsetX", ConfigFieldMeta.Range(-600, 600, 10, secShop, order: 12));
+            config.DescribeMeta("shopOffsetY", ConfigFieldMeta.Range(-600, 600, 10, secShop, order: 13));
+            config.DescribeMeta("shopDisplayDurationSeconds", ConfigFieldMeta.Range(0, 120, 5, secShop, order: 14));
+            config.DescribeMeta("showShopAge", ConfigFieldMeta.SectionOf(secShop, order: 15));
+
+            config.DescribeMeta("showRelicCandidates", ConfigFieldMeta.SectionOf(secRelic, order: 20));
+            config.DescribeMeta("relicPanelWidth", ConfigFieldMeta.Range(200, 600, 10, secRelic, order: 21));
+            config.DescribeMeta("relicOffsetX", ConfigFieldMeta.Range(-600, 600, 10, secRelic, order: 22));
+            config.DescribeMeta("relicOffsetY", ConfigFieldMeta.Range(-600, 600, 10, secRelic, order: 23));
+            config.DescribeMeta("relicDisplayDurationSeconds", ConfigFieldMeta.Range(0, 120, 5, secRelic, order: 24));
+            config.DescribeMeta("colorRelicByQuality", ConfigFieldMeta.SectionOf(secRelic, order: 25));
+            config.DescribeMeta("showRelicAge", ConfigFieldMeta.SectionOf(secRelic, order: 26));
         }
 
         private static ConfigDoc D(string zhHans, string zhHant, string en, string ja)

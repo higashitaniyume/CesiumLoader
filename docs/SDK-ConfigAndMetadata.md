@@ -157,6 +157,18 @@ public override void OnConfigChanged()
 }
 ```
 
+### 字段界面元数据与游戏内即时编辑（`5.3.0+`）
+
+- **`ConfigFieldMeta`**：纯内存注册的可选 UI 元数据（不写入 `config.json`），供游戏内 `ModSettingsMod` 渲染分组、显示名、数值滑块范围/步长、枚举下拉与「需重启」提示：
+  ```csharp
+  cfg.SetDefault("opacity", 0.5f,
+      ConfigDoc.Of("不透明度", en: "Opacity"),
+      ConfigFieldMeta.Range(0.05, 1.0, 0.05, ConfigDoc.Of("外观", en: "Visual")));
+  ```
+- **默认值自动记录**：每次调用 `SetDefault(key, defaultValue)` 都会在内存记录默认值（即使文件里已有用户修改值），可通过 `cfg.TryGetDefault(key, out val)` / `cfg.Defaults` 查询。
+- **读取多语言说明**：`cfg.GetComment(key, language)` 自动读取并按语言归一化与回退 `_comments`。
+- **外部实时热改**：`ModConfig.ApplyExternalValues(updates, persist: true)` 与 `ModHost.ApplyExternalConfig(ctx, key, value, persist: true)` 会优先通过 `JsonScalarPatcher` 保留 `//` 注释与 `_comments` 原地写盘，同步更新 `_lastLoadedText`（避免 1 秒后台轮询重复触发重载），并同步触发 `Config.Changed` 与 `ModBase.OnConfigChanged()`。
+
 ## ModManifest — mod 元数据声明
 
 打在 mod 程序集的 `ModEntry` 类上（或程序集级），SDK 通过 `SdkInfo` 读取。

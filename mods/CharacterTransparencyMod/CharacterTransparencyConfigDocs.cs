@@ -39,6 +39,13 @@ namespace CharacterTransparencyMod
                 "長按模式下需要按住的秒數，預設 0.0（立即生效）。",
                 "Seconds the key must be held before activating in hold mode (default: 0.0 for instant).",
                 "長押しモードで判定されるまでの秒数（既定 0.0: 即時）。"));
+
+            var secBasic = D("触发与透明度", "觸發與透明度", "Trigger & Opacity", "トリガーと不透明度");
+            config.DescribeMeta("enabled", ConfigFieldMeta.SectionOf(secBasic, order: 1));
+            config.DescribeMeta("toggleKey", ConfigFieldMeta.SectionOf(secBasic, kindHint: ConfigFieldKindHint.KeyBinding, order: 2));
+            config.DescribeMeta("holdMode", ConfigFieldMeta.SectionOf(secBasic, order: 3));
+            config.DescribeMeta("opacity", ConfigFieldMeta.Range(0.05, 1.0, 0.05, secBasic, order: 4));
+            config.DescribeMeta("holdSeconds", ConfigFieldMeta.Range(0.0, 3.0, 0.05, secBasic, order: 5));
             return changed;
         }
     }

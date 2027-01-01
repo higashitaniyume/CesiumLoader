@@ -6,6 +6,14 @@ using CesiumLoader.SDK.Logging;
 using CesiumLoader.SDK.Mods;
 namespace CesiumLoader.SDK.Configuration
 {
+    /// <summary>运行期外部修改配置（如游戏内模组设置）的落盘与通知结果。</summary>
+    public enum ConfigApplyOutcome
+    {
+        AppliedAndSaved = 0,
+        AppliedMemoryOnly = 1,
+        Failed = 2
+    }
+
     /// <summary>
     /// 每个 mod 独立的配置: <c>mods\{ModId}\config.json</c>。
     ///
@@ -38,6 +46,8 @@ namespace CesiumLoader.SDK.Configuration
         private readonly object _lock = new object();
         private readonly object _ioLock = new object();
         private Dictionary<string, object> _data = new Dictionary<string, object>(StringComparer.Ordinal);
+        private readonly Dictionary<string, object> _defaults = new Dictionary<string, object>(StringComparer.Ordinal);
+        private readonly Dictionary<string, ConfigFieldMeta> _metas = new Dictionary<string, ConfigFieldMeta>(StringComparer.Ordinal);
         private bool _dirty;
         private string _lastLoadedText;
         private string _lastFailedText;
@@ -47,6 +57,12 @@ namespace CesiumLoader.SDK.Configuration
         public long Revision
         {
             get { lock (_lock) { return _revision; } }
+        }
+
+        /// <summary>当前是否有运行期订阅者监听了 <see cref="Changed"/>。</summary>
+        public bool HasChangedSubscribers
+        {
+            get { return Changed != null; }
         }
 
         /// <summary>配置从磁盘重载成功时触发; Set/Save 不触发, 避免回调自触发。</summary>
@@ -310,14 +326,16 @@ namespace CesiumLoader.SDK.Configuration
             }
         }
 
-        /// <summary>若键不存在则设置默认值(标记为脏), 返回是否新设了默认值。</summary>
+        /// <summary>若键不存在则设置默认值(标记为脏), 返回是否新设了默认值。同时在内存记录该键默认值。</summary>
         public bool SetDefault<T>(string key, T defaultValue)
         {
             if (string.IsNullOrEmpty(key)) return false;
+            object normalized = CesiumJson.ToDictionary(new Wrapper<T> { Value = defaultValue })["Value"];
             lock (_lock)
             {
+                _defaults[key] = normalized;
                 if (_data.ContainsKey(key)) return false;
-                _data[key] = CesiumJson.ToDictionary(new Wrapper<T> { Value = defaultValue })["Value"];
+                _data[key] = normalized;
                 _dirty = true;
                 return true;
             }
@@ -332,6 +350,121 @@ namespace CesiumLoader.SDK.Configuration
             bool added = SetDefault(key, defaultValue);
             bool described = Describe(key, doc);
             return added || described;
+        }
+
+        /// <summary>补默认值、写入多语言说明，并登记可选界面元数据（不落盘）。</summary>
+        public bool SetDefault<T>(string key, T defaultValue, ConfigDoc doc, ConfigFieldMeta meta)
+        {
+            bool changed = SetDefault(key, defaultValue, doc);
+            if (meta != null) DescribeMeta(key, meta);
+            return changed;
+        }
+
+        /// <summary>登记配置项的界面元数据（仅驻留内存，不标脏、不写入 config.json）。</summary>
+        public void DescribeMeta(string key, ConfigFieldMeta meta)
+        {
+            if (string.IsNullOrEmpty(key)) return;
+            lock (_lock)
+            {
+                if (meta == null) _metas.Remove(key);
+                else _metas[key] = meta;
+            }
+        }
+
+        /// <summary>读取指定配置项的界面元数据（未登记返回 null）。</summary>
+        public ConfigFieldMeta GetFieldMeta(string key)
+        {
+            if (string.IsNullOrEmpty(key)) return null;
+            lock (_lock)
+            {
+                ConfigFieldMeta meta;
+                return _metas.TryGetValue(key, out meta) ? meta : null;
+            }
+        }
+
+        /// <summary>全部已登记的界面元数据只读快照。</summary>
+        public IReadOnlyDictionary<string, ConfigFieldMeta> AllFieldMeta
+        {
+            get
+            {
+                lock (_lock)
+                {
+                    return new Dictionary<string, ConfigFieldMeta>(_metas, StringComparer.Ordinal);
+                }
+            }
+        }
+
+        /// <summary>查询已通过 <see cref="SetDefault{T}(string, T)"/> 记录的默认值。</summary>
+        public bool TryGetDefault(string key, out object value)
+        {
+            value = null;
+            if (string.IsNullOrEmpty(key)) return false;
+            lock (_lock)
+            {
+                return _defaults.TryGetValue(key, out value);
+            }
+        }
+
+        /// <summary>已记录的默认值只读快照。</summary>
+        public IReadOnlyDictionary<string, object> Defaults
+        {
+            get
+            {
+                lock (_lock)
+                {
+                    return new Dictionary<string, object>(_defaults, StringComparer.Ordinal);
+                }
+            }
+        }
+
+        /// <summary>按语言读取 <c>_comments</c> 中的字段说明（自动做语言归一与回退）。</summary>
+        public string GetComment(string key, string language = null)
+        {
+            if (string.IsNullOrEmpty(key)) return string.Empty;
+            object rawEntry = null;
+            lock (_lock)
+            {
+                object rawComments;
+                if (!_data.TryGetValue(CommentsKey, out rawComments)) return string.Empty;
+                var comments = rawComments as IDictionary<string, object>;
+                if (comments == null || !comments.TryGetValue(key, out rawEntry) || rawEntry == null)
+                    return string.Empty;
+            }
+
+            string shorthand = rawEntry as string;
+            if (shorthand != null) return shorthand.Trim();
+
+            var map = rawEntry as IDictionary<string, object>;
+            if (map == null || map.Count == 0) return string.Empty;
+
+            string norm = ConfigDoc.NormalizeLanguage(language);
+            string[] order;
+            if (norm == ConfigDoc.TraditionalChinese)
+                order = new[] { ConfigDoc.TraditionalChinese, ConfigDoc.SimplifiedChinese, ConfigDoc.English, ConfigDoc.Japanese };
+            else if (norm == ConfigDoc.English)
+                order = new[] { ConfigDoc.English, ConfigDoc.SimplifiedChinese, ConfigDoc.TraditionalChinese, ConfigDoc.Japanese };
+            else if (norm == ConfigDoc.Japanese)
+                order = new[] { ConfigDoc.Japanese, ConfigDoc.English, ConfigDoc.SimplifiedChinese, ConfigDoc.TraditionalChinese };
+            else
+                order = new[] { ConfigDoc.SimplifiedChinese, ConfigDoc.TraditionalChinese, ConfigDoc.English, ConfigDoc.Japanese };
+
+            for (int i = 0; i < order.Length; i++)
+            {
+                object val;
+                if (map.TryGetValue(order[i], out val))
+                {
+                    string txt = val as string;
+                    if (!string.IsNullOrWhiteSpace(txt)) return txt.Trim();
+                }
+            }
+
+            foreach (var pair in map)
+            {
+                string txt = pair.Value as string;
+                if (!string.IsNullOrWhiteSpace(txt)) return txt.Trim();
+            }
+
+            return string.Empty;
         }
 
         /// <summary>
@@ -662,6 +795,156 @@ namespace CesiumLoader.SDK.Configuration
         {
             if (!IsDirty) return true;
             return Save();
+        }
+
+        /// <summary>
+        /// 从外部编辑界面（如游戏内模组设置）批量写入标量/配置项：
+        /// 立即更新内存、递增 Revision、同步触发 <see cref="Changed"/>，并在要求持久化时优先保留注释原地落盘，
+        /// 同时同步 <c>_lastLoadedText</c> 避免后台轮询重复触发重载。
+        /// </summary>
+        public ConfigApplyOutcome ApplyExternalValues(
+            IReadOnlyDictionary<string, object> updates,
+            bool persist = true,
+            bool invokeChanged = true)
+        {
+            if (updates == null || updates.Count == 0) return ConfigApplyOutcome.Failed;
+
+            var accepted = new Dictionary<string, object>(StringComparer.Ordinal);
+            foreach (var pair in updates)
+            {
+                if (string.IsNullOrEmpty(pair.Key) || string.Equals(pair.Key, CommentsKey, StringComparison.Ordinal))
+                    continue;
+                accepted[pair.Key] = NormalizeValue(pair.Value);
+            }
+            if (accepted.Count == 0) return ConfigApplyOutcome.Failed;
+
+            lock (_lock)
+            {
+                foreach (var pair in accepted)
+                {
+                    _data[pair.Key] = pair.Value;
+                }
+                _revision++;
+                _dirty = !persist;
+            }
+
+            ConfigApplyOutcome outcome = ConfigApplyOutcome.AppliedAndSaved;
+            if (persist)
+            {
+                if (!TryPersistPatchedOrSave(accepted))
+                {
+                    outcome = ConfigApplyOutcome.AppliedMemoryOnly;
+                }
+            }
+
+            if (invokeChanged)
+            {
+                InvokeChanged();
+            }
+
+            return outcome;
+        }
+
+        /// <summary>外部编辑界面修改单个配置项的便捷入口。</summary>
+        public ConfigApplyOutcome ApplyExternalValue(string key, object value, bool persist = true, bool invokeChanged = true)
+        {
+            if (string.IsNullOrEmpty(key) || string.Equals(key, CommentsKey, StringComparison.Ordinal))
+                return ConfigApplyOutcome.Failed;
+
+            var single = new Dictionary<string, object>(1, StringComparer.Ordinal)
+            {
+                { key, value }
+            };
+            return ApplyExternalValues(single, persist, invokeChanged);
+        }
+
+        private bool TryPersistPatchedOrSave(Dictionary<string, object> updates)
+        {
+            try
+            {
+                if (string.IsNullOrEmpty(Path)) return false;
+
+                lock (_ioLock)
+                {
+                    if (File.Exists(Path))
+                    {
+                        string raw = File.ReadAllText(Path);
+                        string patched;
+                        if (JsonScalarPatcher.TryPatchTopLevelScalars(raw, updates, out patched)
+                            && WriteTextWithFallback(Path, patched))
+                        {
+                            lock (_lock)
+                            {
+                                _dirty = false;
+                                _lastLoadedText = patched;
+                                _lastFailedText = null;
+                            }
+                            return true;
+                        }
+                    }
+
+                    string json = ExportJson();
+                    if (WriteTextWithFallback(Path, json))
+                    {
+                        lock (_lock)
+                        {
+                            _dirty = false;
+                            _lastLoadedText = json;
+                            _lastFailedText = null;
+                        }
+                        return true;
+                    }
+                    return false;
+                }
+            }
+            catch (Exception e)
+            {
+                SdkLog.Warn(ModId, "实时保存配置失败（保留本局内存修改）: " + e.Message);
+                return false;
+            }
+        }
+
+        private static bool WriteTextWithFallback(string path, string content)
+        {
+            try
+            {
+                string dir = System.IO.Path.GetDirectoryName(path);
+                if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir)) Directory.CreateDirectory(dir);
+
+                string tmp = path + ".tmp." + System.Threading.Thread.CurrentThread.ManagedThreadId;
+                try
+                {
+                    File.WriteAllText(tmp, content);
+                    if (File.Exists(path)) File.Delete(path);
+                    File.Move(tmp, path);
+                    return true;
+                }
+                catch
+                {
+                    try { if (File.Exists(tmp)) File.Delete(tmp); } catch { }
+                    // 安卓 2750 ext_data_rw 目录可能禁止新建/重命名文件但允许覆写已有文件，回退直接写入
+                    File.WriteAllText(path, content);
+                    return true;
+                }
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        private static object NormalizeValue(object value)
+        {
+            if (value == null) return null;
+            if (value is Enum) return value.ToString();
+            if (value is bool || value is string || value is int || value is long ||
+                value is float || value is double || value is decimal ||
+                value is byte || value is sbyte || value is short || value is ushort ||
+                value is uint || value is ulong)
+            {
+                return value;
+            }
+            return CesiumJson.ToDictionary(new Wrapper<object> { Value = value })["Value"];
         }
 
         private void TryBackup()

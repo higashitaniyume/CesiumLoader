@@ -30,7 +30,7 @@
 
 ---
 
-为《吉星派对 / Astral Party》（Steam App ID `2622000`，Unity 2022.3 / 3.3.0+，IL2CPP + HybridCLR）提供 Windows x64 模组加载器与 `netstandard2.0` 开发 SDK。加载器采用薄代理 `version.dll` + 核心 `CesiumLoader.dll` 双文件架构，进入游戏就绪后自动初始化 SDK 与全部托管模组，并随附 [29 个内置模组](docs/Builtin-Mods.md)。
+为《吉星派对 / Astral Party》（Steam App ID `2622000`，Unity 2022.3 / 3.3.0+，IL2CPP + HybridCLR）提供 Windows x64 模组加载器与 `netstandard2.0` 开发 SDK。加载器采用薄代理 `version.dll` + 核心 `CesiumLoader.dll` 双文件架构，进入游戏就绪后自动初始化 SDK 与全部托管模组，并随附 [30 个内置模组](docs/Builtin-Mods.md)。
 
 ## 用 AI Agent 一键开发 Mod
 
@@ -78,7 +78,7 @@ apcsm package MyMod -o dist --stable-alias      # 打包标准分发 zip
 
 | 类别 | 文档 | 说明 |
 | --- | --- | --- |
-| 使用指南 | [内置模组清单](docs/Builtin-Mods.md) · [配置与 Debug Shell](docs/Configuration-And-Shell.md) | 29 个内置模组说明、目录布局、`doorstop_config.json`、变速与命令行 Shell |
+| 使用指南 | [内置模组清单](docs/Builtin-Mods.md) · [配置与 Debug Shell](docs/Configuration-And-Shell.md) | 30 个内置模组说明、目录布局、`doorstop_config.json`、变速与命令行 Shell |
 | AI 与审核 | [AI 开发 Skill](skills/cesium-mod-dev/SKILL.md) · [模组市场审核准则](docs/MOD-REVIEW-CHECKLIST.md) | 供 AI Agent 自动开发的完整 Skill 与 [forge.hiynet.com](https://forge.hiynet.com/guidelines) 审核规范 |
 | API 兼容性 | [API 兼容性总览](docs/API-Compatibility-Overview.md) · [国服 vs 国际服差异](docs/api-reference/cn-vs-int-diff.md) · [全量 API 清单](docs/api-reference/README.md) | `netstandard 2.0` 双服交集/差异、42 个内置第三方库与 40 个 Unity 模块清单 |
 | SDK 入门 | [SDK 概览](docs/SDK-Overview.md) · [生命周期与日志](docs/SDK-LifecycleAndLogging.md) · [配置与元数据](docs/SDK-ConfigAndMetadata.md) · [路径服务](docs/SDK-Paths.md) · [能力声明](docs/SDK-CapabilitiesAndMetadata.md) | 模组骨架、启动门、热重载配置、路径发现与元数据声明 |

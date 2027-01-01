@@ -1,0 +1,67 @@
+{
+  "enabled": true,
+  "toggleKey": "F7",
+  "injectNativeSettings": true,
+  "language": "auto",
+  "theme": "light",
+  "opacity": 0.92,
+  "peekOpacity": 0.78,
+  "fontScale": 1,
+  "peekSide": "right",
+  "_comments": {
+    "enabled": {
+      "zh-Hans": "总开关：开启后允许在游戏内打开模组设置中心；关闭后禁用快捷键、原生设置入口与呼出。",
+      "zh-Hant": "總開關：開啟後允許在遊戲內開啟模組設定中心；關閉後停用快捷鍵、原生設定入口與喚出。",
+      "en": "Master switch: enables the in-game Mod Settings hub; when off, disables hotkey, native settings button, and opening.",
+      "ja": "全体スイッチ：オンにするとゲーム内の Mod 設定センターを利用できます。オフでホットキーと設定ボタンを無効化します。"
+    },
+    "toggleKey": {
+      "zh-Hans": "PC 端随时呼出/收起模组设置界面的快捷键，默认 F7；填 None 禁用快捷键。",
+      "zh-Hant": "PC 端隨時喚出/收合模組設定介面的快捷鍵，預設 F7；填 None 停用快捷鍵。",
+      "en": "Hotkey to toggle Mod Settings on PC (default F7; set None to disable).",
+      "ja": "PC で Mod 設定を開閉するホットキー（既定 F7、None で無効）。"
+    },
+    "injectNativeSettings": {
+      "zh-Hans": "在游戏原生「设置」界面底栏注入「模组设置」入口按钮；关闭后仍可通过快捷键打开。",
+      "zh-Hant": "在遊戲原生「設定」介面底欄注入「模組設定」入口按鈕；關閉後仍可透過快捷鍵開啟。",
+      "en": "Inject a \"Mod Settings\" entry button into the bottom bar of the game's native Settings window; when off, use the hotkey.",
+      "ja": "ゲームの標準「設定」画面下部バーに「Mod 設定」ボタンを追加します。オフ時はホットキーから開けます。"
+    },
+    "language": {
+      "zh-Hans": "设置界面语言：auto 跟随游戏当前语言，或强制指定 zh-Hans / zh-Hant / en / ja。",
+      "zh-Hant": "設定介面語言：auto 跟隨遊戲目前語言，或強制指定 zh-Hans / zh-Hant / en / ja。",
+      "en": "UI language: auto follows the current game language, or override with zh-Hans / zh-Hant / en / ja.",
+      "ja": "UI 言語：auto でゲーム言語に追従、または zh-Hans / zh-Hant / en / ja を指定します。"
+    },
+    "theme": {
+      "zh-Hans": "设置面板配色主题：light（原版浅色）或 dark（星趴深色）。",
+      "zh-Hant": "設定面板配色主題：light（原版淺色）或 dark（星趴深色）。",
+      "en": "Panel color theme: light (Native Light) or dark (Astral Dark).",
+      "ja": "パネルの配色テーマ：light（標準ライト）または dark（ダーク）。"
+    },
+    "opacity": {
+      "zh-Hans": "普通模式下设置面板的不透明度（0.35–1.00），默认 0.92。",
+      "zh-Hant": "普通模式下設定面板的不透明度（0.35–1.00），預設 0.92。",
+      "en": "Window opacity in normal mode (0.35–1.00, default 0.92).",
+      "ja": "通常モード時のウィンドウ不透明度（0.35～1.00、既定 0.92）。"
+    },
+    "peekOpacity": {
+      "zh-Hans": "透视/停靠模式下侧边面板的不透明度（0.30–1.00），方便边看局内 HUD 边调参，默认 0.78。",
+      "zh-Hant": "透視/停靠模式下側邊面板的不透明度（0.30–1.00），方便邊看局內 HUD 邊調參，預設 0.78。",
+      "en": "Sidebar opacity in Peek/Dock mode (0.30–1.00, default 0.78) so you can watch HUD changes live.",
+      "ja": "透視/ドックモード時の不透明度（0.30～1.00、既定 0.78）。"
+    },
+    "fontScale": {
+      "zh-Hans": "面板文字与控件整体缩放倍率（0.85–1.35），默认 1.0。",
+      "zh-Hant": "面板文字與控制項整體縮放倍率（0.85–1.35），預設 1.0。",
+      "en": "UI font & control scale (0.85–1.35, default 1.0).",
+      "ja": "文字とコントロールの表示倍率（0.85～1.35、既定 1.0）。"
+    },
+    "peekSide": {
+      "zh-Hans": "透视/停靠模式下面板默认停靠在屏幕哪一侧：left 或 right。",
+      "zh-Hant": "透視/停靠模式下面板預設停靠在螢幕哪一側：left 或 right。",
+      "en": "Default dock side in Peek mode: left or right.",
+      "ja": "透視モード時のドック位置：left（左）または right（右）。"
+    }
+  }
+}

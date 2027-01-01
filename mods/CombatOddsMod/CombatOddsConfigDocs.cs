@@ -264,7 +264,90 @@ namespace CombatOddsMod
                 "PC 端快速切換「地塊距離常顯」開關的熱鍵（預設 F6，填 None 停用）。切換後自動儲存設定。",
                 "PC hotkey to toggle the always-on tile distance overlay and save the updated setting (default F6; set to None to disable).",
                 "PC でマス距離の常時表示を切り替えて設定へ保存するホットキー（既定 F6、None で無効）。"));
+
+            RegisterMeta(config);
             return changed;
+        }
+
+        private static void RegisterMeta(ModConfig config)
+        {
+            var secBasic = D("基础与战斗预估", "基礎與戰鬥預估", "General & Battle Odds", "基本設定・戦闘予測");
+            var secHandDef = D("手牌与防御提示", "手牌與防禦提示", "Hand & Defense Hints", "手札・防御ヒント");
+            var secOverlay = D("战斗悬浮面板", "戰鬥懸浮面板", "Battle Overlay", "戦闘オーバーレイ");
+            var secBoard = D("棋盘与角色属性", "棋盤與角色屬性", "Board & Player HUD", "盤面・キャラ表示");
+            var secHeroes = D("英雄专属与怪物", "英雄專屬與怪物", "Hero & Monster Intel", "固有・モンスター");
+            var secMisc = D("距离与调试日志", "距離與除錯日誌", "Distance & Logs", "距離表示・ログ");
+
+            // Section 1: General & Battle Odds
+            config.DescribeMeta("Enabled", ConfigFieldMeta.SectionOf(secBasic, order: 1));
+            config.DescribeMeta("ShowForOthers", ConfigFieldMeta.SectionOf(secBasic, order: 2));
+            config.DescribeMeta("ShowPreBattlePreview", ConfigFieldMeta.SectionOf(secBasic, order: 3));
+            config.DescribeMeta("PopupNotification", ConfigFieldMeta.SectionOf(secBasic, order: 4));
+            config.DescribeMeta("NotificationTtl", ConfigFieldMeta.Range(1.0, 30.0, 0.5, secBasic, order: 5));
+            config.DescribeMeta("DodgeKeepsBaseDefense", ConfigFieldMeta.SectionOf(secBasic, order: 6));
+            config.DescribeMeta("ColorHighlight", ConfigFieldMeta.SectionOf(secBasic, order: 7));
+            config.DescribeMeta("ShowBuffBreakdown", ConfigFieldMeta.SectionOf(secBasic, order: 8));
+            config.DescribeMeta("ShowMosesDodge", ConfigFieldMeta.SectionOf(secBasic, order: 9));
+
+            // Section 2: Hand & Defense Hints
+            config.DescribeMeta("HandOddsFontSize", ConfigFieldMeta.Range(8, 96, 1, secHandDef, order: 20));
+            config.DescribeMeta("HandOddsOffsetX", ConfigFieldMeta.Range(-300, 300, 5, secHandDef, order: 21));
+            config.DescribeMeta("HandOddsOffsetY", ConfigFieldMeta.Range(-300, 300, 5, secHandDef, order: 22));
+            config.DescribeMeta("ShowDefenseChoiceButtons", ConfigFieldMeta.SectionOf(secHandDef, order: 23));
+            config.DescribeMeta("DefenseChoiceFontSize", ConfigFieldMeta.Range(12, 40, 1, secHandDef, order: 24));
+            config.DescribeMeta("DefenseChoiceOffsetY", ConfigFieldMeta.Range(-200, 200, 5, secHandDef, order: 25));
+
+            // Section 3: Battle Overlay
+            config.DescribeMeta("InGameOverlay", ConfigFieldMeta.SectionOf(secOverlay, order: 30));
+            config.DescribeMeta("OverlayFontScale", ConfigFieldMeta.Range(0.5, 2.0, 0.05, secOverlay, order: 31));
+            config.DescribeMeta("OverlayAnchor", ConfigFieldMeta.Select(
+                new[] { "left-center", "top-left", "top-center", "top-right", "right-center" }, secOverlay, order: 32));
+            config.DescribeMeta("OverlayOffsetX", ConfigFieldMeta.Range(-500, 500, 10, secOverlay, order: 33));
+            config.DescribeMeta("OverlayOffsetY", ConfigFieldMeta.Range(-500, 500, 10, secOverlay, order: 34));
+
+            // Section 4: Board & Player HUD
+            config.DescribeMeta("ShowRelicAtkBonus", ConfigFieldMeta.SectionOf(secBoard, order: 40));
+            config.DescribeMeta("AtkBonusIcons", ConfigFieldMeta.SectionOf(secBoard, order: 41));
+            config.DescribeMeta("ShowBoardPlayerAttrs", ConfigFieldMeta.SectionOf(secBoard, order: 42));
+            config.DescribeMeta("UseClassicBoardPlayerAttrs", ConfigFieldMeta.SectionOf(secBoard, order: 43));
+            config.DescribeMeta("LabelBackground", ConfigFieldMeta.SectionOf(secBoard, order: 44));
+            config.DescribeMeta("PlayerAttrFontSize", ConfigFieldMeta.Range(12, 64, 1, secBoard, order: 45));
+            config.DescribeMeta("PlayerAttrOffsetX", ConfigFieldMeta.Range(-300, 300, 5, secBoard, order: 46));
+            config.DescribeMeta("PlayerAttrOffsetY", ConfigFieldMeta.Range(-300, 300, 5, secBoard, order: 47));
+            config.DescribeMeta("ShowSkillCooldown", ConfigFieldMeta.SectionOf(secBoard, order: 48));
+            config.DescribeMeta("ShowHandCount", ConfigFieldMeta.SectionOf(secBoard, order: 49));
+            config.DescribeMeta("PlayerChipsPosition", ConfigFieldMeta.Select(
+                new[]
+                {
+                    new ConfigChoice("1", D("1: 名字上方-上层", "1: 名字上方-上層", "1: Above name (outer)", "1: 名前の上・外側")),
+                    new ConfigChoice("2", D("2: 名字上方-贴昵称", "2: 名字上方-貼暱稱", "2: Above name (near)", "2: 名前の上・内側")),
+                    new ConfigChoice("3", D("3: 名字下方-贴星币", "3: 名字下方-貼星幣", "3: Below name (near)", "3: 名前の下・内側")),
+                    new ConfigChoice("4", D("4: 名字下方-下层", "4: 名字下方-下層", "4: Below name (outer)", "4: 名前の下・外側"))
+                }, secBoard, order: 50));
+            config.DescribeMeta("ShowOfflineTeammate", ConfigFieldMeta.SectionOf(secBoard, order: 51));
+
+            // Section 5: Hero & Monster Intel
+            config.DescribeMeta("ShowMegasDamage", ConfigFieldMeta.SectionOf(secHeroes, order: 60));
+            config.DescribeMeta("MegasDamageFontSize", ConfigFieldMeta.Range(0, 48, 1, secHeroes, order: 61));
+            config.DescribeMeta("MegasDamageOffsetX", ConfigFieldMeta.Range(-300, 300, 5, secHeroes, order: 62));
+            config.DescribeMeta("MegasDamageOffsetY", ConfigFieldMeta.Range(-300, 300, 5, secHeroes, order: 63));
+            config.DescribeMeta("ShowZhaoPursuit", ConfigFieldMeta.SectionOf(secHeroes, order: 64));
+            config.DescribeMeta("ZhaoPursuitFontSize", ConfigFieldMeta.Range(0, 48, 1, secHeroes, order: 65));
+            config.DescribeMeta("ZhaoPursuitOffsetX", ConfigFieldMeta.Range(-300, 300, 5, secHeroes, order: 66));
+            config.DescribeMeta("ZhaoPursuitOffsetY", ConfigFieldMeta.Range(-300, 300, 5, secHeroes, order: 67));
+            config.DescribeMeta("ShowMonsterSkillCooldown", ConfigFieldMeta.SectionOf(secHeroes, order: 68));
+            config.DescribeMeta("ShowMonsterCdForAllMonsters", ConfigFieldMeta.SectionOf(secHeroes, order: 69));
+            config.DescribeMeta("MonsterCdOffsetX", ConfigFieldMeta.Range(-300, 300, 5, secHeroes, order: 70));
+            config.DescribeMeta("MonsterCdOffsetY", ConfigFieldMeta.Range(-300, 300, 5, secHeroes, order: 71));
+            config.DescribeMeta("ShowMonsterKillGold", ConfigFieldMeta.SectionOf(secHeroes, order: 72));
+
+            // Section 6: Distance & Logs
+            config.DescribeMeta("AlwaysShowTileDistance", ConfigFieldMeta.SectionOf(secMisc, order: 80));
+            config.DescribeMeta("ToggleTileDistanceKey", ConfigFieldMeta.SectionOf(secMisc, kindHint: ConfigFieldKindHint.KeyBinding, order: 81));
+            config.DescribeMeta("LogAtkBonusDetail", ConfigFieldMeta.SectionOf(secMisc, order: 82));
+            config.DescribeMeta("LogBattleOdds", ConfigFieldMeta.SectionOf(secMisc, order: 83));
+            config.DescribeMeta("LogCdDetail", ConfigFieldMeta.SectionOf(secMisc, order: 84));
+            config.DescribeMeta("LogHandDetail", ConfigFieldMeta.SectionOf(secMisc, order: 85));
         }
 
         private static ConfigDoc D(string zhHans, string zhHant, string en, string ja)
