@@ -2,6 +2,13 @@
 
 欢迎您使用 **CesiumLoader** 模组加载器，衷心感谢您的信任与支持！如果您在游戏或模组加载过程中遇到任何异常、兼容问题或有改进建议，非常欢迎前往 [GitHub Issues](https://github.com/aspatoys/CesiumLoader/issues) 反馈，也可以加入企鹅三群 **1071939984**（主群）、一群 **1078464597**（[点击加群](https://qm.qq.com/cgi-bin/qm/qr?k=tYrqev4U2Xr2PPAA4EkILA0NKmP3zgeU&jump_from=webapi&authKey=jHiIqsg0jEV53dBtQ9V3qXohKKHwLDGmfWprcrg7gueM9pU9iz+ST/QHR6d1j3wa)）、二群 **1132381330**（[点击加群](https://qm.qq.com/cgi-bin/qm/qr?k=hdNymhlWG6hpneJRaz_KQBWwhDUoDsTN&jump_from=webapi&authKey=Z0K81bVlJ0c0wN4pO2EKOmudeBnc+AC3aR1UiYY3UXObTHdfvrnJIxfE+KxDyfZX)）或 [Discord 频道](https://discord.gg/SZaYSwGX94) 与我们联系交流，我们会认真倾听并尽力协助处理。
 
+## [5.3.1] - 2027-01-02
+
+### 移动端注入器（`CesiumLoader.Mobile.Patcher`）
+
+- **修复移动端 `.usm` 动态视频替换静默失效**：将 `UI.CriManaMovieControllerForGGraph.SetAsset` 的拦截点从方法入口前缀改为重定向内部 `CriManaPlayerExtentionForAsset.SetAsset` 调用至 `__CesiumAssetHooks.InterceptSetAsset`，确保 `CurrentVideoKey` 赋值与延迟初始化 `PlayerManualInitialize()` 先完成后再分发给 `AssetGateway`，解决 iOS / 安卓端首次进入方法时 `this.player` 为空导致自定义技能演出等 `.usm` 视频无法替换的问题。
+- **支持旧版已注入程序集原地升级**：`RuntimeAssemblyPatcher` 新增旧版入口前缀与未重定向视频调用点检测（`NeedsAssetHooksUpgrade`），重注入时自动移除旧版 10 指令前缀并复用或创建 `InterceptSetAsset` 代理，同时在回读校验阶段确认升级结果。
+
 ## [5.3.0] - 2027-01-01
 
 ### SDK
