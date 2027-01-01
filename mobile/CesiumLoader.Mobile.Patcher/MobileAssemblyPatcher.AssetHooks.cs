@@ -9,18 +9,44 @@ public static partial class MobileAssemblyPatcher
 
     /// <summary>判断目标模块是否已织入 <c>__CesiumAssetHooks</c> 资源网关类型。</summary>
     public static bool HasAssetHooks(ModuleDefinition module) =>
-        module.Types.Any(t => t.Name == AssetHooksTypeName && string.IsNullOrEmpty(t.Namespace));
+        FindAssetHooksType(module) != null;
+
+    /// <summary>
+    /// 判断目标模块内既有的 <c>__CesiumAssetHooks</c> 是否包含旧版入口前缀或未重定向的
+    /// <c>CriManaPlayerExtentionForAsset.SetAsset</c> 调用点而需要原地升级。
+    /// </summary>
+    public static bool NeedsAssetHooksUpgrade(ModuleDefinition module)
+    {
+        var existingHooks = FindAssetHooksType(module);
+        if (existingHooks == null)
+            return false;
+
+        var setAsset = FindCriGGraphSetAsset(module);
+        if (setAsset != null && TryFindLegacyCriGGraphPrefixLength(setAsset, out _))
+            return true;
+
+        return existingHooks.Fields.Any(f => f.Name == "OnVideoSetAsset")
+            && CollectVideoSetAssetCallSites(module).Count > 0;
+    }
+
+    private static TypeDefinition? FindAssetHooksType(ModuleDefinition module) =>
+        module.Types.FirstOrDefault(t => t.Name == AssetHooksTypeName && string.IsNullOrEmpty(t.Namespace));
+
+    private static MethodDefinition? FindCriGGraphSetAsset(ModuleDefinition module) =>
+        module.GetType("UI.CriManaMovieControllerForGGraph")?.Methods
+            .FirstOrDefault(m => m.Name == "SetAsset" && m.HasBody && !m.IsStatic && m.Parameters.Count == 2);
 
     /// <summary>
     /// 在热更程序集内织入统一资源网关桩点（__CesiumAssetHooks），供移动端无原生 Hook 时拦截
-    /// TextureManager.AsyncLoad / AudioManager.SendEvent / CriManaMovieControllerForGGraph.SetAsset /
-    /// BattleFullScreenQuad &amp; BattleCustomVideoQuad (CriManaPlayerExtentionForAsset.SetAsset) /
+    /// TextureManager.AsyncLoad / AudioManager.SendEvent /
+    /// CriManaMovieControllerForGGraph &amp; BattleFullScreenQuad &amp; BattleCustomVideoQuad (CriManaPlayerExtentionForAsset.SetAsset) /
     /// CommonUIManager.RendererCardContent。幂等执行；若目标签名不匹配则跳过对应点位，不破坏引导。
     /// </summary>
     public static int WeaveAssetHooks(ModuleDefinition module)
     {
-        if (HasAssetHooks(module))
-            return 0;
+        var existingHooks = FindAssetHooksType(module);
+        if (existingHooks != null)
+            return UpgradeAssetHooks(module, existingHooks);
 
         var corlib = module.AssemblyReferences.FirstOrDefault(r => r.Name == "mscorlib")
             ?? throw new InvalidDataException("找不到 mscorlib 引用。");
@@ -156,42 +182,11 @@ public static partial class MobileAssemblyPatcher
             }
         }
 
-        // 3. UI.CriManaMovieControllerForGGraph.SetAsset(string key, CriManaUsmAsset asset)
-        var criCtrl = module.GetType("UI.CriManaMovieControllerForGGraph");
-        var setAsset = criCtrl?.Methods.FirstOrDefault(m => m.Name == "SetAsset" && m.HasBody && m.Parameters.Count == 2);
-        if (setAsset != null)
-        {
-            var getPlayerCall = setAsset.Body.Instructions
-                .Select(i => i.Operand as MethodReference)
-                .FirstOrDefault(mr => mr != null && mr.Name == "get_player");
-            if (getPlayerCall != null)
-            {
-                var body = setAsset.Body;
-                ExpandShortBranches(body);
-                var il = body.GetILProcessor();
-                var origFirst = body.Instructions[0];
-                var insList = new List<Instruction>
-                {
-                    il.Create(OpCodes.Ldsfld, fVideo),
-                    il.Create(OpCodes.Brfalse, origFirst),
-                    il.Create(OpCodes.Ldsfld, fVideo),
-                    il.Create(OpCodes.Ldarg_0),
-                    il.Create(OpCodes.Callvirt, getPlayerCall),
-                    il.Create(OpCodes.Ldarg_2),
-                    il.Create(OpCodes.Ldc_I4_0),
-                    il.Create(OpCodes.Callvirt, func4Vid.Invoke),
-                    il.Create(OpCodes.Brfalse, origFirst),
-                    il.Create(OpCodes.Ret),
-                };
-                foreach (var ins in insList) il.InsertBefore(origFirst, ins);
-                woven++;
-            }
-        }
-
-        // 3b. Core.Unit.BattleFullScreenQuad / Core.Unit.BattleCustomVideoQuad 调用
-        //     CriManaPlayerExtentionForAsset.SetAsset(Player, CriManaUsmAsset, SetMode)
-        //     通过同签名静态代理方法重定向调用点，零指令偏移且兼容 async 状态机 MoveNext。
-        woven += WeaveBattleQuadVideoHooks(module, hooksType, fVideo, func4Vid.Invoke);
+        // 3. UI.CriManaMovieControllerForGGraph / Core.Unit.BattleFullScreenQuad / Core.Unit.BattleCustomVideoQuad 调用
+        //    CriManaPlayerExtentionForAsset.SetAsset(Player, CriManaUsmAsset, SetMode)
+        //    通过同签名静态代理方法重定向调用点，确保 CurrentVideoKey 赋值与 PlayerManualInitialize()
+        //    先执行后再拦截，并零指令偏移且兼容 async 状态机 MoveNext。
+        woven += WeaveVideoSetAssetHooks(module, hooksType, fVideo, func4Vid.Invoke);
 
         // 4. UI.CommonUIManager.RendererCardContent(UICom_Card com_card, CardView cardView, ...)
         var commonUi = module.GetType("UI.CommonUIManager");
@@ -418,28 +413,129 @@ public static partial class MobileAssemblyPatcher
         return count;
     }
 
-    private static int WeaveBattleQuadVideoHooks(
-        ModuleDefinition module,
-        TypeDefinition hooksType,
-        FieldDefinition fVideo,
-        MethodReference func4VidInvoke)
+    private static int UpgradeAssetHooks(ModuleDefinition module, TypeDefinition existingHooks)
     {
-        var quadTypes = new[]
+        int upgraded = 0;
+
+        var setAsset = FindCriGGraphSetAsset(module);
+        if (setAsset != null && TryFindLegacyCriGGraphPrefixLength(setAsset, out int prefixLength))
         {
+            for (int i = 0; i < prefixLength; i++)
+                setAsset.Body.Instructions.RemoveAt(0);
+            upgraded++;
+        }
+
+        var fVideo = existingHooks.Fields.FirstOrDefault(f => f.Name == "OnVideoSetAsset");
+        if (fVideo != null)
+            upgraded += WeaveVideoSetAssetHooks(module, existingHooks, fVideo, func4VidInvoke: null);
+
+        return upgraded;
+    }
+
+    private static bool TryFindLegacyCriGGraphPrefixLength(MethodDefinition setAsset, out int prefixLength)
+    {
+        prefixLength = 0;
+        var ins = setAsset.Body.Instructions;
+        const int legacyCount = 10;
+        if (ins.Count <= legacyCount)
+            return false;
+
+        var origFirst = ins[legacyCount];
+        bool IsVideoField(object? operand) =>
+            operand is FieldReference fr
+            && fr.Name == "OnVideoSetAsset"
+            && fr.DeclaringType?.Name == AssetHooksTypeName
+            && string.IsNullOrEmpty(fr.DeclaringType.Namespace);
+
+        bool IsBrfalseToOrigFirst(Instruction branch) =>
+            (branch.OpCode == OpCodes.Brfalse || branch.OpCode == OpCodes.Brfalse_S)
+            && branch.Operand == origFirst;
+
+        bool matches =
+            ins[0].OpCode == OpCodes.Ldsfld && IsVideoField(ins[0].Operand)
+            && IsBrfalseToOrigFirst(ins[1])
+            && ins[2].OpCode == OpCodes.Ldsfld && IsVideoField(ins[2].Operand)
+            && ins[3].OpCode == OpCodes.Ldarg_0
+            && (ins[4].OpCode == OpCodes.Callvirt || ins[4].OpCode == OpCodes.Call)
+            && (ins[4].Operand as MethodReference)?.Name == "get_player"
+            && ins[5].OpCode == OpCodes.Ldarg_2
+            && ins[6].OpCode == OpCodes.Ldc_I4_0
+            && ins[7].OpCode == OpCodes.Callvirt
+            && (ins[7].Operand as MethodReference)?.Name == "Invoke"
+            && IsBrfalseToOrigFirst(ins[8])
+            && ins[9].OpCode == OpCodes.Ret;
+
+        if (!matches)
+            return false;
+
+        var prefixSet = new HashSet<Instruction>(ins.Take(legacyCount));
+        for (int i = legacyCount; i < ins.Count; i++)
+        {
+            var operand = ins[i].Operand;
+            if (operand is Instruction target && prefixSet.Contains(target))
+                return false;
+            if (operand is Instruction[] targets && targets.Any(prefixSet.Contains))
+                return false;
+        }
+
+        foreach (var eh in setAsset.Body.ExceptionHandlers)
+        {
+            if (prefixSet.Contains(eh.TryStart)
+                || prefixSet.Contains(eh.TryEnd)
+                || prefixSet.Contains(eh.HandlerStart)
+                || prefixSet.Contains(eh.HandlerEnd)
+                || (eh.FilterStart != null && prefixSet.Contains(eh.FilterStart)))
+            {
+                return false;
+            }
+        }
+
+        prefixLength = legacyCount;
+        return true;
+    }
+
+    private static List<(MethodDefinition Method, Instruction CallIns, MethodReference Target)> CollectVideoSetAssetCallSites(ModuleDefinition module)
+    {
+        var targetTypes = new[]
+        {
+            module.GetType("UI.CriManaMovieControllerForGGraph"),
             module.GetType("Core.Unit.BattleFullScreenQuad"),
             module.GetType("Core.Unit.BattleCustomVideoQuad")
         };
 
         var callSites = new List<(MethodDefinition Method, Instruction CallIns, MethodReference Target)>();
-        foreach (var rootType in quadTypes)
+        foreach (var rootType in targetTypes)
         {
             if (rootType == null) continue;
             CollectSetAssetCalls(rootType, callSites);
         }
+        return callSites;
+    }
+
+    private static int WeaveVideoSetAssetHooks(
+        ModuleDefinition module,
+        TypeDefinition hooksType,
+        FieldDefinition fVideo,
+        MethodReference? func4VidInvoke)
+    {
+        var callSites = CollectVideoSetAssetCallSites(module);
         if (callSites.Count == 0) return 0;
 
         var origSetAsset = callSites[0].Target;
-        var proxy = CreateSetAssetProxyHelper(hooksType, fVideo, func4VidInvoke, origSetAsset);
+        var proxy = FindExistingSetAssetProxy(hooksType, origSetAsset);
+        if (proxy == null)
+        {
+            if (func4VidInvoke == null)
+            {
+                var corlib = module.AssemblyReferences.FirstOrDefault(r => r.Name == "mscorlib")
+                    ?? throw new InvalidDataException("找不到 mscorlib 引用。");
+                func4VidInvoke = MakeGenericFunc(
+                    module, corlib, 4,
+                    module.TypeSystem.Object, module.TypeSystem.Object, module.TypeSystem.Int32, module.TypeSystem.Boolean).Invoke;
+            }
+            proxy = CreateSetAssetProxyHelper(hooksType, fVideo, func4VidInvoke, origSetAsset);
+        }
+
         var patchedMethods = new HashSet<MethodDefinition>();
         foreach (var site in callSites)
         {
@@ -450,6 +546,15 @@ public static partial class MobileAssemblyPatcher
         }
         return patchedMethods.Count;
     }
+
+    private static MethodDefinition? FindExistingSetAssetProxy(TypeDefinition hooksType, MethodReference origSetAsset) =>
+        hooksType.Methods.FirstOrDefault(m =>
+            m.IsStatic
+            && m.Name == "InterceptSetAsset"
+            && m.Parameters.Count == origSetAsset.Parameters.Count
+            && m.ReturnType.FullName == origSetAsset.ReturnType.FullName
+            && m.Parameters.Select(p => p.ParameterType.FullName)
+                .SequenceEqual(origSetAsset.Parameters.Select(p => p.ParameterType.FullName)));
 
     private static void CollectSetAssetCalls(
         TypeDefinition type,

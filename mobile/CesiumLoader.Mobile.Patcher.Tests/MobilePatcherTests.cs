@@ -36,6 +36,8 @@ public sealed class MobilePatcherTests
         var customQuadPlay = module.GetType("Core.Unit.BattleCustomVideoQuad").Methods.Single(m => m.Name == "Play");
         Assert.Contains(customQuadPlay.Body.Instructions, i => i.OpCode == OpCodes.Call && (i.Operand as MethodReference)?.FullName == proxy.FullName);
 
+        AssertCriGraphSetAssetUsesPostInitProxy(module, proxy);
+
         // Second patch on already fully patched assembly must reject cleanly.
         Assert.Throws<InvalidDataException>(() =>
             RuntimeAssemblyPatcher.Patch(result.Bytes, "com.feimo.astralparty", reference: false));
@@ -53,6 +55,143 @@ public sealed class MobilePatcherTests
         var hook = verified.MainModule.Types.Single(t => t.Name == "<Module>").Methods.Single(m => m.Name == "__CesiumAndroidLoad");
         Assert.Contains(hook.Body.Instructions, i => i.Operand is string s && s == "/sdcard/Android/data/com.feimo.astralparty.channel/files/CesiumLoader");
         Assert.True(MobileAssemblyPatcher.HasAssetHooks(verified.MainModule));
+    }
+
+    [Fact]
+    public void PatchUpgradesLegacyCriGGraphVideoHookInPlace()
+    {
+        var fresh = RuntimeAssemblyPatcher.Patch(
+            CreateSyntheticRuntimeAssembly(includeHookTargets: true, includeBattleQuads: true),
+            "com.feimo.astralparty",
+            reference: false);
+
+        var legacyBytes = MutatePatchedAssemblyToLegacyCriGGraphHook(fresh.Bytes, removeProxyAndRevertQuads: false);
+
+        using (var preCheck = AssemblyDefinition.ReadAssembly(new MemoryStream(legacyBytes)))
+        {
+            Assert.True(MobileAssemblyPatcher.HasAssetHooks(preCheck.MainModule));
+            Assert.True(MobileAssemblyPatcher.NeedsAssetHooksUpgrade(preCheck.MainModule));
+        }
+
+        var upgraded = RuntimeAssemblyPatcher.Patch(legacyBytes, "com.feimo.astralparty.upgrade", reference: false);
+
+        Assert.True(upgraded.HasAssetHooks);
+        using var verified = AssemblyDefinition.ReadAssembly(new MemoryStream(upgraded.Bytes));
+        var module = verified.MainModule;
+        Assert.False(MobileAssemblyPatcher.NeedsAssetHooksUpgrade(module));
+
+        var hooksType = module.Types.Single(t => t.Name == "__CesiumAssetHooks");
+        var proxy = Assert.Single(hooksType.Methods, m => m.Name == "InterceptSetAsset");
+        AssertCriGraphSetAssetUsesPostInitProxy(module, proxy);
+
+        var fullQuadPlay = module.GetType("Core.Unit.BattleFullScreenQuad").Methods.Single(m => m.Name == "Play");
+        Assert.Contains(fullQuadPlay.Body.Instructions, i => i.OpCode == OpCodes.Call && (i.Operand as MethodReference)?.FullName == proxy.FullName);
+
+        var customQuadPlay = module.GetType("Core.Unit.BattleCustomVideoQuad").Methods.Single(m => m.Name == "Play");
+        Assert.Contains(customQuadPlay.Body.Instructions, i => i.OpCode == OpCodes.Call && (i.Operand as MethodReference)?.FullName == proxy.FullName);
+
+        var hook = module.Types.Single(t => t.Name == "<Module>").Methods.Single(m => m.Name == "__CesiumAndroidLoad");
+        Assert.Contains(hook.Body.Instructions, i => i.Operand is string s && s == "/sdcard/Android/data/com.feimo.astralparty.upgrade/files/CesiumLoader");
+
+        Assert.Throws<InvalidDataException>(() =>
+            RuntimeAssemblyPatcher.Patch(upgraded.Bytes, "com.feimo.astralparty.upgrade", reference: false));
+    }
+
+    [Fact]
+    public void PatchUpgradesLegacyAssetHooksWithoutExistingProxyInPlace()
+    {
+        var fresh = RuntimeAssemblyPatcher.Patch(
+            CreateSyntheticRuntimeAssembly(includeHookTargets: true, includeBattleQuads: true),
+            "com.feimo.astralparty",
+            reference: false);
+
+        var legacyBytes = MutatePatchedAssemblyToLegacyCriGGraphHook(fresh.Bytes, removeProxyAndRevertQuads: true);
+
+        using (var preCheck = AssemblyDefinition.ReadAssembly(new MemoryStream(legacyBytes)))
+        {
+            Assert.True(MobileAssemblyPatcher.HasAssetHooks(preCheck.MainModule));
+            Assert.True(MobileAssemblyPatcher.NeedsAssetHooksUpgrade(preCheck.MainModule));
+        }
+
+        var upgraded = RuntimeAssemblyPatcher.Patch(legacyBytes, "com.feimo.astralparty", reference: false);
+
+        Assert.True(upgraded.HasAssetHooks);
+        using var verified = AssemblyDefinition.ReadAssembly(new MemoryStream(upgraded.Bytes));
+        var module = verified.MainModule;
+        Assert.False(MobileAssemblyPatcher.NeedsAssetHooksUpgrade(module));
+
+        var hooksType = module.Types.Single(t => t.Name == "__CesiumAssetHooks");
+        var proxy = Assert.Single(hooksType.Methods, m => m.Name == "InterceptSetAsset");
+        AssertCriGraphSetAssetUsesPostInitProxy(module, proxy);
+
+        var fullQuadPlay = module.GetType("Core.Unit.BattleFullScreenQuad").Methods.Single(m => m.Name == "Play");
+        Assert.Contains(fullQuadPlay.Body.Instructions, i => i.OpCode == OpCodes.Call && (i.Operand as MethodReference)?.FullName == proxy.FullName);
+
+        var customQuadPlay = module.GetType("Core.Unit.BattleCustomVideoQuad").Methods.Single(m => m.Name == "Play");
+        Assert.Contains(customQuadPlay.Body.Instructions, i => i.OpCode == OpCodes.Call && (i.Operand as MethodReference)?.FullName == proxy.FullName);
+
+        Assert.Throws<InvalidDataException>(() =>
+            RuntimeAssemblyPatcher.Patch(upgraded.Bytes, "com.feimo.astralparty", reference: false));
+    }
+
+    private static byte[] MutatePatchedAssemblyToLegacyCriGGraphHook(byte[] patchedBytes, bool removeProxyAndRevertQuads)
+    {
+        using var assembly = AssemblyDefinition.ReadAssembly(new MemoryStream(patchedBytes));
+        var module = assembly.MainModule;
+        var hooksType = module.Types.Single(t => t.Name == "__CesiumAssetHooks");
+        var fVideo = hooksType.Fields.Single(f => f.Name == "OnVideoSetAsset");
+        var proxy = hooksType.Methods.Single(m => m.Name == "InterceptSetAsset");
+        var origSetAsset = module.GetType("CriWare.Assets.CriManaPlayerExtentionForAsset").Methods.Single(m => m.Name == "SetAsset");
+        var func4VidInvoke = ((GenericInstanceType)fVideo.FieldType).ElementType;
+        var invokeRef = new MethodReference("Invoke", ((GenericInstanceType)fVideo.FieldType).GenericArguments[3], fVideo.FieldType) { HasThis = true };
+        for (int i = 0; i < 3; i++)
+            invokeRef.Parameters.Add(new ParameterDefinition(func4VidInvoke.GenericParameters[i]));
+
+        var ggraph = module.GetType("UI.CriManaMovieControllerForGGraph");
+        var getPlayer = ggraph.Methods.Single(m => m.Name == "get_player");
+        var setAsset = ggraph.Methods.Single(m => m.Name == "SetAsset" && m.Parameters.Count == 2);
+
+        foreach (var ins in setAsset.Body.Instructions)
+        {
+            if (ins.OpCode == OpCodes.Call && (ins.Operand as MethodReference)?.FullName == proxy.FullName)
+                ins.Operand = origSetAsset;
+        }
+
+        var il = setAsset.Body.GetILProcessor();
+        var origFirst = setAsset.Body.Instructions[0];
+        var legacyPrefix = new[]
+        {
+            il.Create(OpCodes.Ldsfld, fVideo),
+            il.Create(OpCodes.Brfalse, origFirst),
+            il.Create(OpCodes.Ldsfld, fVideo),
+            il.Create(OpCodes.Ldarg_0),
+            il.Create(OpCodes.Callvirt, getPlayer),
+            il.Create(OpCodes.Ldarg_2),
+            il.Create(OpCodes.Ldc_I4_0),
+            il.Create(OpCodes.Callvirt, invokeRef),
+            il.Create(OpCodes.Brfalse, origFirst),
+            il.Create(OpCodes.Ret),
+        };
+        foreach (var ins in legacyPrefix)
+            il.InsertBefore(origFirst, ins);
+
+        if (removeProxyAndRevertQuads)
+        {
+            foreach (var quadName in new[] { "BattleFullScreenQuad", "BattleCustomVideoQuad" })
+            {
+                var play = module.GetType($"Core.Unit.{quadName}").Methods.Single(m => m.Name == "Play");
+                foreach (var ins in play.Body.Instructions)
+                {
+                    if (ins.OpCode == OpCodes.Call && (ins.Operand as MethodReference)?.FullName == proxy.FullName)
+                        ins.Operand = origSetAsset;
+                }
+            }
+            hooksType.Methods.Remove(proxy);
+        }
+
+        using var ms = new MemoryStream();
+        assembly.Write(ms);
+        return ms.ToArray();
     }
 
     [Fact]
@@ -137,7 +276,41 @@ public sealed class MobilePatcherTests
         Assert.Contains(root.Methods, m => m.Name == "__CesiumAndroidLoad");
 
         var hooksType = verified.MainModule.Types.Single(t => t.Name == "__CesiumAssetHooks");
-        Assert.Contains(hooksType.Methods, m => m.Name == "InterceptSetAsset");
+        var proxy = hooksType.Methods.Single(m => m.Name == "InterceptSetAsset");
+        AssertCriGraphSetAssetUsesPostInitProxy(verified.MainModule, proxy);
+    }
+
+    private static void AssertCriGraphSetAssetUsesPostInitProxy(ModuleDefinition module, MethodDefinition proxy)
+    {
+        var ggraph = module.GetType("UI.CriManaMovieControllerForGGraph");
+        var setAsset = ggraph.Methods.Single(m => m.Name == "SetAsset" && m.Parameters.Count == 2);
+        var instructions = setAsset.Body.Instructions;
+
+        int stfldKeyIdx = -1;
+        int initIdx = -1;
+        int proxyCallIdx = -1;
+        for (int i = 0; i < instructions.Count; i++)
+        {
+            var ins = instructions[i];
+            if (ins.OpCode == OpCodes.Stfld && (ins.Operand as FieldReference)?.Name == "CurrentVideoKey")
+                stfldKeyIdx = i;
+            else if (ins.OpCode == OpCodes.Call && (ins.Operand as MethodReference)?.Name == "PlayerManualInitialize")
+                initIdx = i;
+            else if (ins.OpCode == OpCodes.Call && (ins.Operand as MethodReference)?.FullName == proxy.FullName)
+                proxyCallIdx = i;
+        }
+
+        Assert.True(stfldKeyIdx >= 0, "Expected CurrentVideoKey assignment in CriManaMovieControllerForGGraph.SetAsset.");
+        Assert.True(initIdx > stfldKeyIdx, "Expected PlayerManualInitialize after CurrentVideoKey assignment.");
+        Assert.True(proxyCallIdx > initIdx, $"Expected InterceptSetAsset call after PlayerManualInitialize ({proxyCallIdx} <= {initIdx}).");
+
+        Assert.DoesNotContain(instructions, i =>
+            (i.Operand as FieldReference)?.DeclaringType?.Name == "__CesiumAssetHooks" &&
+            (i.Operand as FieldReference)?.Name == "OnVideoSetAsset");
+        Assert.DoesNotContain(instructions, i =>
+            i.OpCode == OpCodes.Call &&
+            (i.Operand as MethodReference)?.DeclaringType?.Name == "CriManaPlayerExtentionForAsset" &&
+            (i.Operand as MethodReference)?.Name == "SetAsset");
     }
 
     private static byte[] CreateSyntheticRuntimeAssembly(
@@ -256,6 +429,43 @@ public sealed class MobilePatcherTests
                 quad.Methods.Add(play);
                 module.Types.Add(quad);
             }
+
+            var ggraph = new TypeDefinition("UI", "CriManaMovieControllerForGGraph", TypeAttributes.Public, objType);
+            var currentKeyField = new FieldDefinition("CurrentVideoKey", FieldAttributes.Public, strType);
+            ggraph.Fields.Add(currentKeyField);
+
+            var getPlayer = new MethodDefinition("get_player", MethodAttributes.Public, objType);
+            var gpil = getPlayer.Body.GetILProcessor();
+            gpil.Emit(OpCodes.Ldnull);
+            gpil.Emit(OpCodes.Ret);
+            ggraph.Methods.Add(getPlayer);
+
+            var manualInit = new MethodDefinition("PlayerManualInitialize", MethodAttributes.Public, voidType);
+            manualInit.Body.GetILProcessor().Emit(OpCodes.Ret);
+            ggraph.Methods.Add(manualInit);
+
+            var graphSetAsset = new MethodDefinition("SetAsset", MethodAttributes.Public, voidType);
+            graphSetAsset.Parameters.Add(new ParameterDefinition("key", ParameterAttributes.None, strType));
+            graphSetAsset.Parameters.Add(new ParameterDefinition("asset", ParameterAttributes.None, objType));
+            var gsil = graphSetAsset.Body.GetILProcessor();
+            var skipInit = gsil.Create(OpCodes.Ldarg_0);
+            gsil.Emit(OpCodes.Ldarg_0);
+            gsil.Emit(OpCodes.Ldarg_1);
+            gsil.Emit(OpCodes.Stfld, currentKeyField);
+            gsil.Emit(OpCodes.Ldarg_0);
+            gsil.Emit(OpCodes.Call, getPlayer);
+            gsil.Emit(OpCodes.Brtrue_S, skipInit);
+            gsil.Emit(OpCodes.Ldarg_0);
+            gsil.Emit(OpCodes.Call, manualInit);
+            gsil.Append(skipInit);
+            gsil.Emit(OpCodes.Call, getPlayer);
+            gsil.Emit(OpCodes.Ldarg_2);
+            gsil.Emit(OpCodes.Ldc_I4_0);
+            gsil.Emit(OpCodes.Call, extSetAsset);
+            gsil.Emit(OpCodes.Pop);
+            gsil.Emit(OpCodes.Ret);
+            ggraph.Methods.Add(graphSetAsset);
+            module.Types.Add(ggraph);
         }
 
         using var ms = new MemoryStream();

@@ -67,10 +67,10 @@ public static partial class RuntimeAssemblyPatcher
         var existingHook = root.Methods.SingleOrDefault(m => m.Name == HookName);
         if (existingHook != null && bridge == null &&
             !module.Types.Any(t => t.Namespace.StartsWith("ModLoader.Android", StringComparison.Ordinal)) &&
-            !MobileAssemblyPatcher.HasAssetHooks(module))
+            (!MobileAssemblyPatcher.HasAssetHooks(module) || MobileAssemblyPatcher.NeedsAssetHooksUpgrade(module)))
         {
-            // Upgrade an already boot-patched assembly in-place by weaving __CesiumAssetHooks
-            // and refreshing the boot hook so loaderRoot and bootstrap path stay current.
+            // Upgrade an already boot-patched or legacy __CesiumAssetHooks assembly in-place
+            // by weaving/updating __CesiumAssetHooks and refreshing the boot hook so loaderRoot and bootstrap path stay current.
             var upgradeCorlib = module.AssemblyReferences.SingleOrDefault(r => r.Name == "mscorlib")
                 ?? throw new UnsupportedRuntimeException("无法识别游戏程序集的运行时。");
             existingHook.Body = new MethodBody(existingHook);
@@ -185,7 +185,8 @@ public static partial class RuntimeAssemblyPatcher
             (first.Operand as MethodReference)?.FullName != hook.FullName ||
             hook.Body.ExceptionHandlers.Count != 1 ||
             !hook.Body.Instructions.Any(i => i.Operand is string value && value == loaderRoot) ||
-            (expectAssetHooks && !MobileAssemblyPatcher.HasAssetHooks(verified.MainModule)))
+            (expectAssetHooks && (!MobileAssemblyPatcher.HasAssetHooks(verified.MainModule) ||
+                                  MobileAssemblyPatcher.NeedsAssetHooksUpgrade(verified.MainModule))))
             throw new InvalidDataException("生成的游戏程序集未通过回读校验。");
 
         return output.ToArray();
