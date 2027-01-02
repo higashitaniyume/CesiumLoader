@@ -13,7 +13,7 @@ namespace CesiumLoader.SDK.Tests
             // SDK 与原生加载器使用同一发布版本。
             // 改版本时这两处要与 CesiumLoader.SDK.csproj 的 <Version> / <FileVersion>
             // 以及分发布局里的 doorstop_config.json(sdkVersion) 对齐。
-            Assert.Equal("5.3.1", SdkVersion.Current);
+            Assert.Equal("5.3.2", SdkVersion.Current);
             Assert.Equal("5.2.0", SdkVersion.LoaderVersion);
         }
 

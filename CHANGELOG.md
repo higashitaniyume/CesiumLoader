@@ -2,6 +2,14 @@
 
 欢迎您使用 **CesiumLoader** 模组加载器，衷心感谢您的信任与支持！如果您在游戏或模组加载过程中遇到任何异常、兼容问题或有改进建议，非常欢迎前往 [GitHub Issues](https://github.com/aspatoys/CesiumLoader/issues) 反馈，也可以加入企鹅三群 **1071939984**（主群）、一群 **1078464597**（[点击加群](https://qm.qq.com/cgi-bin/qm/qr?k=tYrqev4U2Xr2PPAA4EkILA0NKmP3zgeU&jump_from=webapi&authKey=jHiIqsg0jEV53dBtQ9V3qXohKKHwLDGmfWprcrg7gueM9pU9iz+ST/QHR6d1j3wa)）、二群 **1132381330**（[点击加群](https://qm.qq.com/cgi-bin/qm/qr?k=hdNymhlWG6hpneJRaz_KQBWwhDUoDsTN&jump_from=webapi&authKey=Z0K81bVlJ0c0wN4pO2EKOmudeBnc+AC3aR1UiYY3UXObTHdfvrnJIxfE+KxDyfZX)）或 [Discord 频道](https://discord.gg/SZaYSwGX94) 与我们联系交流，我们会认真倾听并尽力协助处理。
 
+## [5.3.2] - 2027-01-02
+
+### 内置模组
+
+- `ModSettingsMod`（`1.0.1`）：
+  - **修复在游戏设置或其他弹窗之上点击「模组设置」入口后面板无法立即显示的问题**：将设置窗口层级提升至原生弹窗与常规模组浮层之上（低于系统提示与加载遮罩），并在点击入口时直接关闭原生设置窗（含对局内设置窗）且停止切入动画，取消入口按钮随淡入透明度禁用点击的限制；同时在设置面板打开时通过捕获阶段拦截 `Esc`（以及按键录制时的所有按键）防止穿透到底层窗口，并在场景卸载时自动关闭面板。
+  - **放大面板默认字号与控件排版**：整体调大标题、分组头、列表项、字段标签、说明与控件字号（默认缩放约 +25%–30%），同步放大侧栏、行高、开关/下拉/步进器及按钮尺寸并按中西文字符宽度自适应换行，避免长文案裁切；`fontScale` 配置支持范围扩展至 `0.85–1.50`。
+
 ## [5.3.1] - 2027-01-02
 
 ### 移动端注入器（`CesiumLoader.Mobile.Patcher`）
