@@ -34,6 +34,7 @@
     <Compile Include="..\..\mods\ModSettingsMod\Core\ConfigSchemaResolver.cs" Link="Core\ConfigSchemaResolver.cs" />
     <Compile Include="..\..\mods\ModSettingsMod\Core\SessionEditTracker.cs" Link="Core\SessionEditTracker.cs" />
     <Compile Include="..\..\mods\ModSettingsMod\Core\KeyCaptureMapper.cs" Link="Core\KeyCaptureMapper.cs" />
+    <Compile Include="..\..\mods\ModSettingsMod\UI\SettingsTheme.cs" Link="UI\SettingsTheme.cs" />
     <Compile Include="..\..\mods\ModSettingsMod\ModSettingsConfigDocs.cs" Link="ModSettingsConfigDocs.cs" />
   </ItemGroup>
 

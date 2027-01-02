@@ -127,8 +127,8 @@ namespace ModSettingsMod.UI
             _card.RemoveChildren(0, -1, true);
 
             bool isTouch = theme.IsTouchDevice;
-            float cardW = Mathf.Min(rootW * 0.88f, theme.Px(isTouch ? 560f : 480f));
-            float cardH = theme.Px(isTouch ? 350f : 245f);
+            float cardW = Mathf.Min(rootW * 0.88f, theme.TextPx(isTouch ? 620f : 540f));
+            float cardH = theme.TextPx(isTouch ? 400f : 280f);
             _card.SetXY((rootW - cardW) * 0.5f, (rootH - cardH) * 0.5f);
             _card.SetSize(cardW, cardH);
 
@@ -140,12 +140,12 @@ namespace ModSettingsMod.UI
             float innerW = cardW - pad * 2f;
 
             UiWidgets.Label(_card, loc.Get("key_capture_title") + "  ·  " + fieldDisplay,
-                theme.Font(17), pad, theme.Px(16f), innerW, theme.Px(28f), theme.HeaderText, bold: true);
+                theme.Font(21), pad, theme.TextPx(16f), innerW, theme.TextPx(34f), theme.HeaderText, bold: true);
 
-            float pillY = theme.Px(54f);
-            float pillH = theme.Px(46f);
+            float pillY = theme.TextPx(58f);
+            float pillH = theme.TextPx(54f);
             UiWidgets.DrawRoundBox(_card, pad, pillY, innerW, pillH, theme.PillBg, pillH * 0.5f, theme.Primary);
-            UiWidgets.Label(_card, "[ " + _currentValue + " ]", theme.Font(18), pad, pillY, innerW, pillH,
+            UiWidgets.Label(_card, "[ " + _currentValue + " ]", theme.Font(22), pad, pillY, innerW, pillH,
                 theme.Gold, AlignType.Center, VertAlignType.Middle, bold: true);
 
             var conflicts = KeyCaptureMapper.FindConflicts(_modId, _fieldKey, _currentValue, ModRegistry.All, loc.Language);
@@ -156,20 +156,20 @@ namespace ModSettingsMod.UI
                 for (int i = 0; i < conflicts.Count; i++)
                     parts.Add(conflicts[i].ModName + "." + conflicts[i].FieldKey);
                 string msg = loc.Format("key_conflict", _currentValue, string.Join(", ", parts.ToArray()));
-                UiWidgets.Label(_card, msg, theme.Font(12), pad, hintY, innerW, theme.Px(24f), theme.StatusWarningText);
-                hintY += theme.Px(24f);
+                UiWidgets.Label(_card, msg, theme.Font(15), pad, hintY, innerW, theme.TextPx(28f), theme.StatusWarningText);
+                hintY += theme.TextPx(28f);
             }
 
             if (isTouch)
             {
                 UiWidgets.Label(_card, loc.Get("key_android_hint"),
-                    theme.Font(12), pad, hintY, innerW, theme.Px(24f), theme.TrayTextSecondary);
-                float gridY = hintY + theme.Px(30f);
+                    theme.Font(15), pad, hintY, innerW, theme.TextPx(28f), theme.TrayTextSecondary);
+                float gridY = hintY + theme.TextPx(34f);
                 var presets = KeyCaptureMapper.AndroidPresets;
                 int cols = 6;
                 float gap = theme.Px(6f);
                 float cellW = (innerW - gap * (cols - 1)) / cols;
-                float cellH = theme.Px(34f);
+                float cellH = theme.TextPx(40f);
                 for (int i = 0; i < presets.Length; i++)
                 {
                     int row = i / cols;
@@ -178,7 +178,7 @@ namespace ModSettingsMod.UI
                     bool active = string.Equals(keyName, _currentValue, StringComparison.OrdinalIgnoreCase);
                     UiWidgets.Button(_card, keyName,
                         pad + col * (cellW + gap), gridY + row * (cellH + gap), cellW, cellH,
-                        theme.Font(12),
+                        theme.Font(15),
                         active ? theme.Primary : theme.PillBg,
                         theme.OnPrimary,
                         theme.Px(8f),
@@ -196,14 +196,14 @@ namespace ModSettingsMod.UI
             else
             {
                 UiWidgets.Label(_card, loc.Get("key_capture_hint"),
-                    theme.Font(13), pad, hintY, innerW, theme.Px(44f), theme.TrayTextSecondary,
+                    theme.Font(16), pad, hintY, innerW, theme.TextPx(54f), theme.TrayTextSecondary,
                     singleLine: false, shrink: false);
             }
 
-            float btnW = theme.Px(104f);
-            float btnH = theme.Px(34f);
+            float btnW = theme.TextPx(120f);
+            float btnH = theme.TextPx(40f);
             float btnY = cardH - pad - btnH;
-            UiWidgets.Button(_card, loc.Get("clear"), pad, btnY, btnW, btnH, theme.Font(13),
+            UiWidgets.Button(_card, loc.Get("clear"), pad, btnY, btnW, btnH, theme.Font(16),
                 theme.PillBg, theme.PillText, btnH * 0.5f,
                 () =>
                 {
@@ -212,7 +212,7 @@ namespace ModSettingsMod.UI
                     cb?.Invoke("None");
                 }, theme.PillBorder, stopTouchBegin: true);
 
-            UiWidgets.Button(_card, loc.Get("cancel"), cardW - pad - btnW, btnY, btnW, btnH, theme.Font(13),
+            UiWidgets.Button(_card, loc.Get("cancel"), cardW - pad - btnW, btnY, btnW, btnH, theme.Font(16),
                 theme.HeaderBtnBg, theme.HeaderBtnText, btnH * 0.5f, Close, theme.HeaderBtnBorder, stopTouchBegin: true);
         }
     }

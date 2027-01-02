@@ -69,7 +69,7 @@ namespace ModSettingsMod.UI
 
             float pad = theme.Px(10f);
             float innerW = Math.Max(40f, w - pad * 2f);
-            float searchH = theme.MinControlHeight(34f);
+            float searchH = theme.MinControlHeight(40f);
 
             string sig = w.ToString("F0") + "|" + h.ToString("F0") + "|" + (theme.IsDark ? "D" : "L")
                 + "|" + theme.FontScale.ToString("F2") + "|" + loc.Language;
@@ -85,7 +85,7 @@ namespace ModSettingsMod.UI
                 _searchHost.RemoveChildren(0, -1, true);
                 _searchInput = UiWidgets.InputBox(
                     _searchHost, 0f, 0f, innerW, searchH,
-                    theme.Font(13), SearchText, loc.Get("search_mods"), theme,
+                    theme.Font(16), SearchText, loc.Get("search_mods"), theme,
                     changed =>
                     {
                         if (string.Equals(SearchText, changed, StringComparison.Ordinal)) return;
@@ -109,7 +109,7 @@ namespace ModSettingsMod.UI
 
             if (configurableMods.Count == 0 && inactiveMods.Count == 0)
             {
-                UiWidgets.Label(_scroll, loc.Get("no_mods"), theme.Font(13), 4f, 8f, innerW - 8f, theme.Px(48f),
+                UiWidgets.Label(_scroll, loc.Get("no_mods"), theme.Font(16), 4f, 8f, innerW - 8f, theme.TextPx(56f),
                     theme.SidebarTextMuted, singleLine: false, shrink: false);
             }
             else
@@ -125,10 +125,10 @@ namespace ModSettingsMod.UI
                 if (inactiveMods.Count > 0)
                 {
                     curY += theme.Px(6f);
-                    float hdrH = theme.MinControlHeight(32f);
+                    float hdrH = theme.MinControlHeight(38f);
                     string arrow = _showInactiveGroup ? "▾ " : "▸ ";
                     string grpLabel = arrow + loc.Get("unconfigured_group") + " (" + inactiveMods.Count + ")";
-                    UiWidgets.Button(_scroll, grpLabel, 0f, curY, innerW, hdrH, theme.Font(12),
+                    UiWidgets.Button(_scroll, grpLabel, 0f, curY, innerW, hdrH, theme.Font(15),
                         theme.ModRowBg, theme.SidebarTextMuted, theme.Px(10f),
                         () =>
                         {
@@ -168,7 +168,7 @@ namespace ModSettingsMod.UI
             ModContext ctx = schema.Context;
             bool selected = string.Equals(ctx.ModId, selectedModId, StringComparison.OrdinalIgnoreCase);
             bool hasUndo = tracker.HasUndo(ctx);
-            float rowH = theme.MinControlHeight(58f);
+            float rowH = theme.MinControlHeight(68f);
 
             var row = new GComponent { opaque = true, touchable = true };
             row.SetXY(0f, y);
@@ -189,15 +189,15 @@ namespace ModSettingsMod.UI
             row.AddChild(dot);
 
             bool hasMaster = !string.IsNullOrEmpty(schema.MasterEnabledKey);
-            float toggleW = hasMaster ? theme.Px(42f) : 0f;
-            float toggleH = theme.Px(22f);
-            float rightReserve = hasMaster ? (toggleW + theme.Px(14f)) : theme.Px(10f);
+            float toggleW = hasMaster ? theme.Px(48f) : 0f;
+            float toggleH = theme.Px(26f);
+            float rightReserve = hasMaster ? (toggleW + theme.Px(16f)) : theme.Px(10f);
             float textX = dotX + dotD + theme.Px(8f);
             float textW = Math.Max(40f, w - textX - rightReserve);
 
             string title = schema.DisplayName;
             if (hasUndo) title = "● " + title;
-            UiWidgets.Label(row, title, theme.Font(14), textX, theme.Px(6f), textW, theme.Px(24f),
+            UiWidgets.Label(row, title, theme.Font(17), textX, theme.TextPx(8f), textW, theme.TextPx(28f),
                 selected ? theme.ModRowSelectedText : theme.SidebarTextPrimary, bold: true);
 
             string sub = ctx.ModId + " · " + loc.Format("mod_field_count", schema.AllFields.Count);
@@ -208,7 +208,7 @@ namespace ModSettingsMod.UI
                 subColor = selected ? theme.ModRowSelectedSub : theme.WarningText;
             }
 
-            UiWidgets.Label(row, sub, theme.Font(11), textX, theme.Px(31f), textW, theme.Px(20f), subColor);
+            UiWidgets.Label(row, sub, theme.Font(14), textX, theme.TextPx(38f), textW, theme.TextPx(22f), subColor);
 
             if (hasMaster)
             {
@@ -240,7 +240,7 @@ namespace ModSettingsMod.UI
         {
             ModContext ctx = schema.Context;
             bool selected = string.Equals(ctx.ModId, selectedModId, StringComparison.OrdinalIgnoreCase);
-            float rowH = theme.MinControlHeight(52f);
+            float rowH = theme.MinControlHeight(60f);
 
             var row = new GComponent { opaque = true, touchable = true };
             row.SetXY(0f, y);
@@ -253,11 +253,11 @@ namespace ModSettingsMod.UI
             UiWidgets.DrawRoundBox(row, 0f, 0f, w, rowH, bg, theme.Px(10f), border, touchable: true);
 
             string stateText = FormatModState(ctx, loc);
-            UiWidgets.Label(row, schema.DisplayName, theme.Font(13), theme.Px(10f), theme.Px(5f),
-                w - theme.Px(20f), theme.Px(22f),
+            UiWidgets.Label(row, schema.DisplayName, theme.Font(16), theme.Px(10f), theme.TextPx(7f),
+                w - theme.Px(20f), theme.TextPx(26f),
                 selected ? theme.ModRowSelectedText : theme.SidebarTextPrimary, bold: selected);
-            UiWidgets.Label(row, ctx.ModId + " · " + stateText, theme.Font(11), theme.Px(10f), theme.Px(28f),
-                w - theme.Px(20f), theme.Px(18f),
+            UiWidgets.Label(row, ctx.ModId + " · " + stateText, theme.Font(14), theme.Px(10f), theme.TextPx(34f),
+                w - theme.Px(20f), theme.TextPx(20f),
                 selected ? theme.ModRowSelectedSub : (failed ? theme.DangerText : theme.SidebarTextMuted));
 
             row.onClick.Add((EventContext e) =>

@@ -1,11 +1,11 @@
 {
   "id": "ModSettingsMod",
   "name": "ModSettingsMod",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "author": "CesiumLoader",
   "description": "游戏内实时模组配置中心（支持热生效、分组检索、透视停靠预览与双端适配）",
-  "sdkVersion": "5.3.0",
   "permissions": 201,
+  "sdkVersion": "5.3.0",
   "platforms": [
     "windows",
     "android"

@@ -26,6 +26,10 @@ namespace ModSettingsMod.Integration
 
         private static readonly FieldInfo CachedSettingWindowField =
             typeof(UIManager).GetField("_cachedSettingWindow", BindingFlags.Instance | BindingFlags.NonPublic);
+        private static readonly FieldInfo CachedSettingInBattleField =
+            typeof(UIManager).GetField("_cachedSettingInBattle", BindingFlags.Instance | BindingFlags.NonPublic);
+        private static readonly FieldInfo CachedSinglePlayerSettingInBattleField =
+            typeof(UIManager).GetField("_cachedSinglePlayerSettingInBattleWindow", BindingFlags.Instance | BindingFlags.NonPublic);
 
         private readonly ModLogger _log;
         private readonly Action _onOpenRequested;
@@ -45,6 +49,7 @@ namespace ModSettingsMod.Integration
         private bool _lastBottomMode;
         private int _lastTintState = -1;
         private bool _typographySynced;
+        private bool _handlingClick;
         private bool _warnedOnce;
 
         internal NativeSettingsHook(ModLogger log, Action onOpenRequested)
@@ -145,6 +150,7 @@ namespace ModSettingsMod.Integration
             _lastBottomMode = false;
             _lastTintState = -1;
             _typographySynced = false;
+            _handlingClick = false;
 
             var btn = new GComponent { name = InjectedName, opaque = true, touchable = true };
             var shadow = new GGraph { touchable = false };
@@ -202,8 +208,9 @@ namespace ModSettingsMod.Integration
                 _pressed = false;
                 RefreshButtonVisualState();
             });
-            btn.onTouchBegin.Add((EventContext _) =>
+            btn.onTouchBegin.Add((EventContext ctx) =>
             {
+                ctx.StopPropagation();
                 _pressed = true;
                 RefreshButtonVisualState();
             });
@@ -337,8 +344,8 @@ namespace ModSettingsMod.Integration
             _entryBtn.visible = true;
             if (isBottomTab && refBtn != null)
             {
-                _entryBtn.alpha = refBtn.alpha;
-                _entryBtn.touchable = refBtn.alpha >= 0.5f;
+                _entryBtn.alpha = Math.Max(0.25f, refBtn.alpha);
+                _entryBtn.touchable = true;
             }
             else
             {
@@ -508,16 +515,76 @@ namespace ModSettingsMod.Integration
         [MethodImpl(MethodImplOptions.NoInlining)]
         private void HandleEntryClick(SettingWindow window)
         {
-            _hovered = false;
-            _pressed = false;
-            ModSettingsMod.UI.UiWidgets.PlayClickSound();
+            if (_handlingClick) return;
+            _handlingClick = true;
             try
             {
-                if (window != null && !window.isDisposed && window.isShowing)
-                    window.Hide();
+                _hovered = false;
+                _pressed = false;
+                ModSettingsMod.UI.UiWidgets.PlayClickSound();
+                try
+                {
+                    if (_attachedUi != null && !_attachedUi.isDisposed)
+                        _attachedUi.SetCut_in?.Stop();
+                }
+                catch { }
+                TryHideWindowSafe(window);
+                TryHideInBattleSettingsSafe();
+                _onOpenRequested?.Invoke();
+            }
+            finally
+            {
+                _handlingClick = false;
+            }
+        }
+
+        private static void TryHideWindowSafe(BaseWindow window)
+        {
+            if (window == null) return;
+            try
+            {
+                TryHideWindowRaw(window);
+            }
+            catch
+            {
+                try { TryHideFallbackRaw(window); } catch { }
+            }
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static void TryHideWindowRaw(BaseWindow window)
+        {
+            if (!window.isDisposed && window.isShowing)
+                window.HideImmediately();
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static void TryHideFallbackRaw(BaseWindow window)
+        {
+            if (!window.isDisposed && window.isShowing)
+                window.Hide();
+        }
+
+        private static void TryHideInBattleSettingsSafe()
+        {
+            try
+            {
+                TryHideInBattleSettingsRaw();
             }
             catch { }
-            _onOpenRequested?.Invoke();
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static void TryHideInBattleSettingsRaw()
+        {
+            if (!SimpleSingletonProvider<UIManager>.hasInstance) return;
+            var uiMgr = SimpleSingletonProvider<UIManager>.inst;
+            if (uiMgr == null) return;
+
+            if (CachedSettingInBattleField != null)
+                TryHideWindowSafe(CachedSettingInBattleField.GetValue(uiMgr) as BaseWindow);
+            if (CachedSinglePlayerSettingInBattleField != null)
+                TryHideWindowSafe(CachedSinglePlayerSettingInBattleField.GetValue(uiMgr) as BaseWindow);
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]
@@ -542,6 +609,7 @@ namespace ModSettingsMod.Integration
             _lastBottomMode = false;
             _lastTintState = -1;
             _typographySynced = false;
+            _handlingClick = false;
         }
     }
 }

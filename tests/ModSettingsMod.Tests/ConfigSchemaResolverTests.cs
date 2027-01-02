@@ -85,6 +85,13 @@ namespace ModSettingsMod.Tests
             Assert.Single(filtered);
             Assert.Equal(2, filtered[0].Fields.Count);
 
+            var fontScaleField = schema.AllFields.Find(f => f.Key == "fontScale");
+            Assert.NotNull(fontScaleField);
+            Assert.Equal(FieldEditorKind.Float, fontScaleField.Kind);
+            Assert.True(fontScaleField.HasRange);
+            Assert.Equal(0.85, fontScaleField.Min, 3);
+            Assert.Equal(1.50, fontScaleField.Max, 3);
+
             Assert.True(ConfigSchemaResolver.MatchesMod(schema, "Mod Settings"));
             Assert.False(ConfigSchemaResolver.MatchesMod(schema, "NoSuchThingXYZ"));
 

@@ -45,7 +45,7 @@ namespace ModSettingsMod
         private string _cachedGameLang = ConfigDoc.SimplifiedChinese;
 
         public override string Name => "ModSettingsMod";
-        public override string Version => "1.0.0";
+        public override string Version => "1.0.1";
         public override string Author => "CesiumLoader";
         public override string Description => "游戏内实时模组配置中心（支持热生效、分组检索、透视停靠预览与双端适配）";
 
@@ -145,6 +145,7 @@ namespace ModSettingsMod
         public override void OnSceneUnloaded(Scene scene)
         {
             _tracker?.FlushAll();
+            _window?.Close();
             _nativeHook?.Release();
         }
 
@@ -185,7 +186,7 @@ namespace ModSettingsMod
             _isDark = string.Equals(theme, "dark", StringComparison.OrdinalIgnoreCase);
             _opacity = Mathf.Clamp(Config.GetFloat("opacity", 0.92f), 0.35f, 1.0f);
             _peekOpacity = Mathf.Clamp(Config.GetFloat("peekOpacity", 0.78f), 0.30f, 1.0f);
-            _fontScale = Mathf.Clamp(Config.GetFloat("fontScale", 1.0f), 0.85f, 1.35f);
+            _fontScale = Mathf.Clamp(Config.GetFloat("fontScale", 1.0f), 0.85f, 1.50f);
             _peekSide = string.Equals(Config.GetString("peekSide", "right"), "left", StringComparison.OrdinalIgnoreCase) ? "left" : "right";
         }
 

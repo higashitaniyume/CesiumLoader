@@ -122,8 +122,8 @@ namespace ModSettingsMod.UI
                 _bodyHost.SetXY(theme.Px(12f), theme.Px(12f));
                 _bodyHost.SetSize(Math.Max(40f, w - theme.Px(24f)), Math.Max(40f, h - theme.Px(24f)));
                 _bodyHost.RemoveChildren(0, -1, true);
-                UiWidgets.Label(_bodyHost, loc.Get("no_mods"), theme.Font(14), 0f, 0f,
-                    _bodyHost.width, theme.Px(40f), theme.TrayTextMuted);
+                UiWidgets.Label(_bodyHost, loc.Get("no_mods"), theme.Font(17), 0f, 0f,
+                    _bodyHost.width, theme.TextPx(48f), theme.TrayTextMuted);
                 return;
             }
 
@@ -131,11 +131,11 @@ namespace ModSettingsMod.UI
             float pad = theme.Px(12f);
             float innerW = Math.Max(80f, w - pad * 2f);
 
-            float toolH = theme.MinControlHeight(34f);
+            float toolH = theme.MinControlHeight(40f);
             float btnGap = theme.Px(6f);
-            float btnW = isPeekMode ? theme.Px(66f) : theme.Px(84f);
+            float btnW = isPeekMode ? theme.TextPx(78f) : theme.TextPx(100f);
             float buttonsTotalW = btnW * 3f + btnGap * 2f;
-            bool twoRowToolbar = innerW < buttonsTotalW + btnGap + theme.Px(130f);
+            bool twoRowToolbar = innerW < buttonsTotalW + btnGap + theme.TextPx(150f);
             float filterW = twoRowToolbar ? innerW : Math.Max(80f, innerW - buttonsTotalW - btnGap);
 
             string sig = ctx.ModId + "|" + w.ToString("F0") + "|" + h.ToString("F0") + "|" + (isPeekMode ? "P" : "F")
@@ -156,35 +156,35 @@ namespace ModSettingsMod.UI
                 float headerLeft = 0f;
                 if (isPeekMode)
                 {
-                    float backW = theme.Px(74f);
-                    float backH = theme.Px(28f);
-                    UiWidgets.Button(_headerHost, loc.Get("back_list"), 0f, curY, backW, backH, theme.Font(12),
+                    float backW = theme.TextPx(88f);
+                    float backH = theme.TextPx(34f);
+                    UiWidgets.Button(_headerHost, loc.Get("back_list"), 0f, curY, backW, backH, theme.Font(15),
                         theme.HeaderBtnBg, theme.Gold, backH * 0.45f, onBackToListInPeek, theme.HeaderBtnBorder,
                         bold: true, stopTouchBegin: true);
                     headerLeft += backW + theme.Px(8f);
                 }
 
-                UiWidgets.Label(_headerHost, schema.DisplayName, theme.Font(18), headerLeft, curY,
-                    Math.Max(60f, innerW - headerLeft), theme.Px(28f), theme.TrayTextPrimary, bold: true);
-                curY += theme.Px(28f);
+                UiWidgets.Label(_headerHost, schema.DisplayName, theme.Font(23), headerLeft, curY,
+                    Math.Max(60f, innerW - headerLeft), theme.TextPx(34f), theme.TrayTextPrimary, bold: true);
+                curY += theme.TextPx(34f);
 
                 string metaLine = ctx.ModId + " · " + loc.Format("version_label", ctx.Version);
                 if (!string.IsNullOrEmpty(ctx.Author))
                     metaLine += " · " + loc.Format("author_label", ctx.Author);
-                UiWidgets.Label(_headerHost, metaLine, theme.Font(11), 0f, curY, innerW, theme.Px(18f), theme.TrayTextMuted);
-                curY += theme.Px(20f);
+                UiWidgets.Label(_headerHost, metaLine, theme.Font(14), 0f, curY, innerW, theme.TextPx(22f), theme.TrayTextMuted);
+                curY += theme.TextPx(24f);
 
                 if (!string.IsNullOrEmpty(schema.Description) && !isPeekMode)
                 {
-                    UiWidgets.Label(_headerHost, schema.Description, theme.Font(12), 0f, curY, innerW, theme.Px(22f), theme.TrayTextSecondary);
-                    curY += theme.Px(24f);
+                    UiWidgets.Label(_headerHost, schema.Description, theme.Font(15), 0f, curY, innerW, theme.TextPx(26f), theme.TrayTextSecondary);
+                    curY += theme.TextPx(28f);
                 }
 
                 if (schema.HasConfig && !schema.SupportsHotReload)
                 {
-                    float bannerH = theme.Px(28f);
+                    float bannerH = theme.TextPx(34f);
                     UiWidgets.DrawRoundBox(_headerHost, 0f, curY, innerW, bannerH, theme.WarningBg, theme.Px(8f));
-                    UiWidgets.Label(_headerHost, loc.Get("legacy_notice"), theme.Font(11), theme.Px(10f), curY,
+                    UiWidgets.Label(_headerHost, loc.Get("legacy_notice"), theme.Font(14), theme.Px(10f), curY,
                         innerW - theme.Px(20f), bannerH, theme.WarningText);
                     curY += bannerH + theme.Px(6f);
                 }
@@ -197,7 +197,7 @@ namespace ModSettingsMod.UI
                     _filterHost.visible = true;
                     _filterHost.SetXY(pad, pad + curY);
                     _filterHost.SetSize(filterW, toolH);
-                    _filterInput = UiWidgets.InputBox(_filterHost, 0f, 0f, filterW, toolH, theme.Font(12),
+                    _filterInput = UiWidgets.InputBox(_filterHost, 0f, 0f, filterW, toolH, theme.Font(15),
                         _fieldFilter, loc.Get("search_fields"), theme,
                         val =>
                         {
@@ -246,14 +246,14 @@ namespace ModSettingsMod.UI
                 bodyTopY = toolbarY + theme.Px(4f);
             }
 
-            float statusBarH = theme.Px(28f);
+            float statusBarH = theme.TextPx(34f);
             float statusY = h - statusBarH - theme.Px(8f);
             _statusHost.SetXY(pad, statusY);
             _statusHost.SetSize(innerW, statusBarH);
             _statusHost.RemoveChildren(0, -1, true);
             UiWidgets.DrawRoundBox(_statusHost, 0f, 0f, innerW, statusBarH, theme.StatusBarBg, theme.Px(8f));
             UiWidgets.Label(_statusHost, string.IsNullOrEmpty(statusText) ? loc.Get("subtitle") : statusText,
-                theme.Font(11), theme.Px(10f), 0f, innerW - theme.Px(20f), statusBarH,
+                theme.Font(14), theme.Px(10f), 0f, innerW - theme.Px(20f), statusBarH,
                 statusIsWarning ? theme.StatusWarningText : (string.IsNullOrEmpty(statusText) ? theme.StatusBarText : theme.SuccessText));
 
             float bodyH = Math.Max(40f, statusY - bodyTopY - theme.Px(8f));
@@ -267,12 +267,12 @@ namespace ModSettingsMod.UI
             if (!schema.HasConfig)
             {
                 float boxY = theme.Px(6f);
-                UiWidgets.DrawRoundBox(_scroll, 0f, boxY, innerW, theme.Px(104f), theme.CardBg, theme.Px(14f), theme.CardBorder);
+                UiWidgets.DrawRoundBox(_scroll, 0f, boxY, innerW, theme.TextPx(124f), theme.CardBg, theme.Px(14f), theme.CardBorder);
                 UiWidgets.Label(_scroll, loc.Get("mod_no_fields_status") + " · " + ModListPane.FormatModState(ctx, loc),
-                    theme.Font(14), theme.Px(14f), boxY + theme.Px(12f), innerW - theme.Px(28f), theme.Px(24f), theme.TextPrimary, bold: true);
+                    theme.Font(17), theme.Px(14f), boxY + theme.TextPx(12f), innerW - theme.Px(28f), theme.TextPx(28f), theme.TextPrimary, bold: true);
                 string detail = ctx.LastError != null ? ctx.LastError.ToString() : schema.Description;
-                UiWidgets.Label(_scroll, detail, theme.Font(12), theme.Px(14f), boxY + theme.Px(40f),
-                    innerW - theme.Px(28f), theme.Px(48f), ctx.LastError != null ? theme.DangerText : theme.TextSecondary,
+                UiWidgets.Label(_scroll, detail, theme.Font(15), theme.Px(14f), boxY + theme.TextPx(46f),
+                    innerW - theme.Px(28f), theme.TextPx(64f), ctx.LastError != null ? theme.DangerText : theme.TextSecondary,
                     valign: VertAlignType.Top, singleLine: false, shrink: false);
             }
             else
@@ -280,8 +280,8 @@ namespace ModSettingsMod.UI
                 var sections = ConfigSchemaResolver.GroupAndFilter(schema, _fieldFilter, loc);
                 if (sections.Count == 0)
                 {
-                    UiWidgets.Label(_scroll, loc.Get("no_fields_match"), theme.Font(13), 4f, 12f,
-                        innerW - 8f, theme.Px(36f), theme.TrayTextMuted);
+                    UiWidgets.Label(_scroll, loc.Get("no_fields_match"), theme.Font(16), 4f, 12f,
+                        innerW - 8f, theme.TextPx(44f), theme.TrayTextMuted);
                 }
                 else
                 {
@@ -290,13 +290,13 @@ namespace ModSettingsMod.UI
                     {
                         var sec = sections[s];
                         bool collapsed = _collapsedSections.Contains(sec.Title) && string.IsNullOrWhiteSpace(_fieldFilter);
-                        float secH = theme.Px(28f);
+                        float secH = theme.TextPx(34f);
 
                         if (sections.Count > 1 || !string.Equals(sec.Title, loc.Get("section_general"), StringComparison.Ordinal))
                         {
                             string arrow = collapsed ? "▸ " : "▾ ";
                             UiWidgets.Button(_scroll, arrow + sec.Title + " (" + sec.Fields.Count + ")",
-                                0f, fieldY, innerW, secH, theme.Font(12),
+                                0f, fieldY, innerW, secH, theme.Font(15),
                                 theme.Gold, theme.GoldText, secH * 0.45f,
                                 () =>
                                 {
@@ -344,17 +344,17 @@ namespace ModSettingsMod.UI
             bool canDefaults = ctx.Config != null && ctx.Config.Defaults.Count > 0;
             float r = h * 0.45f;
 
-            UiWidgets.Button(_actionHost, loc.Get("undo"), 0f, 0f, btnW, h, theme.Font(12),
+            UiWidgets.Button(_actionHost, loc.Get("undo"), 0f, 0f, btnW, h, theme.Font(15),
                 canUndo ? theme.Primary : theme.HeaderBtnBg,
                 canUndo ? theme.OnPrimary : theme.TrayTextMuted, r,
                 onUndoSession, canUndo ? (Color?)theme.Primary : theme.HeaderBtnBorder,
                 enabled: canUndo, bold: canUndo, stopTouchBegin: true);
 
-            UiWidgets.Button(_actionHost, loc.Get("reset_defaults"), btnW + gap, 0f, btnW, h, theme.Font(12),
+            UiWidgets.Button(_actionHost, loc.Get("reset_defaults"), btnW + gap, 0f, btnW, h, theme.Font(15),
                 theme.HeaderBtnBg, canDefaults ? theme.HeaderBtnText : theme.TrayTextMuted, r,
                 onResetAllDefaults, theme.HeaderBtnBorder, enabled: canDefaults, stopTouchBegin: true);
 
-            UiWidgets.Button(_actionHost, loc.Get("reload_disk"), (btnW + gap) * 2f, 0f, btnW, h, theme.Font(12),
+            UiWidgets.Button(_actionHost, loc.Get("reload_disk"), (btnW + gap) * 2f, 0f, btnW, h, theme.Font(15),
                 theme.HeaderBtnBg, theme.HeaderBtnText, r,
                 onReloadDisk, theme.HeaderBtnBorder, stopTouchBegin: true);
         }

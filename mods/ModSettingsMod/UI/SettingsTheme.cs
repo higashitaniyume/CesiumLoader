@@ -90,7 +90,7 @@ namespace ModSettingsMod.UI
             IsDark = isDark;
             Opacity = Mathf.Clamp(opacity, 0.35f, 1.0f);
             PeekOpacity = Mathf.Clamp(peekOpacity, 0.30f, 1.0f);
-            FontScale = Mathf.Clamp(fontScale, 0.85f, 1.35f);
+            FontScale = Mathf.Clamp(fontScale, 0.85f, 1.50f);
             IsTouchDevice = isTouchDevice;
 
             float baseScale = Mathf.Clamp(Mathf.Min(rootWidth / 1920f, rootHeight / 1080f), 0.72f, 1.30f);
@@ -206,18 +206,22 @@ namespace ModSettingsMod.UI
             return new Color(WindowBg.r, WindowBg.g, WindowBg.b, isPeek ? PeekOpacity : Opacity);
         }
 
+        internal float ControlScale => Scale * Mathf.Clamp(FontScale, 0.92f, 1.35f);
+
         internal float Px(float logical) => Mathf.Round(logical * Scale);
+
+        internal float TextPx(float logical) => Mathf.Round(logical * ControlScale);
 
         internal int Font(int baseSize)
         {
             int scaled = Mathf.RoundToInt(baseSize * Scale * FontScale);
-            return Mathf.Clamp(scaled, 11, 44);
+            return Mathf.Clamp(scaled, 13, 54);
         }
 
         internal float MinControlHeight(float baseHeight)
         {
-            float scaled = Px(baseHeight);
-            return IsTouchDevice ? Mathf.Max(scaled, Px(40f)) : scaled;
+            float scaled = TextPx(baseHeight);
+            return IsTouchDevice ? Mathf.Max(scaled, Px(44f)) : scaled;
         }
     }
 }

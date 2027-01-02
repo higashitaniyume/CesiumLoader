@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Runtime.CompilerServices;
 using CesiumLoader.SDK.Configuration;
+using CesiumLoader.SDK.Logging;
 using CesiumLoader.SDK.Mods;
 using CesiumLoader.SDK.UserInterface;
 using FairyGUI;
@@ -19,11 +20,12 @@ namespace ModSettingsMod.UI
     internal sealed class SettingsWindow : IDisposable
     {
         private const string UiWindowId = "mod-settings";
-        private const int WindowSortingOrder = 2600;
+        private const int WindowSortingOrder = 50000;
 
         private readonly ModContext _ownerContext;
         private readonly SessionEditTracker _tracker;
         private readonly Action<string> _onToggleTheme;
+        private readonly EventCallback1 _stageKeyCaptureCb;
 
         private GComponent _root;
         private GGraph _scrim;
@@ -63,6 +65,7 @@ namespace ModSettingsMod.UI
         private bool _pendingAppearanceRefresh;
         private bool _inApplyFieldEdit;
         private bool _sawSyncRefreshInEdit;
+        private bool _stageKeyHooked;
 
         // Header drag state (all coordinates in _root local space)
         private Vector2 _dragStartPointer;
@@ -82,6 +85,7 @@ namespace ModSettingsMod.UI
             _ownerContext = ownerContext;
             _tracker = tracker;
             _onToggleTheme = onToggleTheme;
+            _stageKeyCaptureCb = OnStageKeyDownCapture;
         }
 
         internal void Open(
@@ -116,12 +120,14 @@ namespace ModSettingsMod.UI
             _isOpen = true;
             _root.visible = true;
             BringToFront();
+            HookStageKey();
             UpdateUiModalRegistration();
             RenderAll(loc, resetPos: !_hasCustomPos);
         }
 
         internal void Close()
         {
+            UnhookStageKey();
             if (!_isOpen && (_root == null || _root.isDisposed)) return;
             CloseDropdownPopup();
             _keyCapture?.Close();
@@ -227,8 +233,9 @@ namespace ModSettingsMod.UI
             {
                 return BuildRaw();
             }
-            catch
+            catch (Exception e)
             {
+                SdkLog.Warn("ModSettingsMod", "构建设置面板失败: " + e.Message);
                 DisposeRaw();
                 return false;
             }
@@ -308,12 +315,66 @@ namespace ModSettingsMod.UI
         private void BringToFront()
         {
             if (GRoot.inst == null || _root == null || _root.isDisposed) return;
+            if (!ReferenceEquals(_root.parent, GRoot.inst))
+                GRoot.inst.AddChild(_root);
+            if (_root.sortingOrder != WindowSortingOrder)
+                _root.sortingOrder = WindowSortingOrder;
             _lastRootW = Math.Max(640f, GRoot.inst.width);
             _lastRootH = Math.Max(360f, GRoot.inst.height);
             _root.SetSize(_lastRootW, _lastRootH);
-            int top = GRoot.inst.numChildren - 1;
-            if (top >= 0 && GRoot.inst.GetChildIndex(_root) != top)
-                GRoot.inst.SetChildIndex(_root, top);
+        }
+
+        private void HookStageKey()
+        {
+            if (_stageKeyHooked) return;
+            try
+            {
+                if (HookStageKeyRaw())
+                    _stageKeyHooked = true;
+            }
+            catch { }
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private bool HookStageKeyRaw()
+        {
+            Stage stage = Stage.inst;
+            if (stage == null) return false;
+            stage.onKeyDown.AddCapture(_stageKeyCaptureCb);
+            return true;
+        }
+
+        private void UnhookStageKey()
+        {
+            if (!_stageKeyHooked) return;
+            _stageKeyHooked = false;
+            try { UnhookStageKeyRaw(); }
+            catch { }
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private void UnhookStageKeyRaw()
+        {
+            Stage stage = Stage.inst;
+            if (stage != null)
+                stage.onKeyDown.RemoveCapture(_stageKeyCaptureCb);
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private void OnStageKeyDownCapture(EventContext ctx)
+        {
+            if (!IsOpen || ctx == null || ctx.inputEvent == null) return;
+            if (IsKeyCaptureOpen)
+            {
+                ctx.StopPropagation();
+                ctx.PreventDefault();
+                return;
+            }
+            if (ctx.inputEvent.keyCode == KeyCode.Escape && (!_isPeekMode || IsDropdownOpen))
+            {
+                ctx.StopPropagation();
+                ctx.PreventDefault();
+            }
         }
 
         private void UpdateUiModalRegistration()
@@ -328,27 +389,29 @@ namespace ModSettingsMod.UI
         {
             if (!IsOpen) return;
             try { RenderAllRaw(loc, resetPos, updateChrome: true, updateLeft: true, updateRight: true); }
-            catch { }
+            catch (Exception e) { SdkLog.Warn("ModSettingsMod", "渲染设置面板失败: " + e.Message); }
         }
 
         private void RefreshModListOnly(SettingsLocalization loc)
         {
             if (!IsOpen) return;
             try { RenderAllRaw(loc, resetPos: false, updateChrome: false, updateLeft: true, updateRight: false); }
-            catch { }
+            catch (Exception e) { SdkLog.Warn("ModSettingsMod", "刷新模组列表失败: " + e.Message); }
         }
 
         private void RefreshRightOnly(SettingsLocalization loc)
         {
             if (!IsOpen) return;
             try { RenderAllRaw(loc, resetPos: false, updateChrome: false, updateLeft: false, updateRight: true); }
-            catch { }
+            catch (Exception e) { SdkLog.Warn("ModSettingsMod", "刷新配置面板失败: " + e.Message); }
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]
         private void RenderAllRaw(SettingsLocalization loc, bool resetPos, bool updateChrome, bool updateLeft, bool updateRight)
         {
             if (_root == null || _root.isDisposed) return;
+            if (_root.sortingOrder != WindowSortingOrder)
+                _root.sortingOrder = WindowSortingOrder;
             if (GRoot.inst != null)
             {
                 _lastRootW = Math.Max(640f, GRoot.inst.width);
@@ -364,13 +427,13 @@ namespace ModSettingsMod.UI
             float winW, winH;
             if (_isPeekMode)
             {
-                winW = Mathf.Clamp(_lastRootW * (_isTouchDevice ? 0.44f : 0.34f), theme.Px(360f), theme.Px(540f));
-                winH = Mathf.Clamp(_lastRootH * 0.86f, theme.Px(360f), _lastRootH - theme.Px(28f));
+                winW = Mathf.Clamp(_lastRootW * (_isTouchDevice ? 0.46f : 0.36f), theme.Px(400f), theme.Px(600f));
+                winH = Mathf.Clamp(_lastRootH * 0.88f, theme.Px(400f), _lastRootH - theme.Px(28f));
             }
             else
             {
-                winW = Mathf.Clamp(_lastRootW * (_isTouchDevice ? 0.88f : 0.80f), theme.Px(740f), _lastRootW - theme.Px(32f));
-                winH = Mathf.Clamp(_lastRootH * (_isTouchDevice ? 0.88f : 0.82f), theme.Px(460f), _lastRootH - theme.Px(32f));
+                winW = Mathf.Clamp(_lastRootW * (_isTouchDevice ? 0.90f : 0.84f), theme.Px(820f), _lastRootW - theme.Px(32f));
+                winH = Mathf.Clamp(_lastRootH * (_isTouchDevice ? 0.90f : 0.86f), theme.Px(520f), _lastRootH - theme.Px(32f));
             }
 
             if (resetPos || !_hasCustomPos)
@@ -397,7 +460,7 @@ namespace ModSettingsMod.UI
             _windowCard.SetXY(_customPos.x, _customPos.y);
             _windowCard.SetSize(winW, winH);
 
-            float headerH = theme.MinControlHeight(52f);
+            float headerH = theme.MinControlHeight(58f);
 
             string chromeSig = _lastRootW.ToString("F0") + "|" + _lastRootH.ToString("F0") + "|"
                 + winW.ToString("F0") + "|" + winH.ToString("F0") + "|"
@@ -432,14 +495,14 @@ namespace ModSettingsMod.UI
                 UiWidgets.DrawRoundBox(_chromeHost, 1f, 1f, winW - 2f, headerH - 1f, theme.HeaderBg, theme.Px(13f), touchable: true);
                 UiWidgets.DrawAccentStripe(_chromeHost, 1f, 1f, winW - 2f, theme.Px(4f), theme, winR);
 
-                float closeSize = theme.Px(32f);
-                float btnH = theme.Px(30f);
+                float closeSize = theme.TextPx(36f);
+                float btnH = theme.TextPx(36f);
                 float btnGap = theme.Px(8f);
                 float rightCursor = winW - theme.Px(14f) - closeSize;
 
                 float dragW = rightCursor;
-                float peekBtnW = theme.Px(92f);
-                float themeBtnW = theme.Px(96f);
+                float peekBtnW = theme.TextPx(112f);
+                float themeBtnW = theme.TextPx(116f);
                 float buttonsLeft = rightCursor - (peekBtnW + btnGap) - (themeBtnW + btnGap);
                 dragW = Math.Max(40f, buttonsLeft - theme.Px(8f));
 
@@ -474,12 +537,12 @@ namespace ModSettingsMod.UI
                 dragArea.onTouchEnd.Add((EventContext _) => _dragging = false);
 
                 UiWidgets.Button(_chromeHost, "×", rightCursor, (headerH - closeSize) * 0.5f, closeSize, closeSize,
-                    theme.Font(18), theme.Primary, theme.OnPrimary, closeSize * 0.5f, Close,
+                    theme.Font(22), theme.Primary, theme.OnPrimary, closeSize * 0.5f, Close,
                     theme.Primary, bold: true, stopTouchBegin: true);
 
                 rightCursor -= (peekBtnW + btnGap);
                 UiWidgets.Button(_chromeHost, _isPeekMode ? loc.Get("peek_exit") : loc.Get("peek_enter"),
-                    rightCursor, (headerH - btnH) * 0.5f, peekBtnW, btnH, theme.Font(12),
+                    rightCursor, (headerH - btnH) * 0.5f, peekBtnW, btnH, theme.Font(15),
                     _isPeekMode ? theme.Gold : theme.HeaderBtnBg,
                     _isPeekMode ? theme.GoldText : theme.HeaderBtnText,
                     btnH * 0.48f,
@@ -496,23 +559,23 @@ namespace ModSettingsMod.UI
 
                 rightCursor -= (themeBtnW + btnGap);
                 UiWidgets.Button(_chromeHost, _lastDark ? loc.Get("theme_dark") : loc.Get("theme_light"),
-                    rightCursor, (headerH - btnH) * 0.5f, themeBtnW, btnH, theme.Font(12),
+                    rightCursor, (headerH - btnH) * 0.5f, themeBtnW, btnH, theme.Font(15),
                     theme.HeaderBtnBg, theme.HeaderBtnText, btnH * 0.48f,
                     () => _onToggleTheme?.Invoke(_lastDark ? "light" : "dark"),
                     theme.HeaderBtnBorder, stopTouchBegin: true);
 
-                float badgeH = theme.Px(24f);
-                float badgeW = theme.Px(52f);
+                float badgeH = theme.TextPx(28f);
+                float badgeW = theme.TextPx(60f);
                 float badgeX = theme.Px(14f);
                 UiWidgets.DrawRoundBox(_chromeHost, badgeX, (headerH - badgeH) * 0.5f, badgeW, badgeH,
                     theme.Primary, badgeH * 0.48f);
-                UiWidgets.Label(_chromeHost, "MOD", theme.Font(12), badgeX, (headerH - badgeH) * 0.5f, badgeW, badgeH,
+                UiWidgets.Label(_chromeHost, "MOD", theme.Font(15), badgeX, (headerH - badgeH) * 0.5f, badgeW, badgeH,
                     theme.OnPrimary, AlignType.Center, VertAlignType.Middle, bold: true);
 
                 float titleX = badgeX + badgeW + theme.Px(10f);
                 float titleW = Math.Max(40f, rightCursor - titleX - theme.Px(10f));
                 UiWidgets.Label(_chromeHost, loc.Get("title") + (_isPeekMode ? "" : "  ·  " + loc.Get("subtitle")),
-                    theme.Font(16), titleX, theme.Px(2f), titleW, headerH - theme.Px(2f), theme.HeaderText, bold: true);
+                    theme.Font(20), titleX, theme.Px(2f), titleW, headerH - theme.Px(2f), theme.HeaderText, bold: true);
             }
 
             string prevSelectedId = _selectedModId;
@@ -555,7 +618,7 @@ namespace ModSettingsMod.UI
             {
                 _leftHost.visible = true;
                 _rightHost.visible = true;
-                float leftW = Mathf.Clamp(winW * 0.30f, theme.Px(220f), theme.Px(310f));
+                float leftW = Mathf.Clamp(winW * 0.30f, theme.TextPx(260f), theme.TextPx(360f));
                 float splitGap = theme.Px(10f);
                 float rightX = bodyPad + leftW + splitGap;
                 float rightW = Math.Max(220f, winW - rightX - bodyPad);
@@ -686,8 +749,8 @@ namespace ModSettingsMod.UI
             string current = Convert.ToString(field.Value, CultureInfo.InvariantCulture) ?? string.Empty;
 
             Vector2 topLeft = _root.GlobalToLocal(anchor.LocalToGlobal(Vector2.zero));
-            float popW = Math.Max(theme.Px(160f), anchor.actualWidth);
-            float rowH = theme.MinControlHeight(34f);
+            float popW = Math.Max(theme.TextPx(200f), anchor.actualWidth);
+            float rowH = theme.MinControlHeight(40f);
             float pad = theme.Px(4f);
             int visibleCount = Math.Min(choices.Length, 6);
             float popH = visibleCount * rowH + pad * 2f;
@@ -715,7 +778,7 @@ namespace ModSettingsMod.UI
             {
                 var opt = choices[i];
                 bool active = string.Equals(opt.Value, current, StringComparison.OrdinalIgnoreCase);
-                UiWidgets.Button(scroll, opt.Label, 0f, i * rowH, scroll.width, rowH - 2f, theme.Font(13),
+                UiWidgets.Button(scroll, opt.Label, 0f, i * rowH, scroll.width, rowH - 2f, theme.Font(16),
                     active ? theme.Primary : Color.clear,
                     active ? theme.OnPrimary : theme.PillText,
                     theme.Px(8f),
@@ -875,6 +938,7 @@ namespace ModSettingsMod.UI
         [MethodImpl(MethodImplOptions.NoInlining)]
         private void DisposeRaw()
         {
+            UnhookStageKey();
             try { _root?.Dispose(); } catch { }
             _root = null;
             _scrim = null;

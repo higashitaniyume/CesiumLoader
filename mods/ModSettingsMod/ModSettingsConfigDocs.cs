@@ -99,11 +99,11 @@ namespace ModSettingsMod
 
             changed |= config.SetDefault("fontScale", 1.0f,
                 D(
-                    "面板文字与控件整体缩放倍率（0.85–1.35），默认 1.0。",
-                    "面板文字與控制項整體縮放倍率（0.85–1.35），預設 1.0。",
-                    "UI font & control scale (0.85–1.35, default 1.0).",
-                    "文字とコントロールの表示倍率（0.85～1.35、既定 1.0）。"),
-                ConfigFieldMeta.Range(0.85, 1.35, 0.05, secAppearance,
+                    "面板文字与控件整体缩放倍率（0.85–1.50），默认 1.0。",
+                    "面板文字與控制項整體縮放倍率（0.85–1.50），預設 1.0。",
+                    "UI font & control scale (0.85–1.50, default 1.0).",
+                    "文字とコントロールの表示倍率（0.85～1.50、既定 1.0）。"),
+                ConfigFieldMeta.Range(0.85, 1.50, 0.05, secAppearance,
                     D("界面缩放", "介面縮放", "UI Scale", "UI 倍率"), order: 13));
 
             changed |= config.SetDefault("peekSide", "right",
